@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from ring_detector.api.app import create_app
+from ring_detector.api.deps import get_archive, get_text_encoder
+from ring_detector.config import Settings, get_settings
+from ring_detector.db.models import Event, Subject, Visit
+from ring_detector.db.session import session_scope
+from ring_detector.services.storage import Archive
+
+from .conftest import Words, clip, thing, vehicle
+
+pytestmark = pytest.mark.db
+Happen = Callable[..., Event]
+
+
+@pytest.fixture
+def client(config: Settings, archive: Archive) -> Iterator[TestClient]:
+    app = create_app()
+    app.dependency_overrides |= {
+        get_settings: lambda: config,
+        get_archive: lambda: archive,
+        get_text_encoder: Words,
+    }
+    with TestClient(app) as c:
+        yield c
+
+
+def test_paging_shows_every_event_once(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        made = [str(happen(db, i // 2, clip([]))  .uuid) for i in range(7)]  # fmt: skip
+    seen: list[str] = []
+    cursor = None
+    while True:
+        params = {"limit": 3} | ({"cursor": cursor} if cursor else {})
+        page = client.get("/api/events", params=params).json()
+        seen += [e["uuid"] for e in page["items"]]
+        cursor = page["next"]
+        if not cursor:
+            break
+    assert seen == made[::-1]
+
+
+def test_filters(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        her = Subject(name="Alfa", kind="vehicle")
+        db.add(her)
+        db.flush()
+        bear = str(happen(db, 0, clip([thing("bear")])).uuid)
+        event = happen(db, 5, clip([vehicle(subject=her.id)], scene="a photo of ladder"))
+        car = str(event.uuid)
+        subject = str(her.uuid)
+
+    def ids(**params: str) -> list[str]:
+        response = client.get("/api/events", params=params)
+        assert response.status_code == 200, response.text
+        return [e["uuid"] for e in response.json()["items"]]
+
+    assert ids(category="wildlife") == [bear]
+    assert ids(subject=subject) == [car]
+    assert ids(q="porch") == []
+    assert ids(q="ladder") == [car]
+    assert ids(q="ladder", category="wildlife") == []
+    assert client.get("/api/events", params={"from": "2026-01-01T00:00:00"}).status_code == 422
+    assert client.get("/api/events", params={"category": "nonsense"}).status_code == 422
+    detail = client.get(f"/api/events/{car}").json()
+    assert detail["subjects"] == ["Alfa"]
+    assert detail["url"] == f"http://ring.test/events/{car}"
+    assert detail["frames"][0]["detections"][0]["teachable"] == "vehicle"
+    assert client.get("/api/overview").json()["here_now"][0]["subject"] == "Alfa"
+
+
+def test_media(client: TestClient, happen: Happen, archive: Archive) -> None:
+    with session_scope() as db:
+        event = happen(db, 0, clip([thing("person")]))
+        event.clip_path = "clips/a.mp4"
+        archive.write("clips/a.mp4", b"0123456789")
+        uuid = event.uuid
+    poster = client.get(f"/api/events/{uuid}/poster", params={"w": 200})
+    assert poster.headers["content-type"] == "image/jpeg"
+    part = client.get(f"/api/events/{uuid}/clip", headers={"Range": "bytes=2-4"})
+    assert (part.status_code, part.content) == (206, b"234")
+    frame = client.get(f"/api/events/{uuid}").json()["frames"][0]
+    assert client.get(f"/api/frames/{frame['uuid']}").status_code == 200
+    crop = frame["detections"][0]["uuid"]
+    assert client.get(f"/api/detections/{crop}/crop").content[:2] == b"\xff\xd8"
+    assert client.get(f"/api/detections/{crop}/similar").json() == []
+
+
+def test_a_path_outside_the_archive_is_never_served(
+    client: TestClient, happen: Happen, tmp_path: Path
+) -> None:
+    (tmp_path.parent / "token.cache").write_text("secret")
+    with session_scope() as db:
+        event = happen(db, 0, clip([]))
+        event.clip_path = "../token.cache"
+        uuid = event.uuid
+    with pytest.raises(Exception, match=r"token\.cache"):
+        client.get(f"/api/events/{uuid}/clip")
+
+
+def test_subject_life(client: TestClient) -> None:
+    new = {"name": " Alfa ", "pay_on_departure": True, "pay_amount": "150.00"}
+    made = client.post("/api/subjects", json=new)
+    assert (made.status_code, made.json()["name"]) == (201, "Alfa")
+    assert client.post("/api/subjects", json=new).status_code == 409
+    assert client.post("/api/subjects", json={"name": "P", "kind": "person"}).status_code == 409
+    bad = new | {"name": "B", "pay_url": "javascript:alert(1)"}
+    assert client.post("/api/subjects", json=bad).status_code == 422
+    url = f"/api/subjects/{made.json()['uuid']}"
+    assert client.put(url, json=new | {"plate": "ABC1234"}).json()["plate"] == "ABC1234"
+    assert client.delete(url).status_code == 204
+    assert client.get("/api/subjects").json() == []
+
+
+def test_paying(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        her = Subject(name="Alfa", kind="vehicle", pay_on_departure=True, pay_amount=100)
+        db.add(her)
+        db.flush()
+        happen(db, 0, clip([vehicle(subject=her.id)]))
+    [visit] = client.get("/api/visits").json()["items"]
+    assert visit["departed_at"] is None
+    ended = client.patch(f"/api/visits/{visit['uuid']}", json={"departed": True}).json()
+    assert (ended["departure_reason"], ended["amount"]) == ("manual", "100.00")
+    assert len(client.get("/api/overview").json()["to_pay"]) == 1
+    client.patch(f"/api/visits/{visit['uuid']}", json={"paid": True})
+    assert client.get("/api/visits", params={"unpaid": True}).json()["items"] == []
+    assert client.delete(f"/api/visits/{visit['uuid']}").status_code == 204
+    with session_scope() as db:
+        assert db.query(Visit).count() == 0
+
+
+def test_watches(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        happen(db, 0, clip([], scene="a photo of a ladder"))
+    tried = client.post(
+        "/api/watches/try", json={"kind": "scene", "prompt": "a photo of a ladder"}
+    ).json()
+    assert tried[0]["score"] > 0.9
+    new = {"name": "Ladder", "kind": "scene", "prompt": "a photo of a ladder"}
+    made = client.post("/api/watches", json=new)
+    assert made.status_code == 201
+    assert client.post("/api/watches", json=new).status_code == 409
+    assert client.post("/api/watches", json={"name": "X", "kind": "scene"}).status_code == 422
+    url = f"/api/watches/{made.json()['uuid']}"
+    assert client.put(url, json=new | {"enabled": False}).json()["enabled"] is False
+    assert client.delete(url).status_code == 204
+
+
+def test_tokens(client: TestClient, config: Settings) -> None:
+    config.api_token, config.read_token = SecretStr("full"), SecretStr("read")
+    body = {"name": "Alfa"}
+
+    def get(token: str | None) -> int:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        return client.get("/api/overview", headers=headers).status_code
+
+    def post(token: str) -> int:
+        headers = {"Authorization": f"Bearer {token}"}
+        return client.post("/api/subjects", json=body, headers=headers).status_code
+
+    assert [get(None), get("wrong"), get("read"), get("full")] == [401, 401, 200, 200]
+    assert [post("read"), post("full")] == [403, 201]
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/session").json() == {"required": True, "signed_in": False}
+    assert client.post("/api/session", json={"token": "read"}).status_code == 401
+    assert client.post("/api/session", json={"token": "full"}).status_code == 200
+    assert get(None) == 200
+    client.delete("/api/session")
+    assert get(None) == 401
+
+
+def test_another_website_cannot_change_anything(client: TestClient) -> None:
+    evil = {"Sec-Fetch-Site": "cross-site"}
+    assert client.post("/api/subjects", json={"name": "A"}, headers=evil).status_code == 403
+
+
+def test_every_route_but_three_needs_a_token(client: TestClient, config: Settings) -> None:
+    config.api_token = SecretStr("full")
+    zero = "00000000-0000-0000-0000-000000000000"
+    for path, methods in client.get("/api/openapi.json").json()["paths"].items():
+        for method in methods:
+            if path in ("/api/session", "/api/health"):
+                continue
+            status = client.request(method, path.replace("{uuid}", zero), json={}).status_code
+            assert status == 401, (method, path)
+
+
+def test_system_checklist(client: TestClient) -> None:
+    checks = {c["key"]: c for c in client.get("/api/system").json()["checks"]}
+    assert checks["worker"]["state"] == "error"
+    assert checks["ring"]["state"] == "todo"
+    assert checks["notifications"]["state"] == "ok"

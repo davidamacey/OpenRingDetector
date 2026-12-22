@@ -1,0 +1,67 @@
+"""Database tests run on a throwaway database next to the one DB_* points at."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+
+import psycopg
+import pytest
+
+os.environ.update(API_TOKEN="", READ_TOKEN="", NTFY_URL="", SMTP_HOST="", VLM_URL="")
+os.environ.update(ANTHROPIC_API_KEY="", TIMEZONE="America/New_York", PUBLIC_URL="http://ring.test")
+
+TEST_DB = "ring_pytest"
+
+
+def pytest_configure() -> None:
+    os.environ["REAL_DB_NAME"] = os.environ.get("DB_NAME", "ring")
+    os.environ["DB_NAME"] = TEST_DB
+
+
+def recreate_database() -> None:
+    from ring_detector.config import get_settings
+    from ring_detector.db.session import get_engine
+
+    get_engine().dispose()
+    s = get_settings()
+    with psycopg.connect(
+        host=s.db_host,
+        port=s.db_port,
+        user=s.db_user,
+        password=s.db_password.get_secret_value(),
+        dbname="postgres",
+        autocommit=True,
+        connect_timeout=3,
+    ) as conn:
+        conn.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
+        conn.execute(f"CREATE DATABASE {TEST_DB}")
+
+
+@pytest.fixture(scope="session")
+def _database() -> None:
+    try:
+        recreate_database()
+    except psycopg.OperationalError as err:
+        if os.environ.get("CI"):
+            raise
+        pytest.skip(f"no test database: {err}")
+    from ring_detector.db.migrate import migrate
+
+    migrate()
+
+
+@pytest.fixture
+def database(_database: None) -> Iterator[None]:
+    """An empty, migrated database with the starter watches."""
+    from sqlalchemy import text
+
+    from ring_detector.db.migrate import add_starter_watches
+    from ring_detector.db.models import Base
+    from ring_detector.db.session import get_engine
+
+    names = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    with get_engine().begin() as conn:
+        conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+    add_starter_watches()
+    yield

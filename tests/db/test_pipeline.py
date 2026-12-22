@@ -1,0 +1,254 @@
+"""From an analysed clip to visits, alerts and what is kept."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from uuid import uuid4
+
+import numpy as np
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ring_detector.config import Settings
+from ring_detector.db import alerts, people
+from ring_detector.db import events as ev
+from ring_detector.db.models import Detection, Event, Frame, Notification, Subject, Visit, Watch
+from ring_detector.db.session import session_scope
+from ring_detector.services import teach
+from ring_detector.services.describe import Description
+from ring_detector.services.pipeline import Pipeline, apply_retention
+from ring_detector.services.storage import Archive
+from ring_detector.services.visits import Look
+
+from .conftest import clip, direction, thing, vehicle
+
+pytestmark = pytest.mark.db
+Happen = Callable[..., Event]
+
+
+def titles(db: Session) -> list[str]:
+    return list(db.scalars(select(Notification.title).order_by(Notification.id)))
+
+
+def housekeeper(db: Session) -> Subject:
+    subject = Subject(
+        name="Housekeeper",
+        kind="vehicle",
+        pay_on_departure=True,
+        pay_amount=Decimal("150"),
+        pay_url="https://pay.test",
+    )
+    db.add(subject)
+    db.flush()
+    return subject
+
+
+def test_a_visit_from_arrival_to_payment(happen: Happen, pipeline: Pipeline) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        here = [vehicle(subject=her.id)]
+        happen(db, 0, clip([], here, here, here))
+        happen(db, 5, clip(here, here))
+        assert titles(db) == ["Housekeeper arrived"]
+
+        happen(db, 120, clip(here, here, [], []))
+        assert titles(db) == ["Housekeeper arrived", "Housekeeper left"]
+        visit = db.scalars(select(Visit)).one()
+        assert visit.payment_due
+        assert visit.departure_reason == "seen_leaving"
+        last = alerts.notifications(db, 1)[0]
+        assert "Here 2 h" in last.body
+        assert "Time to pay $150.00" in last.body
+        assert last.action_url == "https://pay.test"
+
+        pipeline.sweep(db, datetime.now(UTC) + timedelta(hours=1))
+        assert len(titles(db)) == 2
+        tomorrow = datetime.now(UTC) + timedelta(hours=25)
+        pipeline.sweep(db, tomorrow)
+        pipeline.sweep(db, tomorrow)
+        assert titles(db)[2:] == ["Not paid yet: Housekeeper"]
+        visit.paid_at = tomorrow
+        db.flush()
+        pipeline.sweep(db, tomorrow + timedelta(hours=48))
+        assert len(titles(db)) == 3
+
+
+def test_a_car_that_vanished_is_gone_after_two_looks(happen: Happen) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        happen(db, 0, clip([vehicle(subject=her.id)], [vehicle(subject=her.id)]))
+        happen(db, 60, clip([], []))
+        assert people.open_visits(db)
+        happen(db, 75, clip([], []))
+        assert not people.open_visits(db)
+        assert "gone by" in alerts.notifications(db, 1)[0].body
+
+
+def test_a_look_at_another_camera_says_nothing(happen: Happen, pipeline: Pipeline) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        happen(db, 0, clip([vehicle(subject=her.id)], [vehicle(subject=her.id)]))
+        yard = ev.upsert_camera(db, 2, "Back yard")
+        for minutes in (100, 110, 120):
+            at = datetime.now(UTC) - timedelta(minutes=170 - minutes)
+            event = Event(camera=yard, kind="motion", occurred_at=at)
+            db.add(event)
+            db.flush()
+            pipeline._visits(db, event, clip([], []))
+        assert people.open_visits(db)
+
+
+def test_a_retried_event_alerts_once(happen: Happen, pipeline: Pipeline) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        event = happen(db, 0, clip([vehicle(subject=her.id)], [vehicle(subject=her.id)]))
+        visit = people.open_visits(db)[0]
+        pipeline._tell_arrival(db, her, visit, event)
+        assert titles(db) == ["Housekeeper arrived"]
+
+
+def test_old_news_is_recorded_but_not_sent(happen: Happen) -> None:
+    with session_scope() as db:
+        happen(db, 0, clip([thing("bear")]), days_ago=1)
+        assert titles(db) == []
+        assert db.scalars(select(Event.important)).one()
+
+
+def test_bear_alerts_and_its_cooldown(happen: Happen) -> None:
+    with session_scope() as db:
+        bear = happen(db, 0, clip([thing("bear")]))
+        happen(db, 5, clip([thing("bear")]))
+        happen(db, 50, clip([thing("bear", 0.2)]))
+        assert titles(db) == ["Bear"]
+        assert (bear.category, alerts.notifications(db, 1)[0].priority) == ("wildlife", "urgent")
+
+
+def test_snow_alerts_when_it_starts_not_every_clip(happen: Happen) -> None:
+    snow = "a photo of a yard and driveway covered in snow"
+    with session_scope() as db:
+        db.scalars(select(Watch).where(Watch.kind == "scene")).one().cooldown_minutes = 0
+        for minutes in (0, 10, 20):
+            happen(db, minutes, clip([], [], scene=snow))
+        assert titles(db) == ["Snow on the ground"]
+        happen(db, 30, clip([], [], scene="a photo of a driveway at night"))
+        happen(db, 40, clip([], [], scene=snow))
+        assert titles(db) == ["Snow on the ground"] * 2
+
+
+def test_an_incident_is_told_after_the_description(happen: Happen, pipeline: Pipeline) -> None:
+    with session_scope() as db:
+        event = happen(db, 0, clip([thing("person")]))
+        assert titles(db) == []
+        fell = Description(
+            summary="A person falls.", incident="likely", incident_reason="They fall on the steps."
+        )
+        pipeline.described(db, event, fell, "test")
+        assert titles(db) == ["Accident or damage"]
+        assert (event.category, event.important) == ("incident", True)
+        calm = Description(summary="A person walks.", incident="none", incident_reason="")
+        pipeline.described(db, event, calm, "test")
+        assert event.category == "person"
+
+
+def test_one_tag_teaches_the_car_and_spares_the_others(
+    happen: Happen, config: Settings, archive: Archive
+) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        both = [vehicle("alfa"), vehicle("other", x=450)]
+        first = happen(db, 0, clip(both, both))
+        later = happen(db, 20, clip([vehicle("other", x=300)]))
+        event = ev.get_event(db, first.uuid, full=True)
+        assert event
+        frame = event.frames[0]
+        alfa = min(frame.detections, key=lambda d: d.x)
+        n = teach.teach(db, archive, config, her, alfa, frame, positive=True)
+        assert n == 2
+        assert people.example_counts(db)[her.id] == (1, 1)
+        db.expire_all()
+        assert (first.category, later.category) == ("known", "quiet")
+        with pytest.raises(teach.CannotTeach):
+            person = happen(db, 30, clip([thing("person")]))
+            d = db.scalars(select(Detection).where(Detection.event_id == person.id)).one()
+            teach.teach(db, archive, config, her, d, frame, positive=True)
+
+
+def test_known_vehicles_teach_each_other(database: None) -> None:
+    with session_scope() as db:
+        for name in ("alfa", "other"):
+            s = Subject(name=name, kind="vehicle")
+            db.add(s)
+            db.flush()
+            v = vehicle(name)
+            values = {"subject_id": s.id, "positive": True, "detection_uuid": uuid4()}
+            db.add(people.SubjectExample(**values, embedding=v.embedding, color=v.color))
+        db.flush()
+        assert all(m.trained for m in people.load_known(db).vehicles)
+
+
+def test_retention_keeps_what_matters(happen: Happen, config: Settings, archive: Archive) -> None:
+    with session_scope() as db:
+        old = {
+            "routine": happen(db, 0, clip([], []), days_ago=20),
+            "bear": happen(db, 1, clip([thing("bear")]), days_ago=20),
+            "starred": happen(db, 2, clip([], []), days_ago=800),
+        }
+        old["starred"].starred = True
+        for event in old.values():
+            event.clip_path, event.clip_bytes = f"clips/{event.uuid}.mp4", 10
+            archive.write(event.clip_path, b"0123456789")
+        db.flush()
+        assert apply_retention(db, config, archive, datetime.now(UTC)) == 10
+        kept = {name for name, e in old.items() if e.clip_path}
+        assert kept == {"bear", "starred"}
+        routine = ev.get_event(db, old["routine"].uuid, full=True)
+        assert routine
+        assert [f.path is not None for f in routine.frames].count(True) == 1
+
+        full = config.model_copy(update={"archive_max_gb": 0.0})
+        apply_retention(db, full, archive, datetime.now(UTC))
+        assert old["bear"].clip_path
+        assert old["starred"].clip_path
+
+
+def test_the_queue_gives_each_event_to_one_worker(database: None) -> None:
+    now = datetime.now(UTC)
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        assert ev.add_event(db, camera.id, 11, "motion", now)
+        assert ev.add_event(db, camera.id, 11, "motion", now, "A car arrives") is None
+    with session_scope() as one, session_scope() as two:
+        mine = ev.claim_next(one, now + timedelta(minutes=1), timedelta(minutes=10))
+        assert mine
+        assert mine.ring_description == "A car arrives"
+        assert ev.claim_next(two, now + timedelta(minutes=1), timedelta(minutes=10)) is None
+
+
+def test_search_finds_words_and_looks(happen: Happen) -> None:
+    with session_scope() as db:
+        a = happen(db, 0, clip([], scene="ladder"))
+        b = happen(db, 5, clip([], scene="porch"))
+        b.summary = "Someone carries a 100% steel ladder."
+        db.flush()
+        hits = ev.search(db, "ladder", direction("ladder"), ev.EventFilter(), 10, 0.22)
+        assert [e.id for e, _ in hits] == [b.id, a.id]
+        assert ev.search(db, "100%", direction("zzz"), ev.EventFilter(), 10, 0.22)[0][0].id == b.id
+        assert not ev.search(db, "_", direction("zzz"), ev.EventFilter(), 10, 0.22)
+
+
+def test_look_with_no_event(happen: Happen, pipeline: Pipeline) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        camera = ev.upsert_camera(db, 1, "Porch")
+        pipeline.look(db, her, camera.id, Look(datetime.now(UTC), True, True), None)
+        assert titles(db) == ["Housekeeper arrived"]
+
+
+def test_vectors_are_stored(happen: Happen) -> None:
+    with session_scope() as db:
+        event = happen(db, 0, clip([], scene="porch"))
+        stored = db.scalars(select(Frame.embedding).where(Frame.event_id == event.id)).one()
+        assert np.allclose(np.asarray(stored), direction("porch"), atol=1e-5)
