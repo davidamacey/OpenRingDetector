@@ -1,0 +1,10 @@
+node_modules/
+build/
+.svelte-kit/
+**/.env*
+coverage/
+e2e/
+test-results/
+playwright-report/
+Dockerfile*
+.dockerignore

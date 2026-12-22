@@ -1,131 +1,207 @@
 <script lang="ts">
-  import Header from '$lib/components/layout/Header.svelte';
-  import ActiveVisitBanner from '$lib/components/visits/ActiveVisitBanner.svelte';
-  import EventCard from '$lib/components/events/EventCard.svelte';
-  import EventFilter from '$lib/components/events/EventFilter.svelte';
-  import SnapshotModal from '$lib/components/events/SnapshotModal.svelte';
-  import EmptyState from '$lib/components/ui/EmptyState.svelte';
-  import SkeletonCard from '$lib/components/ui/SkeletonCard.svelte';
-  import SystemStatusPanel from '$lib/components/status/SystemStatusPanel.svelte';
-  import { getCameras } from '$lib/api/status';
-  import { getActiveVisits } from '$lib/api/visits';
-  import { eventsStore } from '$lib/stores/events';
-  import { statusStore } from '$lib/stores/status';
-  import { wsStore } from '$lib/stores/websocket';
-  import type { EventResponse, VisitResponse } from '$lib/types';
-  import { Activity } from 'lucide-svelte';
-  import { onMount, onDestroy } from 'svelte';
+  import { api, media, unwrap, type Camera } from '#lib/api/client.js';
+  import EventCard from '#lib/components/EventCard.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
+  import VisitActions from '#lib/components/VisitActions.svelte';
+  import { CATEGORY } from '#lib/events.js';
+  import { ago, money, span } from '#lib/format.js';
+  import { Resource } from '#lib/resource.svelte.js';
+  import { house } from '#lib/stores/clock.svelte.js';
+  import { system } from '#lib/stores/house.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
 
-  let loading = $state(true);
-  let camera = $state('');
-  let type = $state('');
-  let live = $state(true);
-  let cameras = $state<string[]>([]);
-  let activeVisits = $state<VisitResponse[]>([]);
-  let selectedEvent = $state<EventResponse | null>(null);
-  let hasMore = $state(true);
-  let loadingMore = $state(false);
+  const overview = new Resource(() => unwrap(api.GET('/api/overview')));
+  const view = $derived(overview.data);
+  // A requested picture takes a few seconds, so look more often until it is there.
+  const pending = $derived(view?.cameras.some((c) => c.snapshot_pending) ?? false);
+  $effect(() => overview.poll(pending ? 3 : 20));
 
-  const events = $derived($eventsStore);
-  const status = $derived($statusStore);
+  const COUNTED = ['incident', 'wildlife', 'known', 'person', 'vehicle'] as const;
+  const todo = $derived(system.data?.checks.filter((c) => c.state === 'todo') ?? []);
 
-  async function loadEvents() {
-    loading = true;
+  async function look(camera: Camera) {
     try {
-      const res = await eventsStore.load({ camera: camera || undefined, type: type || undefined });
-      hasMore = res.items.length === 50;
-    } finally {
-      loading = false;
+      const params = { path: { uuid: camera.uuid } };
+      await unwrap(api.POST('/api/cameras/{uuid}/snapshot', { params }));
+      await overview.load();
+    } catch (err) {
+      toast.error((err as Error).message);
     }
   }
-
-  async function loadMore() {
-    if (loadingMore || !hasMore) return;
-    loadingMore = true;
-    try {
-      const res = await eventsStore.loadMore(
-        { camera: camera || undefined, type: type || undefined },
-        events.length
-      );
-      hasMore = res.items.length === 50;
-    } finally {
-      loadingMore = false;
-    }
-  }
-
-  function handleNewEvent(data: unknown) {
-    if (live) eventsStore.prepend(data as EventResponse);
-    getActiveVisits().then((v) => (activeVisits = v));
-  }
-
-  onMount(async () => {
-    await loadEvents();
-    const [camsData, visitsData] = await Promise.all([getCameras(), getActiveVisits()]);
-    cameras = camsData.map((c) => c.name);
-    activeVisits = visitsData;
-    wsStore.on('event', handleNewEvent);
-    wsStore.on('visit_started', () => getActiveVisits().then((v) => (activeVisits = v)));
-    wsStore.on('visit_ended', () => getActiveVisits().then((v) => (activeVisits = v)));
-  });
-
-  onDestroy(() => {
-    wsStore.off('event', handleNewEvent);
-  });
 </script>
 
-<Header title="Live Feed" />
-<ActiveVisitBanner visits={activeVisits} />
-<EventFilter
-  {cameras}
-  {camera}
-  {type}
-  {live}
-  oncamerachange={(v) => { camera = v; loadEvents(); }}
-  ontypechange={(v) => { type = v; loadEvents(); }}
-  onlivechange={(v) => (live = v)}
-/>
-
-<div class="flex flex-1 min-h-0 overflow-hidden">
-  <!-- Event feed -->
-  <div class="flex-1 overflow-y-auto p-4 space-y-2">
-    {#if loading}
-      {#each Array(5) as _}
-        <SkeletonCard />
-      {/each}
-    {:else if events.length === 0}
-      <EmptyState
-        icon={Activity}
-        title="No events yet"
-        description="Waiting for Ring motion events. Make sure ring-watch is running."
-      />
-    {:else}
-      {#each events as event (event.id)}
-        <EventCard {event} onclick={(e) => (selectedEvent = e)} />
-      {/each}
-      {#if hasMore}
-        <button
-          onclick={loadMore}
-          disabled={loadingMore}
-          class="w-full py-2 text-sm rounded-lg transition-colors"
-          style="
-            background: var(--color-card);
-            color: var(--color-text-secondary);
-            border: 1px solid var(--color-border);
-          "
-        >
-          {loadingMore ? 'Loading...' : 'Load more'}
-        </button>
-      {/if}
+<PageShell title="Overview" wide>
+  <h1 class="sr-only">Overview</h1>
+  {#if overview.error}
+    <div class="mb-4"><ErrorState message={overview.error} onretry={overview.load} /></div>
+  {/if}
+  {#if !view}
+    {#if !overview.error}<Skeleton count={6} height="h-56" />{/if}
+  {:else}
+    {#if todo.length}
+      <a
+        href="/system"
+        class="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-accent-line bg-accent-soft p-3 text-body"
+      >
+        <Icon name="info" class="text-accent-text" />
+        <span class="flex-1">Next step: {todo[0].title}. {todo[0].detail}.</span>
+        <span class="font-medium text-accent-text">Open setup</span>
+      </a>
     {/if}
-  </div>
 
-  <!-- Status sidebar -->
-  <div
-    class="hidden lg:block w-72 p-4 overflow-y-auto border-l flex-shrink-0"
-    style="border-color: var(--color-border);"
-  >
-    <SystemStatusPanel {status} />
-  </div>
-</div>
+    <div class="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)]">
+      <section
+        aria-label="Cameras"
+        class="grid content-start gap-4 {view.cameras.length > 1 ? 'md:grid-cols-2' : ''}"
+      >
+        {#each view.cameras as camera (camera.uuid)}
+          <article class="surface overflow-hidden">
+            <div class="relative aspect-video bg-surface-2">
+              {#if camera.snapshot_at}
+                <img
+                  src={media.snapshot(camera.uuid, camera.snapshot_at)}
+                  alt="Last picture from {camera.name}"
+                  class="size-full object-cover"
+                />
+              {:else}
+                {const last = $derived(view.notable.find((e) => e.camera_uuid === camera.uuid))}
+                {#if last?.has_poster}
+                  <img
+                    src={media.poster(last.uuid)}
+                    alt="Last notable event on {camera.name}"
+                    class="size-full object-cover"
+                  />
+                {:else}
+                  <div class="grid size-full place-items-center text-fg-3">
+                    <Icon name="camera" size={32} />
+                  </div>
+                {/if}
+              {/if}
+            </div>
+            <div class="flex flex-wrap items-center gap-2 p-3">
+              <div class="min-w-0 flex-1">
+                <h2 class="text-title font-semibold">{camera.name}</h2>
+                <p class="text-meta text-fg-2">
+                  {#if camera.snapshot_pending}
+                    Taking a picture
+                  {:else if camera.snapshot_error}
+                    <span class="text-warn-text">{camera.snapshot_error}</span>
+                  {:else if camera.snapshot_at}
+                    Picture from {ago(camera.snapshot_at)}
+                  {:else}
+                    Showing the last notable event
+                  {/if}
+                </p>
+              </div>
+              {#each view.scenes as scene (scene)}
+                <span class="chip chip-accent"><Icon name="snowflake" size={12} /> {scene}</span>
+              {/each}
+              {#if camera.battery !== null}
+                <span class="chip {camera.battery < 20 ? 'chip-warn' : ''}">
+                  Battery {camera.battery}%
+                </span>
+              {/if}
+              <button
+                type="button"
+                class="btn-sm"
+                disabled={camera.snapshot_pending}
+                onclick={() => look(camera)}
+              >
+                <Icon name="camera" size={14} /> Look now
+              </button>
+            </div>
+          </article>
+        {:else}
+          <EmptyState
+            icon="camera"
+            title="No camera yet"
+            description="Cameras appear here after you sign in to Ring."
+          />
+        {/each}
+      </section>
 
-<SnapshotModal event={selectedEvent} onclose={() => (selectedEvent = null)} />
+      <div class="grid content-start gap-4">
+        <section class="surface p-4" aria-labelledby="here">
+          <h2 id="here" class="mb-2 text-title font-semibold">At the house now</h2>
+          {#each view.here_now as visit (visit.uuid)}
+            <div
+              class="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0"
+            >
+              <span class="size-2 rounded-full bg-success"></span>
+              <div class="min-w-0 flex-1">
+                <p class="text-body font-medium">{visit.subject}</p>
+                <p class="text-meta text-fg-2">
+                  Since {house.clock.when(visit.arrived_at)}, {span(visit.minutes)}
+                </p>
+              </div>
+              <VisitActions {visit} onchange={overview.load} />
+            </div>
+          {:else}
+            <p class="text-body text-fg-2">Nobody you know.</p>
+          {/each}
+        </section>
+
+        {#if view.to_pay.length}
+          <section class="surface border-warn-line p-4" aria-labelledby="pay">
+            <h2 id="pay" class="mb-2 text-title font-semibold">To pay</h2>
+            {#each view.to_pay as visit (visit.uuid)}
+              <div
+                class="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0"
+              >
+                <div class="min-w-0 flex-1">
+                  <p class="text-body font-medium">
+                    {visit.subject}
+                    {#if visit.amount}<span class="text-warn-text">{money(visit.amount)}</span>{/if}
+                  </p>
+                  <p class="text-meta text-fg-2">{house.clock.when(visit.arrived_at)}</p>
+                </div>
+                <VisitActions {visit} onchange={overview.load} />
+              </div>
+            {/each}
+          </section>
+        {/if}
+
+        <section class="surface p-4" aria-labelledby="day">
+          <h2 id="day" class="mb-2 text-title font-semibold">Last 24 hours</h2>
+          <dl class="grid grid-cols-2 gap-x-6">
+            {#each COUNTED as key (key)}
+              <a
+                href="/timeline?category={key}"
+                class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text"
+              >
+                <Icon name={CATEGORY[key].icon} size={14} class="text-fg-3" />
+                <dt class="flex-1 text-fg-2">{CATEGORY[key].label}</dt>
+                <dd class="font-medium tabular-nums">{view.last_24_hours[key] ?? 0}</dd>
+              </a>
+            {/each}
+          </dl>
+          {#if view.last_event_at}
+            <p class="mt-2 text-meta text-fg-3">Last motion {ago(view.last_event_at)}</p>
+          {/if}
+        </section>
+      </div>
+    </div>
+
+    <section class="mt-6" aria-labelledby="notable">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 id="notable" class="text-title font-semibold">Worth a look</h2>
+        <a href="/timeline" class="text-body text-accent-text">Whole timeline</a>
+      </div>
+      {#if view.notable.length}
+        <div class="card-grid">
+          {#each view.notable as event (event.uuid)}<EventCard {event} withDay />{/each}
+        </div>
+      {:else}
+        <EmptyState
+          icon="film"
+          title="Nothing notable yet"
+          description="Known visitors, wildlife, accidents and everything you set an alert for show up here."
+        />
+      {/if}
+    </section>
+  {/if}
+</PageShell>

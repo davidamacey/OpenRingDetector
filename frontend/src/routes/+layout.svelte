@@ -1,35 +1,65 @@
 <script lang="ts">
   import '../app.css';
-  import Sidebar from '$lib/components/layout/Sidebar.svelte';
-  import ChatPanel from '$lib/components/chat/ChatPanel.svelte';
-  import Toast from '$lib/components/ui/Toast.svelte';
-  import { statusStore } from '$lib/stores/status';
-  import { wsStore } from '$lib/stores/websocket';
-  import { chatStore } from '$lib/stores/chat';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
+  import Announcer from '#lib/components/Announcer.svelte';
+  import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
+  import SignIn from '#lib/components/shell/SignIn.svelte';
+  import StatusChips from '#lib/components/shell/StatusChips.svelte';
+  import Toasts from '#lib/components/Toasts.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import { system } from '#lib/stores/house.svelte.js';
+  import { session } from '#lib/stores/session.svelte.js';
 
-  let { children } = $props();
+  let { children }: { children: Snippet } = $props();
 
-  onMount(() => {
-    statusStore.startPolling(30000);
-    wsStore.connect();
+  onMount(() => void session.check());
+  $effect(() => {
+    if (session.state === 'in') return system.poll(30);
   });
-
-  function handleKeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-      e.preventDefault();
-      chatStore.togglePanel();
-    }
-  }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
-<div class="flex h-screen overflow-hidden" style="background: var(--color-bg);">
-  <Sidebar />
-  <div class="flex-1 flex flex-col min-w-0 overflow-hidden">
-    {@render children()}
+{#if session.state === 'out'}
+  <SignIn />
+{:else if session.state === 'unreachable'}
+  <div class="mx-auto max-w-lg p-6">
+    <ErrorState message="The server cannot be reached" onretry={() => session.check()} />
   </div>
-</div>
-<ChatPanel />
-<Toast />
+{:else if session.state === 'in'}
+  <a
+    href="#main"
+    class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-control focus:bg-surface-3 focus:px-3 focus:py-2"
+  >
+    Skip to content
+  </a>
+  <div class="min-h-dvh md:flex">
+    <AppSidebar />
+    <div class="min-w-0 flex-1 pb-20 md:pb-0">
+      <header
+        class="flex flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2 md:px-6"
+      >
+        <span class="mr-auto flex items-center gap-2 text-title font-semibold md:hidden">
+          <img src="/favicon.svg" alt="" class="size-6 rounded-chip" /> Ring Detector
+        </span>
+        <StatusChips />
+        {#if session.required}
+          <button
+            type="button"
+            class="btn-sm btn-ghost btn-icon"
+            aria-label="Sign out"
+            title="Sign out"
+            onclick={() => session.signOut()}
+          >
+            <Icon name="log-out" size={14} />
+          </button>
+        {/if}
+      </header>
+      <main id="main" tabindex="-1" class="outline-none">
+        {@render children()}
+      </main>
+    </div>
+  </div>
+{/if}
+
+<Toasts />
+<Announcer />
