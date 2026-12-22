@@ -43,7 +43,7 @@ class RingConfig:
 
 @dataclass
 class StorageConfig:
-    archive_dir: Path = Path(os.getenv("ARCHIVE_DIR", "/mnt/nas/ring_archive"))
+    archive_dir: Path = Path(os.getenv("ARCHIVE_DIR", "/mnt/nas/media/ring"))
     video_subdir: str = "videos"
     snapshot_subdir: str = "snapshots"
 

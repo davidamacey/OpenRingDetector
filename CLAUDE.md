@@ -12,8 +12,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 cp .env.example .env
-bash scripts/download_model.sh          # YOLO11m weights
-bash scripts/download_face_models.sh    # SCRFD-10G + ArcFace w600k_r50 ONNX models
+bash download_model.sh          # YOLO11m weights
+bash download_face_models.sh    # SCRFD-10G + ArcFace w600k_r50 ONNX models
 docker compose up -d                    # Start PostgreSQL (schema applied automatically)
 ```
 
