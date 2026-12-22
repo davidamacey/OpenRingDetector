@@ -1,0 +1,266 @@
+"""What the API sends and accepts."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
+
+Category = Literal["incident", "wildlife", "known", "person", "vehicle", "animal", "quiet"]
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CameraOut(Out):
+    uuid: UUID
+    name: str
+    model: str
+    battery: int | None
+    snapshot_at: datetime | None
+    snapshot_pending: bool
+    snapshot_error: str | None
+
+
+class EventOut(Out):
+    uuid: UUID
+    camera: str
+    camera_uuid: UUID
+    kind: Literal["motion", "ding"]
+    occurred_at: datetime
+    status: Literal["pending", "done", "failed"]
+    category: Category
+    labels: dict[str, int]
+    subjects: list[str]
+    summary: str | None = Field(description="From the vision model, else Ring's own description")
+    incident: Literal["none", "possible", "likely"] | None
+    important: bool
+    starred: bool
+    has_clip: bool
+    has_poster: bool
+    duration_s: float | None
+    url: str = Field(description="Opens this event in the web app")
+
+
+class EventPage(BaseModel):
+    items: list[EventOut]
+    next: UUID | None = Field(description="Pass as `cursor` for the next page")
+
+
+class DetectionOut(Out):
+    uuid: UUID
+    label: str
+    score: float
+    x: float
+    y: float
+    w: float
+    h: float
+    plate: str | None
+    subject_uuid: UUID | None
+    subject: str | None
+    subject_score: float | None
+    teachable: Literal["vehicle", "person"] | None
+
+
+class FrameOut(Out):
+    uuid: UUID
+    t_s: float
+    available: bool
+    detections: list[DetectionOut]
+
+
+class EventDetail(EventOut):
+    error: str | None
+    ring_description: str | None
+    described_by: str | None
+    describe_status: Literal["none", "pending", "done", "failed"]
+    frames: list[FrameOut]
+
+
+class EventEdit(BaseModel):
+    starred: bool
+
+
+class SimilarOut(BaseModel):
+    detection_uuid: UUID
+    similarity: float
+    event: EventOut
+
+
+class SubjectOut(Out):
+    uuid: UUID
+    name: str
+    kind: Literal["vehicle", "person"]
+    description: str
+    plate: str
+    notify_arrival: bool
+    notify_departure: bool
+    pay_on_departure: bool
+    pay_amount: Decimal | None
+    pay_url: str
+    examples: int
+    counter_examples: int
+    here_since: datetime | None
+    last_seen_at: datetime | None
+
+
+class SubjectEdit(BaseModel):
+    name: Name
+    kind: Literal["vehicle", "person"] = "vehicle"
+    description: Label = ""
+    plate: Annotated[str, StringConstraints(strip_whitespace=True, max_length=12)] = ""
+    notify_arrival: bool = True
+    notify_departure: bool = True
+    pay_on_departure: bool = False
+    pay_amount: Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=2)] | None = None
+    pay_url: HttpUrl | Literal[""] = ""
+
+
+class ExampleOut(Out):
+    uuid: UUID
+    positive: bool
+    automatic: bool
+    has_crop: bool
+
+
+class TeachIn(BaseModel):
+    detection: UUID
+    positive: bool = True
+
+
+class TeachOut(BaseModel):
+    matches: int = Field(description="Recent detections that are now this subject")
+
+
+class VisitOut(Out):
+    uuid: UUID
+    subject: str
+    subject_uuid: UUID
+    camera: str
+    arrived_at: datetime
+    last_seen_at: datetime
+    departed_at: datetime | None
+    departure_reason: Literal["seen_leaving", "gone", "timeout", "manual"] | None
+    minutes: int
+    payment_due: bool
+    amount: Decimal | None
+    paid_at: datetime | None
+    pay_url: str
+    arrival_event: UUID | None
+    departure_event: UUID | None
+
+
+class VisitPage(BaseModel):
+    items: list[VisitOut]
+    next: UUID | None
+
+
+class VisitEdit(BaseModel):
+    paid: bool | None = None
+    amount: Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=2)] | None = None
+    departed: Literal[True] | None = Field(None, description="End an open visit now")
+
+
+class WatchOut(Out):
+    uuid: UUID
+    name: str
+    kind: Literal["object", "scene", "incident", "ding"]
+    label: str
+    prompt: str
+    contrast: list[str]
+    threshold: float
+    priority: Literal["default", "high", "urgent"]
+    channels: list[Literal["ntfy", "email"]]
+    cooldown_minutes: int
+    enabled: bool
+    scene_on: bool
+    last_fired_at: datetime | None
+
+
+class WatchEdit(BaseModel):
+    name: Name
+    kind: Literal["object", "scene", "incident", "ding"]
+    label: Label = ""
+    prompt: Label = ""
+    contrast: Annotated[list[Label], Field(max_length=8)] = []
+    threshold: Annotated[float, Field(gt=0, lt=1)] = 0.5
+    priority: Literal["default", "high", "urgent"] = "default"
+    channels: list[Literal["ntfy", "email"]] = ["ntfy", "email"]
+    cooldown_minutes: Annotated[int, Field(ge=0, le=10_080)] = 30
+    enabled: bool = True
+
+
+class WatchTry(BaseModel):
+    kind: Literal["object", "scene"]
+    prompt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=200)]
+    contrast: Annotated[list[Label], Field(max_length=8)] = []
+
+
+class WatchTryHit(BaseModel):
+    score: float
+    event: EventOut
+
+
+class NotificationOut(Out):
+    uuid: UUID
+    created_at: datetime
+    channel: str
+    title: str
+    body: str
+    status: Literal["pending", "sent", "failed"]
+    error: str | None
+    sent_at: datetime | None
+
+
+class Overview(BaseModel):
+    """What is going on at the house now."""
+
+    cameras: list[CameraOut]
+    here_now: list[VisitOut]
+    to_pay: list[VisitOut]
+    last_24_hours: dict[str, int]
+    notable: list[EventOut] = Field(description="Latest important events, newest first")
+    scenes: list[str] = Field(description="Scene watches that are true now, such as snow")
+    last_event_at: datetime | None
+
+
+class CheckOut(BaseModel):
+    key: str
+    title: str
+    state: Literal["ok", "todo", "off", "error"]
+    detail: str
+    help: str
+
+
+class SystemOut(BaseModel):
+    version: str
+    checks: list[CheckOut]
+    clip_bytes: int
+    clip_limit_bytes: int
+    disk_free_bytes: int
+    waiting: int
+    keep_routine_days: int
+    keep_important_days: int
+    describer: str
+    timezone: str
+    public_url: str
+
+
+class SessionIn(BaseModel):
+    token: Annotated[str, StringConstraints(max_length=500)]
+
+
+class SessionOut(BaseModel):
+    required: bool
+    signed_in: bool
+
+
+class Sent(BaseModel):
+    sent: list[str]
+    errors: dict[str, str]

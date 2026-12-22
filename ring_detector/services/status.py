@@ -1,0 +1,140 @@
+"""Is everything set up? The checklist on the System page."""
+
+from __future__ import annotations
+
+import shutil
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+
+from sqlalchemy.orm import Session
+
+from ring_detector.config import Settings
+from ring_detector.db import alerts, people
+from ring_detector.services import describe, notify
+from ring_detector.vision import clip, detector
+
+State = Literal["ok", "todo", "off", "error"]
+
+
+@dataclass(frozen=True)
+class Check:
+    key: str
+    title: str
+    state: State
+    detail: str
+    help: str = ""
+
+
+RING: dict[str, tuple[State, str]] = {
+    "listening": ("ok", "Signed in, receiving events as they happen"),
+    "polling": ("ok", "Signed in. Push is down, so events arrive a few minutes late"),
+    "offline": ("error", "Ring cannot be reached; trying again every minute"),
+    "signed_out": ("todo", "Not signed in to Ring"),
+}
+
+
+def checks(db: Session, settings: Settings) -> list[Check]:
+    return [
+        _worker(db),
+        _ring(db),
+        _models(settings),
+        _notifications(settings),
+        _vehicle(db),
+        _descriptions(settings),
+        _access(settings),
+    ]
+
+
+def worker_alive(db: Session) -> bool:
+    beat = alerts.get_state(db, "heartbeat")
+    return bool(beat and (datetime.now(UTC) - beat.updated_at).total_seconds() < 90)
+
+
+def _worker(db: Session) -> Check:
+    if worker_alive(db):
+        return Check("worker", "Monitor", "ok", "Running")
+    return Check(
+        "worker", "Monitor", "error", "The worker is not running", "docker compose up -d worker"
+    )
+
+
+def _ring(db: Session) -> Check:
+    saved = alerts.get_state(db, "ring")
+    state, detail = RING.get(saved.value.get("state", "") if saved else "", RING["signed_out"])
+    help_text = "docker compose run --rm worker auth" if state == "todo" else ""
+    return Check("ring", "Ring account", state, detail, help_text)
+
+
+def _models(settings: Settings) -> Check:
+    names = [detector.MODEL, clip.VISION_MODEL, clip.TEXT_MODEL, clip.TOKENIZER]
+    missing = [n for n in names if not (settings.models_dir / n).is_file()]
+    if missing:
+        return Check(
+            "models",
+            "Vision models",
+            "error",
+            "Missing: " + ", ".join(missing),
+            "bash scripts/download_models.sh",
+        )
+    where = "graphics card" if settings.onnx_device == "cuda" else "processor, no graphics memory"
+    return Check("models", "Vision models", "ok", f"Loaded on the {where}")
+
+
+def _notifications(settings: Settings) -> Check:
+    found = notify.channels(settings)
+    if not found:
+        return Check(
+            "notifications",
+            "Alerts to your phone",
+            "todo",
+            "No channel is set, so nothing can reach you",
+            "Set NTFY_URL or SMTP_HOST and EMAIL_TO in .env",
+        )
+    return Check("notifications", "Alerts to your phone", "ok", "By " + " and ".join(found))
+
+
+def _vehicle(db: Session) -> Check:
+    counts = people.example_counts(db)
+    known = people.subjects(db)
+    if any(counts.get(s.id, (0, 0))[0] or s.plate for s in known):
+        names = ", ".join(s.name for s in known)
+        return Check("subjects", "Known vehicles and people", "ok", names)
+    return Check(
+        "subjects",
+        "Known vehicles and people",
+        "todo",
+        "Nobody yet. Open a clip with the car in it, click the car and give it a name",
+    )
+
+
+def _descriptions(settings: Settings) -> Check:
+    names = [p.name for p in describe.providers(settings)]
+    if names:
+        return Check("descriptions", "Descriptions and accidents", "ok", " then ".join(names))
+    return Check(
+        "descriptions",
+        "Descriptions and accidents",
+        "off",
+        "Off. Without a vision model no accident can be recognised",
+        "Set VLM_URL and VLM_MODEL, or ANTHROPIC_API_KEY, in .env",
+    )
+
+
+def _access(settings: Settings) -> Check:
+    if settings.api_token:
+        return Check("access", "Sign-in", "ok", "A token is needed to open this app")
+    return Check(
+        "access",
+        "Sign-in",
+        "off",
+        "Anyone who can reach this address can use the app",
+        "Set API_TOKEN in .env",
+    )
+
+
+def disk_free(settings: Settings) -> int:
+    path = settings.archive_dir
+    while not path.exists():
+        path = path.resolve().parent
+    return shutil.disk_usage(path).free

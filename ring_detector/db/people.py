@@ -1,0 +1,225 @@
+"""Queries on subjects (known vehicles and people), their examples and their visits."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from uuid import UUID
+
+import numpy as np
+from sqlalchemy import case, exists, func, select, tuple_, update
+from sqlalchemy.orm import Session, joinedload
+
+from ring_detector.db.models import Detection, Event, Subject, SubjectExample, Visit
+from ring_detector.services.analysis import Known, KnownPerson
+from ring_detector.vision.subjects import VehicleMatcher, features
+
+
+def subjects(db: Session) -> list[Subject]:
+    return list(db.scalars(select(Subject).order_by(Subject.name)))
+
+
+def get_subject(db: Session, uuid: UUID) -> Subject | None:
+    return db.scalar(select(Subject).where(Subject.uuid == uuid))
+
+
+def examples(db: Session, subject_id: int) -> list[SubjectExample]:
+    return list(
+        db.scalars(
+            select(SubjectExample)
+            .where(SubjectExample.subject_id == subject_id)
+            .order_by(SubjectExample.id.desc())
+        )
+    )
+
+
+def example_counts(db: Session) -> dict[int, tuple[int, int]]:
+    """{subject: (positive, negative)}"""
+    rows = db.execute(
+        select(
+            SubjectExample.subject_id,
+            func.count().filter(SubjectExample.positive),
+            func.count().filter(~SubjectExample.positive),
+        ).group_by(SubjectExample.subject_id)
+    )
+    return {r[0]: (r[1], r[2]) for r in rows}
+
+
+def get_example(db: Session, uuid: UUID) -> SubjectExample | None:
+    return db.scalar(select(SubjectExample).where(SubjectExample.uuid == uuid))
+
+
+def find_example(db: Session, subject_id: int, detection: UUID) -> SubjectExample | None:
+    return db.scalar(
+        select(SubjectExample).where(
+            SubjectExample.subject_id == subject_id, SubjectExample.detection_uuid == detection
+        )
+    )
+
+
+def load_known(db: Session) -> Known:
+    """Trains the matchers from the examples. Takes milliseconds, so nothing is cached."""
+    everyone = subjects(db)
+    rows = list(db.scalars(select(SubjectExample)))
+    known = Known()
+    for subject in everyone:
+        mine = [e for e in rows if e.subject_id == subject.id]
+        positive = [np.asarray(e.embedding) for e in mine if e.positive]
+        if subject.kind == "person":
+            if positive:
+                known.people.append(KnownPerson(subject.id, np.stack(positive)))
+            continue
+        if not positive and not subject.plate:
+            continue
+        # Another known vehicle is a ready-made "not this one".
+        others = {s.id for s in everyone if s.kind == "vehicle" and s.id != subject.id}
+        negative = [e for e in mine if not e.positive] + [
+            e for e in rows if e.positive and e.subject_id in others
+        ]
+        known.vehicles.append(
+            VehicleMatcher.fit(
+                subject.id,
+                subject.plate,
+                _features([e for e in mine if e.positive]),
+                _features(negative),
+            )
+        )
+    return known
+
+
+def _features(rows: list[SubjectExample]) -> np.ndarray:
+    if not rows:
+        return np.zeros((0, 560))
+    return np.stack([features(np.asarray(e.embedding), np.asarray(e.color)) for e in rows])
+
+
+def recent_vehicles(db: Session, limit: int) -> list[Detection]:
+    return list(
+        db.scalars(
+            select(Detection)
+            .where(Detection.color.is_not(None))
+            .order_by(Detection.id.desc())
+            .limit(limit)
+        )
+    )
+
+
+def recent_faces(db: Session, limit: int) -> list[Detection]:
+    return list(
+        db.scalars(
+            select(Detection)
+            .where(Detection.face.is_not(None))
+            .order_by(Detection.id.desc())
+            .limit(limit)
+        )
+    )
+
+
+def frame_vehicles(db: Session, detection: Detection) -> list[Detection]:
+    """The other vehicles in the same picture."""
+    return list(
+        db.scalars(
+            select(Detection).where(
+                Detection.frame_id == detection.frame_id,
+                Detection.id != detection.id,
+                Detection.color.is_not(None),
+            )
+        )
+    )
+
+
+def set_subjects(db: Session, changes: list[dict[str, object]]) -> None:
+    """[{"id": detection, "subject_id": ..., "subject_score": ...}] in one statement."""
+    if changes:
+        db.execute(update(Detection), changes)
+
+
+def refresh_known(db: Session) -> None:
+    """Makes the `known` category agree with the detections after a rescan."""
+    has_subject = exists().where(Detection.event_id == Event.id, Detection.subject_id.is_not(None))
+    db.execute(
+        update(Event)
+        .where(Event.category.in_(["person", "vehicle", "animal", "quiet"]), has_subject)
+        .values(category="known", important=True)
+    )
+    db.execute(
+        update(Event)
+        .where(Event.category == "known", ~has_subject)
+        .values(category=case((Event.labels.has_key("person"), "person"), else_="vehicle"))
+    )
+
+
+# --- Visits ---
+
+
+def open_visit(db: Session, subject_id: int) -> Visit | None:
+    return db.scalar(
+        select(Visit)
+        .where(Visit.subject_id == subject_id, Visit.departed_at.is_(None))
+        .with_for_update()
+    )
+
+
+def open_visits(db: Session) -> list[Visit]:
+    return list(
+        db.scalars(
+            select(Visit)
+            .where(Visit.departed_at.is_(None))
+            .order_by(Visit.arrived_at)
+            .options(joinedload(Visit.subject), joinedload(Visit.camera))
+        )
+    )
+
+
+def last_departure(db: Session, subject_id: int) -> datetime | None:
+    return db.scalar(select(func.max(Visit.departed_at)).where(Visit.subject_id == subject_id))
+
+
+def last_seen(db: Session) -> dict[int, datetime]:
+    rows = db.execute(
+        select(Visit.subject_id, func.max(Visit.last_seen_at)).group_by(Visit.subject_id)
+    )
+    return {subject: at for subject, at in rows}
+
+
+def visits(
+    db: Session,
+    *,
+    subject: UUID | None = None,
+    since: datetime | None = None,
+    unpaid: bool = False,
+    after: UUID | None = None,
+    limit: int = 50,
+) -> list[Visit]:
+    query = select(Visit).options(
+        joinedload(Visit.subject),
+        joinedload(Visit.camera),
+        joinedload(Visit.arrival_event).joinedload(Event.camera),
+        joinedload(Visit.departure_event).joinedload(Event.camera),
+    )
+    if subject:
+        query = query.where(
+            Visit.subject_id == select(Subject.id).where(Subject.uuid == subject).scalar_subquery()
+        )
+    if since:
+        query = query.where(Visit.arrived_at >= since)
+    if unpaid:
+        query = query.where(
+            Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None)
+        )
+    if after:
+        last = select(Visit.arrived_at, Visit.id).where(Visit.uuid == after).subquery()
+        query = query.where(
+            tuple_(Visit.arrived_at, Visit.id)
+            < tuple_(
+                select(last.c.arrived_at).scalar_subquery(), select(last.c.id).scalar_subquery()
+            )
+        )
+    return list(db.scalars(query.order_by(Visit.arrived_at.desc(), Visit.id.desc()).limit(limit)))
+
+
+def get_visit(db: Session, uuid: UUID) -> Visit | None:
+    return db.scalar(
+        select(Visit)
+        .where(Visit.uuid == uuid)
+        .options(joinedload(Visit.subject), joinedload(Visit.camera))
+    )

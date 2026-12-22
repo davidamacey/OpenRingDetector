@@ -1,0 +1,35 @@
+"""The HTTP API. The web app and Open WebUI both use it."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, FastAPI
+from sqlalchemy import text
+
+from ring_detector import __version__
+from ring_detector.api import events, house, settings
+from ring_detector.api.auth import require_token, same_origin
+from ring_detector.api.deps import Db
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="OpenRingDetector",
+        version=__version__,
+        generate_unique_id_function=lambda route: route.name,
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+        redoc_url=None,
+        dependencies=[Depends(same_origin)],
+    )
+    api = APIRouter(prefix="/api")
+    api.include_router(settings.open_router)
+    for router in (house.router, events.router, settings.router):
+        api.include_router(router, dependencies=[Depends(require_token)])
+
+    @api.get("/health", tags=["system"])
+    def health(db: Db) -> dict[str, str]:
+        db.execute(text("SELECT 1"))
+        return {"status": "ok"}
+
+    app.include_router(api)
+    return app

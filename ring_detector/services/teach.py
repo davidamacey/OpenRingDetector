@@ -1,0 +1,137 @@
+"""The owner says "that is her car" once; the matcher learns from it."""
+
+from __future__ import annotations
+
+import cv2
+import numpy as np
+from sqlalchemy.orm import Session
+
+from ring_detector.config import Settings
+from ring_detector.db import people
+from ring_detector.db.models import Detection, Frame, Subject, SubjectExample
+from ring_detector.services.storage import Archive
+from ring_detector.vision.frames import encode_jpeg
+from ring_detector.vision.subjects import features
+
+RESCAN = 4000
+
+
+class CannotTeach(Exception):
+    """The crop does not fit the subject."""
+
+
+def teach(
+    db: Session,
+    archive: Archive,
+    settings: Settings,
+    subject: Subject,
+    detection: Detection,
+    frame: Frame,
+    positive: bool,
+) -> int:
+    """Stores the example and renames recent detections. Returns how many are the subject now.
+
+    The other vehicles in the picture are not the subject: they become the counter-examples that
+    a matcher needs, without asking the owner to tag them.
+    """
+    is_vehicle = detection.color is not None
+    if is_vehicle != (subject.kind == "vehicle"):
+        raise CannotTeach(f"{subject.name} is a {subject.kind}, this is a {detection.label}")
+    if subject.kind == "person" and detection.face is None:
+        raise CannotTeach("No clear face in this crop, so there is nothing to learn from it")
+
+    _save(db, archive, subject, detection, frame, positive, automatic=False)
+    if is_vehicle and positive:
+        for other in people.frame_vehicles(db, detection):
+            existing = people.find_example(db, subject.id, other.uuid)
+            if existing is None:
+                _save(db, archive, subject, other, frame, False, automatic=True)
+    db.flush()
+    return rescan(db, settings, subject)
+
+
+def _save(
+    db: Session,
+    archive: Archive,
+    subject: Subject,
+    detection: Detection,
+    frame: Frame,
+    positive: bool,
+    automatic: bool,
+) -> None:
+    example = people.find_example(db, subject.id, detection.uuid)
+    if example is None:
+        example = SubjectExample(
+            subject_id=subject.id,
+            detection_uuid=detection.uuid,
+            embedding=detection.face if subject.kind == "person" else detection.embedding,
+            color=detection.color,
+        )
+        crop = cut(archive, detection, frame)
+        if crop is not None:
+            example.crop_path = archive.example(subject.uuid, detection.uuid)
+            archive.write(example.crop_path, encode_jpeg(crop, 85, 480))
+        db.add(example)
+    example.positive, example.automatic = positive, automatic
+    db.flush()
+
+
+def cut(archive: Archive, d: Detection, frame: Frame) -> np.ndarray | None:
+    """The detection's part of the stored frame, or None when retention removed the frame."""
+    if frame.path is None:
+        return None
+    image = cv2.imread(str(archive.path(frame.path)))
+    if image is None:
+        return None
+    h, w = image.shape[:2]
+    top, left = int(d.y * h), int(d.x * w)
+    return np.asarray(
+        image[top : max(top + 1, int((d.y + d.h) * h)), left : max(left + 1, int((d.x + d.w) * w))]
+    )
+
+
+def rescan(db: Session, settings: Settings, subject: Subject) -> int:
+    """Applies the new matcher to recent crops. Past visits and alerts are left alone."""
+    known = people.load_known(db)
+    if subject.kind == "vehicle":
+        matcher = next((m for m in known.vehicles if m.subject_id == subject.id), None)
+        rows = people.recent_vehicles(db, RESCAN)
+        threshold = settings.vehicle_threshold
+        x = (
+            np.stack([features(np.asarray(d.embedding), np.asarray(d.color)) for d in rows])
+            if rows
+            else None
+        )
+        scores = matcher.score(x) if matcher and x is not None else np.full(len(rows), -1.0)
+    else:
+        person = next((p for p in known.people if p.subject_id == subject.id), None)
+        rows = people.recent_faces(db, RESCAN)
+        threshold = settings.face_threshold
+        scores = (
+            (np.stack([np.asarray(d.face) for d in rows]) @ person.faces.T).max(axis=1)
+            if person and rows
+            else np.full(len(rows), -1.0)
+        )
+
+    # At most one detection per frame is the subject.
+    best: dict[int, int] = {}
+    for i, d in enumerate(rows):
+        if scores[i] >= threshold and (
+            d.frame_id not in best or scores[i] > scores[best[d.frame_id]]
+        ):
+            best[d.frame_id] = i
+    if subject.kind == "vehicle":
+        sure = {rows[i].event_id for i in best.values() if scores[i] >= settings.vehicle_sure}
+        best = {frame: i for frame, i in best.items() if rows[i].event_id in sure}
+    changes: list[dict[str, object]] = []
+    for i, d in enumerate(rows):
+        is_subject = best.get(d.frame_id) == i
+        taken = d.subject_id not in (None, subject.id) and (d.subject_score or 0) >= scores[i]
+        if is_subject and not taken:
+            score = min(float(scores[i]), 1.0)
+            changes.append({"id": d.id, "subject_id": subject.id, "subject_score": score})
+        elif d.subject_id == subject.id:
+            changes.append({"id": d.id, "subject_id": None, "subject_score": None})
+    people.set_subjects(db, changes)
+    people.refresh_known(db)
+    return sum(1 for c in changes if c["subject_id"] is not None)

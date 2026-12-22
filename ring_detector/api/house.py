@@ -1,0 +1,219 @@
+"""The house: overview, cameras, visits, and the vehicles and people it knows."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi.responses import FileResponse
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from ring_detector.api import present, schemas
+from ring_detector.api.deps import Config, Db, Files, found
+from ring_detector.db import alerts, people
+from ring_detector.db import events as ev
+from ring_detector.db.models import Subject
+from ring_detector.services import teach
+from ring_detector.services.pipeline import Pipeline
+
+router = APIRouter()
+
+JPEG: dict[int | str, dict[str, Any]] = {200: {"content": {"image/jpeg": {}}}}
+
+
+@router.get("/overview", tags=["house"])
+def overview(db: Db) -> schemas.Overview:
+    """Who is there now, what needs paying, and what mattered lately."""
+    latest = ev.page(db, ev.EventFilter(), None, 1)
+    return schemas.Overview(
+        cameras=[present.camera(c) for c in ev.cameras(db)],
+        here_now=[present.visit(v) for v in people.open_visits(db)],
+        to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],
+        last_24_hours=ev.counts_since(db, datetime.now(UTC) - timedelta(hours=24)),
+        notable=present.events(db, ev.notable(db, 12)),
+        scenes=[w.name for w in alerts.watches(db, enabled_only=True) if w.scene_on],
+        last_event_at=latest[0].occurred_at if latest else None,
+    )
+
+
+# --- Cameras ---
+
+
+@router.get("/cameras", tags=["cameras"])
+def list_cameras(db: Db) -> list[schemas.CameraOut]:
+    return [present.camera(c) for c in ev.cameras(db)]
+
+
+@router.post("/cameras/{uuid}/snapshot", status_code=202, tags=["cameras"])
+def request_snapshot(uuid: UUID, db: Db) -> schemas.CameraOut:
+    """Asks the camera for a new picture. It takes a few seconds; read the camera again."""
+    camera = found(ev.get_camera(db, uuid), "camera", uuid)
+    if camera.ring_id is None:
+        raise HTTPException(409, "This camera only has imported clips")
+    camera.snapshot_requested_at, camera.snapshot_error = datetime.now(UTC), None
+    return present.camera(camera)
+
+
+@router.get(
+    "/cameras/{uuid}/snapshot", tags=["cameras"], response_class=FileResponse, responses=JPEG
+)
+def last_snapshot(uuid: UUID, db: Db, files: Files) -> FileResponse:
+    camera = found(ev.get_camera(db, uuid), "camera", uuid)
+    path = files.path(camera.snapshot_path) if camera.snapshot_path else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, "No picture was taken yet")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
+
+
+# --- Visits ---
+
+
+@router.get("/visits", tags=["visits"])
+def list_visits(
+    db: Db,
+    subject: UUID | None = None,
+    since: Annotated[datetime | None, Query(alias="from")] = None,
+    unpaid: bool = False,
+    cursor: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> schemas.VisitPage:
+    rows = people.visits(
+        db, subject=subject, since=since, unpaid=unpaid, after=cursor, limit=limit + 1
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    return schemas.VisitPage(
+        items=[present.visit(v) for v in rows], next=rows[-1].uuid if more else None
+    )
+
+
+@router.patch("/visits/{uuid}", tags=["visits"])
+def edit_visit(
+    uuid: UUID, edit: schemas.VisitEdit, db: Db, settings: Config, files: Files
+) -> schemas.VisitOut:
+    visit = found(people.get_visit(db, uuid), "visit", uuid)
+    if edit.departed and visit.departed_at is None:
+        Pipeline(settings, files).depart(db, visit, datetime.now(UTC), "manual", None)
+    if edit.amount is not None:
+        visit.amount = edit.amount
+    if edit.paid is not None:
+        visit.paid_at = datetime.now(UTC) if edit.paid else None
+        visit.payment_due = visit.payment_due or edit.paid
+    return present.visit(visit)
+
+
+@router.delete("/visits/{uuid}", status_code=204, tags=["visits"])
+def delete_visit(uuid: UUID, db: Db) -> None:
+    """For a visit that was a mistake."""
+    db.delete(found(people.get_visit(db, uuid), "visit", uuid))
+
+
+# --- Known vehicles and people ---
+
+
+@router.get("/subjects", tags=["subjects"])
+def list_subjects(db: Db) -> list[schemas.SubjectOut]:
+    return _subjects(db, people.subjects(db))
+
+
+@router.post("/subjects", status_code=201, tags=["subjects"])
+def add_subject(new: schemas.SubjectEdit, db: Db, settings: Config) -> schemas.SubjectOut:
+    if new.kind == "person" and not settings.face_recognition:
+        raise HTTPException(409, "Recognising people is off. Set FACE_RECOGNITION=true in .env")
+    subject = Subject(**_values(new))
+    db.add(subject)
+    _flush(db, f"There is already something called {new.name}")
+    return _subjects(db, [subject])[0]
+
+
+@router.put("/subjects/{uuid}", tags=["subjects"])
+def edit_subject(uuid: UUID, edit: schemas.SubjectEdit, db: Db) -> schemas.SubjectOut:
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    if edit.kind != subject.kind:
+        raise HTTPException(409, "A vehicle cannot become a person, or a person a vehicle")
+    for key, value in _values(edit).items():
+        setattr(subject, key, value)
+    _flush(db, f"There is already something called {edit.name}")
+    return _subjects(db, [subject])[0]
+
+
+@router.delete("/subjects/{uuid}", status_code=204, tags=["subjects"])
+def delete_subject(uuid: UUID, db: Db, files: Files) -> None:
+    """Forgets the subject with its examples and visits. Events stay."""
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    crops = [e.crop_path for e in people.examples(db, subject.id) if e.crop_path]
+    db.delete(subject)
+    db.flush()
+    people.refresh_known(db)
+    for crop in crops:
+        files.remove(crop)
+
+
+@router.get("/subjects/{uuid}/examples", tags=["subjects"])
+def list_examples(uuid: UUID, db: Db) -> list[schemas.ExampleOut]:
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    return [
+        schemas.ExampleOut(
+            uuid=e.uuid, positive=e.positive, automatic=e.automatic, has_crop=bool(e.crop_path)
+        )
+        for e in people.examples(db, subject.id)
+    ]
+
+
+@router.post("/subjects/{uuid}/examples", tags=["subjects"])
+def teach_subject(
+    uuid: UUID, given: schemas.TeachIn, db: Db, files: Files, settings: Config
+) -> schemas.TeachOut:
+    """This crop is, or is not, the subject. Applies to recent clips as well."""
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    detection, frame = found(ev.get_detection(db, given.detection), "detection", given.detection)
+    try:
+        n = teach.teach(db, files, settings, subject, detection, frame, given.positive)
+    except teach.CannotTeach as err:
+        raise HTTPException(409, str(err)) from err
+    return schemas.TeachOut(matches=n)
+
+
+@router.get("/examples/{uuid}/crop", tags=["subjects"], response_class=Response, responses=JPEG)
+def example_crop(uuid: UUID, db: Db, files: Files) -> Response:
+    example = found(people.get_example(db, uuid), "example", uuid)
+    path = files.path(example.crop_path) if example.crop_path else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, "This example has no picture")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private"})
+
+
+@router.delete("/examples/{uuid}", tags=["subjects"])
+def delete_example(uuid: UUID, db: Db, files: Files, settings: Config) -> schemas.TeachOut:
+    example = found(people.get_example(db, uuid), "example", uuid)
+    subject = db.get_one(Subject, example.subject_id)
+    crop = example.crop_path
+    db.delete(example)
+    db.flush()
+    n = teach.rescan(db, settings, subject)
+    if crop:
+        files.remove(crop)
+    return schemas.TeachOut(matches=n)
+
+
+def _values(edit: schemas.SubjectEdit) -> dict[str, object]:
+    return edit.model_dump() | {"pay_url": str(edit.pay_url)}
+
+
+def _flush(db: Session, message: str) -> None:
+    try:
+        db.flush()
+    except IntegrityError as err:
+        raise HTTPException(409, message) from err
+
+
+def _subjects(db: Session, rows: list[Subject]) -> list[schemas.SubjectOut]:
+    counts = people.example_counts(db)
+    here = {v.subject_id: v.arrived_at for v in people.open_visits(db)}
+    last = people.last_seen(db)
+    return [
+        present.subject(s, counts.get(s.id, (0, 0)), here.get(s.id), last.get(s.id)) for s in rows
+    ]
