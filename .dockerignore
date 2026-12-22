@@ -1,0 +1,6 @@
+*
+!requirements.lock
+!alembic.ini
+!alembic
+!ring_detector
+**/__pycache__

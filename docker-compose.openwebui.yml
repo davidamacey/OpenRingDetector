@@ -1,0 +1,16 @@
+# Puts the API on Open WebUI's Docker network as http://ring-detector-api:8000, for the tool in
+# integrations/openwebui/. The worker joins as well, so VLM_URL can name a model server there.
+# Set API_TOKEN and READ_TOKEN: every container on that network can reach the API.
+services:
+  api:
+    networks:
+      default:
+      openwebui:
+        aliases: [ring-detector-api]
+  worker:
+    networks: [default, openwebui]
+
+networks:
+  openwebui:
+    external: true
+    name: ${OPENWEBUI_NETWORK:?set OPENWEBUI_NETWORK to an existing Docker network}

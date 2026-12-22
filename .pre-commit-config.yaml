@@ -1,18 +1,44 @@
+# Install once: .venv/bin/pre-commit install
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
+        exclude: ^(LICENSE|requirements\.lock)$
       - id: end-of-file-fixer
       - id: check-yaml
       - id: check-toml
       - id: check-added-large-files
         args: ["--maxkb=500"]
-      - id: debug-statements
-
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.11.2
+      - id: detect-private-key
+  - repo: local
     hooks:
+      # The project's own versions (pip install -e ".[dev]"; npm ci), so editor, hook and CI agree.
       - id: ruff
-        args: [--fix]
+        name: ruff check
+        entry: python -m ruff check --fix
+        language: system
+        types: [python]
       - id: ruff-format
+        name: ruff format
+        entry: python -m ruff format
+        language: system
+        types: [python]
+      - id: mypy
+        name: mypy
+        entry: python -m mypy
+        language: system
+        files: ^(ring_detector/|pyproject\.toml)
+        pass_filenames: false
+      - id: unit-tests
+        name: unit tests
+        entry: python -m pytest -q tests/unit
+        language: system
+        files: ^(ring_detector|tests|frontend/openapi\.json)
+        pass_filenames: false
+      - id: frontend
+        name: frontend check, lint and tests
+        entry: bash -c 'cd frontend && npm run -s check && npm run -s lint && npm test -s'
+        language: system
+        files: ^frontend/
+        pass_filenames: false

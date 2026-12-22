@@ -1,98 +1,123 @@
+# OpenRingDetector. `docker compose up -d` after filling .env (see README.md).
+#
+#   Open WebUI:     COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml
+#   Graphics card:  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+
+x-app: &app
+  image: open-ring-detector:3
+  build: .
+  user: "${APP_UID:-1000}:${APP_GID:-1000}"
+  env_file: .env
+  environment: &env
+    DB_HOST: db
+    DB_PORT: 5432
+    ARCHIVE_DIR: /data/archive
+    MODELS_DIR: /data/models
+    RING_TOKEN_PATH: /data/tokens/token.cache
+    RING_FCM_CREDENTIALS_PATH: /data/tokens/fcm_credentials.json
+    NTFY_URL: ${NTFY_PUBLISH_URL:-http://ntfy/${NTFY_TOPIC:-ring_cam}}
+    HOME: /home/ring
+  # So that VLM_URL can name a model server on this machine.
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging: &logging
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
 services:
   db:
-    container_name: ring-db
     image: pgvector/pgvector:0.8.2-pg17
-    restart: always
-    env_file: .env
+    restart: unless-stopped
     environment:
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-      POSTGRES_USER: ${DB_USER}
-      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-ring}
       PGDATA: /var/lib/postgresql/data/pgdata
-    ports:
-      - "9550:5432"
-    volumes:
-      - ring_data:/var/lib/postgresql/data
+    ports: ["127.0.0.1:${DB_HOST_PORT:-9550}:5432"]
+    volumes: ["ring_data:/var/lib/postgresql/data"]
+    shm_size: 256m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 20
+    logging: *logging
 
-  ollama:
-    container_name: ring-ollama
-    image: ollama/ollama:latest
-    restart: always
-    ports:
-      - "9551:11434"
+  migrate:
+    <<: *app
+    command: migrate
+    depends_on:
+      db: { condition: service_healthy }
+
+  worker:
+    <<: *app
+    command: worker
+    restart: unless-stopped
+    stop_grace_period: 40s
+    mem_limit: 3g
     volumes:
-      - ollama_data:/root/.ollama
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              device_ids: ["1"]
-              capabilities: [gpu]
+      - ${ARCHIVE_DIR:-./archive}:/data/archive
+      - ${TOKENS_DIR:-./tokens}:/data/tokens
+      - ${MODELS_DIR:-./models}:/data/models:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-m", "ring_detector.cli", "healthcheck"]
+      interval: 60s
+      timeout: 15s
+      start_period: 60s
+
+  api:
+    <<: *app
+    command: ["api", "--host", "0.0.0.0"]
+    restart: unless-stopped
+    mem_limit: 2g
+    ports: ["${BIND_ADDR:-127.0.0.1}:${API_PORT:-9553}:8000"]
+    volumes:
+      - ${ARCHIVE_DIR:-./archive}:/data/archive
+      - ${MODELS_DIR:-./models}:/data/models:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=5)
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+
+  web:
+    image: open-ring-detector-web:3
+    build: frontend
+    restart: unless-stopped
+    ports: ["${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-9554}:8080"]
+    depends_on:
+      api: { condition: service_healthy }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
 
   ntfy:
-    container_name: ring-ntfy
-    image: binwiederhier/ntfy:latest
-    restart: always
+    image: binwiederhier/ntfy:v2.39.0
+    restart: unless-stopped
     command: serve
-    ports:
-      - "9552:80"
-    volumes:
-      - ntfy_data:/var/lib/ntfy
     environment:
-      NTFY_BASE_URL: http://192.168.30.11:9552
-      NTFY_UPSTREAM_BASE_URL: https://ntfy.sh
+      # The address your phone uses; pictures in alerts are loaded from it.
+      NTFY_BASE_URL: ${NTFY_BASE_URL:-http://localhost:9552}
+      # iPhones only wake up through ntfy.sh. It receives a message id, not the message.
+      NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL-https://ntfy.sh}
+      NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
       NTFY_ATTACHMENT_CACHE_DIR: /var/lib/ntfy/attachments
       NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT: 1G
       NTFY_ATTACHMENT_FILE_SIZE_LIMIT: 10M
-
-  ring-api:
-    container_name: ring-api
-    build:
-      context: .
-      dockerfile: backend/Dockerfile
-    restart: always
-    env_file: .env
-    environment:
-      DB_HOST: db
-      DB_PORT: 5432
-      OLLAMA_URL: http://ollama:11434
-      NTFY_URL: http://ntfy:80/ring_cam
-      ARCHIVE_DIR: /data/archive
-    ports:
-      - "9553:8000"
-    volumes:
-      - ./archive:/data/archive
-      - ./tokens:/app/tokens
-      - ./models:/app/models:ro
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              device_ids: ["0"]
-              capabilities: [gpu]
-    depends_on:
-      db:
-        condition: service_healthy
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --log-level info
-
-  ring-frontend:
-    container_name: ring-frontend
-    build:
-      context: ./frontend
-    restart: always
-    ports:
-      - "9554:80"
-    depends_on:
-      - ring-api
+      NTFY_ATTACHMENT_EXPIRY_DURATION: 72h
+    ports: ["${BIND_ADDR:-127.0.0.1}:${NTFY_PORT:-9552}:80"]
+    volumes: ["ntfy_data:/var/lib/ntfy"]
+    logging: *logging
 
 volumes:
   ring_data:
-  ollama_data:
   ntfy_data:

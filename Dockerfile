@@ -1,46 +1,30 @@
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1
+# One image for `ringd migrate`, `ringd worker` and `ringd api`.
+# ORT=onnxruntime-gpu[cuda,cudnn] builds the variant that docker-compose.gpu.yml uses.
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS build
+ARG ORT=onnxruntime
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
+RUN python -m venv /venv
+WORKDIR /src
+COPY requirements.lock ./
+# The CPU and GPU builds of ONNX Runtime are the same Python module: install exactly one.
+RUN ort_version="$(sed -n 's/^onnxruntime==//p' requirements.lock)" \
+ && sed -i '/^onnxruntime==/d' requirements.lock \
+ && /venv/bin/pip install --no-deps -r requirements.lock \
+ && /venv/bin/pip install "${ORT}==${ort_version}"
 
-# System libraries required by OpenCV and PyTorch
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        libglib2.0-0 \
-        libsm6 \
-        libxext6 \
-        libxrender1 \
-        libgomp1 \
-        libgl1 \
-        wget \
-    && rm -rf /var/lib/apt/lists/*
-
-# Non-root user
-RUN useradd -m -u 1000 appuser
-
+FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+RUN useradd --uid 1000 --create-home ring
+ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app
+COPY --from=build /venv /venv
 WORKDIR /app
-
-# Install Python deps in two stages so the heavy torch layer is cached
-# separately from the application code.
-COPY pyproject.toml README.md ./
-
-# Install torch with CUDA 12.1 wheels first (pinned to facenet-pytorch compat window)
-RUN pip install --no-cache-dir \
-        torch==2.2.2+cu121 \
-        torchvision==0.17.2+cu121 \
-        --index-url https://download.pytorch.org/whl/cu121
-
-# Install remaining deps with stub so code changes don't bust this layer
-RUN mkdir -p ring_detector && touch ring_detector/__init__.py && \
-    pip install --no-cache-dir -e .
-
-# Copy actual source after deps are cached
-COPY ring_detector/ ./ring_detector/
-
-# Create runtime directories
-RUN mkdir -p /app/tokens /app/models /app/logs \
-    && chown -R appuser:appuser /app
-
-USER appuser
-
-# Health check: attempt a Ring status probe (requires DB to be up)
-HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
-    CMD ring-status 2>&1 | grep -q "\[+" || exit 1
-
-CMD ["ring-watch"]
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY ring_detector ./ring_detector
+USER ring
+# The two small plate models (10 MB), so that nothing is downloaded at run time.
+RUN python -c "from ring_detector.vision.plates import PlateReader; PlateReader()"
+LABEL org.opencontainers.image.title="open-ring-detector" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
+ENTRYPOINT ["python", "-m", "ring_detector.cli"]
+CMD ["api", "--host", "0.0.0.0"]
