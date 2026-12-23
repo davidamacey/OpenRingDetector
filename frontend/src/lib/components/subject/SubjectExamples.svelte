@@ -42,7 +42,9 @@
               <div class="aspect-4/3 rounded-control bg-surface-2"></div>
             {/if}
             {#if example.automatic}
-              <span class="absolute bottom-1 left-1 rounded-chip bg-black/70 px-1 text-caption">
+              <span
+                class="absolute bottom-1 left-1 rounded-chip bg-scrim/70 px-1 text-caption text-on-scrim"
+              >
                 Added for you
               </span>
             {/if}

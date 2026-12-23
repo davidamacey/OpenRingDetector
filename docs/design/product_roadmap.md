@@ -252,7 +252,7 @@ that fails before the change; API types generated from the OpenAPI contract; SQL
 |---|---|---|---|---|
 | L1 | Search descriptions as text (Postgres full text), then by meaning (a small sentence embedding in pgvector) | "Someone carrying a ladder" finds it | M | Needs descriptions on most clips (N4, N5) |
 | L2 | End-of-stay report | One message per stay for the records | M | X1, X2, N5 |
-| L3 | Light theme that follows the phone | Readable in daylight | S | Dark only today (`app.css`, `color-scheme: dark`) |
+| L3 | Light theme that follows the phone | Readable in daylight | S | Done: follows the device, with a System, Light or Dark choice in About |
 | L4 | Web Push from the installed web app as a second channel | Native-looking alerts with no ntfy app | M | iOS 16.4 and later, Home Screen apps only ([WebKit](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)); Frigate does the same and needs HTTPS ([Frigate notifications](https://docs.frigate.video/configuration/notifications)); actions reported not to work on iOS ([Apple forum](https://developer.apple.com/forums/thread/726793)) |
 | L5 | A "fast" detector option (YOLO26n) and a measured GPU run of the whole stack | A lighter box, same results | S | `docs/research/detection-and-plates.md`; Cactus Mirage rejected for now (`docs/research/mirage.md`) |
 | L6 | Faces with weights whose licence allows this use | Name family members without research-only weights | M | InsightFace weights are non-commercial (README) |

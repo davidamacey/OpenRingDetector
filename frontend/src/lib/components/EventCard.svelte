@@ -25,13 +25,13 @@
     />
     {#if event.duration_s}
       <span
-        class="absolute right-1.5 bottom-1.5 rounded-chip bg-black/70 px-1.5 text-caption tabular-nums"
+        class="absolute right-1.5 bottom-1.5 rounded-chip bg-scrim/70 px-1.5 text-caption text-on-scrim tabular-nums"
       >
         {Math.round(event.duration_s)} s
       </span>
     {/if}
     {#if event.starred}
-      <span class="absolute top-1.5 right-1.5 rounded-chip bg-black/70 p-1 text-warn-text">
+      <span class="absolute top-1.5 right-1.5 rounded-chip bg-scrim/70 p-1 text-scrim-warn">
         <Icon name="star" size={12} />
       </span>
     {/if}

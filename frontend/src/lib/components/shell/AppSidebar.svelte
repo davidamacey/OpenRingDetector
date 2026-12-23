@@ -3,7 +3,8 @@
   import { page } from '$app/state';
   import { currentEntry, item, NAV, TABS, type NavItem } from '#lib/navEntries.js';
   import Icon from '../ui/Icon.svelte';
-  import AboutDialog from './AboutDialog.svelte';
+
+  let { onabout }: { onabout: () => void } = $props();
 
   // A clip stays under the entry it was opened from, through its neighbours too.
   let origin = $state('');
@@ -13,7 +14,6 @@
     else if (!from) origin = '';
   });
   const current = $derived(currentEntry(page.url.pathname, origin));
-  let about = $state(false);
   const tabs = TABS.map(item);
 </script>
 
@@ -39,7 +39,7 @@
       class="flex min-h-8 items-center gap-2 rounded-control px-2 text-title font-semibold hover:bg-surface-2 pointer-coarse:min-h-11"
       aria-label="About OpenRingDetector"
       aria-haspopup="dialog"
-      onclick={() => (about = true)}
+      onclick={onabout}
     >
       <img src="/favicon.svg" alt="" class="size-6 rounded-chip" />
       OpenRingDetector
@@ -64,6 +64,3 @@
     {@render link(entry, true)}
   {/each}
 </nav>
-{#if about}
-  <AboutDialog onclose={() => (about = false)} />
-{/if}

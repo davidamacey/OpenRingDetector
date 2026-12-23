@@ -3,6 +3,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { page } from '$app/state';
   import Announcer from '#lib/components/Announcer.svelte';
+  import AboutDialog from '#lib/components/shell/AboutDialog.svelte';
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
   import SignIn from '#lib/components/shell/SignIn.svelte';
   import StatusChips from '#lib/components/shell/StatusChips.svelte';
@@ -17,6 +18,7 @@
   let { children }: { children: Snippet } = $props();
   // Not among a phone's five tabs, so they are icons in its header.
   const HEADER = ['/alerts', '/system'].map(item);
+  let about = $state(false);
 
   onMount(() => void session.check());
   $effect(() => {
@@ -38,15 +40,21 @@
     Skip to content
   </a>
   <div class="min-h-dvh md:flex">
-    <AppSidebar />
+    <AppSidebar onabout={() => (about = true)} />
     <div class="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <header
         class="flex items-center justify-end gap-1 border-b border-line px-4 py-2 md:gap-2 md:px-6"
       >
-        <span class="mr-auto flex min-w-0 items-center gap-2 text-title font-semibold md:hidden">
+        <button
+          type="button"
+          class="mr-auto flex min-h-11 min-w-11 items-center gap-2 rounded-control text-title font-semibold md:hidden"
+          aria-label="About OpenRingDetector"
+          aria-haspopup="dialog"
+          onclick={() => (about = true)}
+        >
           <img src="/favicon.svg" alt="" class="size-6 shrink-0 rounded-chip" />
           <span class="truncate max-[26rem]:sr-only">OpenRingDetector</span>
-        </span>
+        </button>
         <StatusChips />
         {#if session.role === 'viewer'}
           <span class="chip shrink-0" title="{session.name}: you can look, but not change">
@@ -88,5 +96,8 @@
   </div>
 {/if}
 
+{#if about}
+  <AboutDialog onclose={() => (about = false)} />
+{/if}
 <Toasts />
 <Announcer />

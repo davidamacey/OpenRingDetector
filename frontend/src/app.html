@@ -7,7 +7,21 @@
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="OpenRingDetector: who came, who left, and what happened" />
-    <meta name="theme-color" content="#09090b" />
+    <!-- The page colour of each theme; `theme.js` puts the chosen one in force. -->
+    <meta
+      name="theme-color"
+      content="#f4f4f5"
+      data-scheme="light"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#09090b"
+      data-scheme="dark"
+      media="(prefers-color-scheme: dark)"
+    />
+    <!-- Before the first paint, so a chosen theme never flashes the other one. -->
+    <script src="%sveltekit.assets%/theme.js"></script>
     <meta name="apple-mobile-web-app-title" content="OpenRingDetector" />
     %sveltekit.head%
   </head>
