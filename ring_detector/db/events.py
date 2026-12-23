@@ -79,14 +79,19 @@ def add_event(
     kind: str,
     occurred_at: datetime,
     description: str | None = None,
+    ring_row: dict[str, Any] | None = None,
 ) -> int | None:
-    """The new event's key, or None when the push or the history already brought it."""
+    """The new event's key, or None when the push or the history already brought it.
+
+    A later push may bring Ring's description, and a later history read what became of the
+    recording: those are kept on the event that is there."""
     values = {
         "camera_id": camera_id,
         "ring_event_id": ring_event_id,
         "kind": kind,
         "occurred_at": occurred_at,
         "ring_description": description,
+        "ring_row": ring_row,
     }
     new_id = db.scalar(
         insert(Event)
@@ -94,11 +99,12 @@ def add_event(
         .on_conflict_do_nothing(index_elements=["camera_id", "ring_event_id"])
         .returning(Event.id)
     )
-    if new_id is None and description:
+    news = {k: v for k, v in (("ring_description", description), ("ring_row", ring_row)) if v}
+    if new_id is None and news:
         db.execute(
             update(Event)
             .where(Event.camera_id == camera_id, Event.ring_event_id == ring_event_id)
-            .values(ring_description=description)
+            .values(**news)
         )
     return new_id
 
@@ -106,33 +112,78 @@ def add_event(
 STALE = timedelta(hours=3)  # older news: not alerted, moves no visit, waits for the new
 
 
-def claim_next(db: Session, now: datetime, hold: timedelta) -> Event | None:
-    """The next event that is due: new ones in the order they happened, then old ones, newest
-    first. `hold` keeps other workers off it while this one works."""
-    due = (
+def _due(now: datetime) -> Select[Event]:
+    return (
         select(Event)
         .where(Event.status == "pending", Event.next_try_at <= now)
         .limit(1)
         .with_for_update(skip_locked=True, of=Event)
         .options(selectinload(Event.camera))
     )
-    # Two queries: each is a range of the queue's index; one ORDER BY for both would sort it all.
-    new = due.where(Event.occurred_at >= now - STALE).order_by(Event.occurred_at, Event.id)
-    old = due.where(Event.occurred_at < now - STALE)
-    event = db.scalar(new) or db.scalar(old.order_by(Event.occurred_at.desc(), Event.id.desc()))
+
+
+def _claimed(event: Event | None, now: datetime, hold: timedelta) -> Event | None:
     if event:
         event.attempts += 1
         event.next_try_at = now + hold
     return event
 
 
-def newest_from_ring(db: Session) -> datetime | None:
+def _newest_first(query: Select[Event]) -> Select[Event]:
+    return query.order_by(Event.occurred_at.desc(), Event.id.desc())
+
+
+def claim_next(db: Session, now: datetime, hold: timedelta) -> Event | None:
+    """The next event to analyse: new ones in the order they happened, then old ones whose clip
+    is downloaded, newest first. `hold` keeps other workers off it while this one works."""
+    due = _due(now)
+    # Two queries: each is a range of an index; one ORDER BY for both would sort it all.
+    new = due.where(Event.occurred_at >= now - STALE).order_by(Event.occurred_at, Event.id)
+    old = due.where(Event.occurred_at < now - STALE, Event.clip_path.is_not(None))
+    return _claimed(db.scalar(new) or db.scalar(_newest_first(old)), now, hold)
+
+
+def claim_backfill(db: Session, now: datetime, hold: timedelta) -> Event | None:
+    """The next old event whose clip is still at Ring, newest first."""
+    old = _due(now).where(Event.occurred_at < now - STALE, Event.clip_path.is_(None))
+    return _claimed(db.scalar(_newest_first(old)), now, hold)
+
+
+def fetched_ahead(db: Session, now: datetime) -> tuple[int, int]:
+    """How many old clips are downloaded and wait for their analysis, and their bytes."""
+    count, size = db.execute(
+        select(func.count(), func.coalesce(func.sum(Event.clip_bytes), 0)).where(
+            Event.status == "pending",
+            Event.clip_path.is_not(None),
+            Event.occurred_at < now - STALE,
+        )
+    ).one()
+    return int(count), int(size)
+
+
+def oldest_unlisted(db: Session) -> datetime | None:
+    """The oldest waiting Ring event that no history read has listed yet."""
     return db.scalar(
         select(Event.occurred_at)
-        .where(Event.ring_event_id.is_not(None))
-        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .where(
+            Event.status == "pending",
+            Event.ring_row.is_(None),
+            Event.ring_event_id.is_not(None),
+        )
+        .order_by(Event.occurred_at, Event.id)
         .limit(1)
     )
+
+
+def release_parked(db: Session, now: datetime) -> int:
+    """Makes every waiting event due now, with all its tries; says how many there were."""
+    released = (
+        update(Event)
+        .where(Event.status == "pending", Event.next_try_at > now)
+        .values(next_try_at=now, attempts=0)
+        .returning(Event.id)
+    )
+    return len(db.scalars(released).all())
 
 
 def next_to_describe(db: Session, now: datetime) -> Event | None:
@@ -429,7 +480,8 @@ def _with_footage(db: Session, where: Any, limit: int) -> list[Event]:
     return list(
         db.scalars(
             select(Event)
-            .where(where, ~Event.starred, Event.clip_path.is_not(None))
+            # A pending one waits for its analysis: the backfill downloads clips ahead of it.
+            .where(where, ~Event.starred, Event.clip_path.is_not(None), Event.status != "pending")
             .order_by(Event.occurred_at)
             .limit(limit)
             .options(selectinload(Event.frames))

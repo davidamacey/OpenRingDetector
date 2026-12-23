@@ -69,6 +69,9 @@ class Ring:
         self.listening = False
         self.new_sign_in = False
         self.recorded: RingRecording | None = RingRecording(READY, None)
+        self.looked: list[tuple[int, bool]] = []  # (event, backfill) of each history lookup
+        self.fetched: list[tuple[int, bool]] = []  # (event, backfill) of each clip download
+        self.served = True  # False: Ring answers 404 for the clip
 
     def _ask(self) -> None:
         if self.trouble:
@@ -104,19 +107,25 @@ class Ring:
     def has_recordings(self, ring_id: int) -> bool:
         return True
 
-    async def recording(self, ring_id: int, event_id: int) -> RingRecording | None:
+    async def recording(
+        self, ring_id: int, event_id: int, *, backfill: bool = False
+    ) -> RingRecording | None:
+        self.looked.append((event_id, backfill))
         self._ask()
         return self.recorded
 
-    async def clip(self, ring_id: int, event_id: int, target: Path) -> int | None:
+    async def clip(
+        self, ring_id: int, event_id: int, target: Path, *, backfill: bool = False
+    ) -> int | None:
+        self.fetched.append((event_id, backfill))
         self._ask()
-        if not self.recorded or self.recorded.status != READY:
+        if not self.served:
             return None  # Ring answers 404
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"video")
         return 5
 
-    async def picture(self, url: str, target: Path) -> bool:
+    async def picture(self, url: str, target: Path, *, backfill: bool = False) -> bool:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(cv2.imencode(".jpg", np.zeros((40, 80, 3), np.uint8))[1].tobytes())
         return True
@@ -652,3 +661,183 @@ def test_the_history_goes_back_at_most_half_a_year(
 ) -> None:
     with pytest.raises(SystemExit):
         _ringd(monkeypatch, "history", "--days", days)
+
+
+# --- Old clips (`ringd history`) ---
+
+
+def from_history(
+    worker: Worker,
+    clock: Clock,
+    recording: RingRecording | None,
+    *,
+    days_ago: float = 30,
+    event_id: int = 7,
+) -> None:
+    with session_scope() as db:
+        ev.upsert_camera(db, 1, "Porch")
+    at = clock.at - timedelta(days=days_ago)
+    worker._ingest([RingMoment(1, event_id, "motion", at, recording=recording)])
+    clock.forward(minutes=1)
+
+
+def backfill(worker: Worker) -> None:
+    """What the backfill loop and the events loop do until neither has work."""
+
+    async def go() -> None:
+        while await worker._next_backfill() or await worker._next_event():
+            pass
+
+    asyncio.run(go())
+
+
+def error() -> str | None:
+    with session_scope() as db:
+        return db.scalars(select(Event.error)).one()
+
+
+def test_an_old_clip_is_fetched_without_asking_ring_s_history_again(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    from_history(worker, clock, RingRecording(READY, "https://cdn.test/7.jpg"))
+    backfill(worker)
+    assert status() == "done"
+    assert ring.looked == []
+    assert ring.fetched == [(7, True)]
+    assert not any(worker._archive.root.rglob("ring.jpg"))  # nobody waits for an early picture
+
+
+def test_an_old_event_without_a_recording_ends_on_its_picture_at_once(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    from_history(worker, clock, RingRecording(None, "https://cdn.test/7.jpg"))
+    backfill(worker)
+    assert status() == "done"
+    assert (ring.looked, ring.fetched) == ([], [])
+    assert len(_frames()) == 1
+
+
+def test_an_old_clip_ring_will_not_serve_ends_with_the_reason(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    """December 2026: Ring answered 404 for every old clip, and each was tried again unseen."""
+    ring.served = False
+    from_history(worker, clock, RingRecording(READY, None))
+    backfill(worker)
+    assert status() == "failed"
+    assert "Ring did not serve the clip" in (error() or "")
+    assert ring.fetched == [(7, True)]
+
+
+def test_a_ring_error_is_logged_once_and_kept_on_the_event(
+    worker: Worker, ring: Ring, clock: Clock, caplog: pytest.LogCaptureFixture
+) -> None:
+    from_history(worker, clock, RingRecording(READY, None))
+    ring.trouble = RingError("HTTP error with status code 503")
+    for _ in range(4):
+        clock.forward(hours=1)
+        backfill(worker)
+    assert len(ring.fetched) == 4
+    with session_scope() as db:
+        event = db.scalars(select(Event)).one()
+        assert (event.status, event.error) == ("pending", "Ring: HTTP error with status code 503")
+        assert event.next_try_at > clock.at  # not held by its claim: told when to come back
+        uuid = str(event.uuid)
+    assert len([r for r in caplog.records if uuid in r.getMessage()]) == 1
+
+
+def test_new_motion_is_looked_for_without_the_backfill_s_pace(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    minutes_pass(worker, clock, 1)
+    assert status() == "done"
+    assert ring.looked == [(7, False)]
+    assert ring.fetched == [(7, False)]
+
+
+def test_a_new_event_ring_does_not_list_fails_with_the_reason(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.recorded = None
+    minutes_pass(worker, clock, 30)
+    assert status() == "failed"
+    assert "does not list" in (error() or "")
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_an_old_event_stored_without_its_history_row_waits_for_one_history_read(
+    worker: Worker, ring: Ring, clock: Clock, listed: bool
+) -> None:
+    motion(clock, hours_ago=24 * 30)  # as the events parked before the rows were kept
+    backfill(worker)
+    assert status() == "pending"
+    assert (ring.looked, ring.fetched) == ([], [])
+    at = clock.at - timedelta(days=30, minutes=1)
+    ring.moments = [RingMoment(1, 7, "motion", at, recording=RingRecording(READY, None))]
+    if not listed:
+        ring.moments = []
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since <= at
+    clock.forward(hours=1)
+    backfill(worker)
+    assert status() == ("done" if listed else "failed")
+    if not listed:
+        assert "does not list" in (error() or "")
+
+
+def test_old_clips_are_fetched_ahead_while_one_is_analysed(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    worker._settings.backfill_ahead = 2
+    for n in range(5):
+        from_history(worker, clock, RingRecording(READY, None), days_ago=30 + n, event_id=n)
+    with session_scope() as db:
+        ev.add_event(db, ev.cameras(db)[0].id, 99, "motion", clock.at)
+    clock.forward(minutes=1)
+
+    async def ahead() -> None:
+        while await worker._next_backfill():
+            pass
+
+    asyncio.run(ahead())
+    assert ring.fetched == [(0, True), (1, True)]  # newest first; new motion is not theirs
+    asyncio.run(worker._next_event())
+    assert ring.fetched[-1] == (99, False)  # new motion first
+    asyncio.run(ahead())
+    assert len(ring.fetched) == 3  # no room yet
+    asyncio.run(worker._next_event())
+    asyncio.run(ahead())
+    assert ring.fetched[-1] == (2, True)
+    with session_scope() as db:
+        done = select(Event.ring_event_id).where(Event.status == "done").order_by(Event.id)
+        assert db.scalars(done).all() == [0, 99]
+
+
+def test_the_owner_releases_the_parked_old_events(
+    worker: Worker,
+    ring: Ring,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from_history(worker, clock, RingRecording(READY, None))
+    with session_scope() as db:  # parked for a day, as on 22 December
+        row = db.scalars(select(Event)).one()
+        row.next_try_at, row.attempts = clock.at + timedelta(days=1), 3
+    backfill(worker)
+    assert ring.fetched == []
+    _ringd(monkeypatch, "history", "--resume")
+    assert "1 waiting event" in capsys.readouterr().out
+    with session_scope() as db:
+        assert db.scalars(select(Event.attempts)).one() == 0
+    backfill(worker)
+    assert status() == "done"
+
+
+def test_history_needs_days_or_resume(monkeypatch: pytest.MonkeyPatch) -> None:
+    for args in ((), ("--days", "3", "--resume")):
+        with pytest.raises(SystemExit):
+            _ringd(monkeypatch, "history", *args)

@@ -36,8 +36,13 @@ def main() -> None:
     )
     history = commands.add_parser(
         "history", help="have the worker read Ring's history further back"
+    ).add_mutually_exclusive_group(required=True)
+    history.add_argument("--days", type=_days, help="how far back, 1 to 180")
+    history.add_argument(
+        "--resume",
+        action="store_true",
+        help="work on every waiting event now, with all its tries (after it was put off)",
     )
-    history.add_argument("--days", type=_days, required=True, help="how far back, 1 to 180")
     visits = commands.add_parser("visits", help="work on the visits")
     visits.add_argument(
         "--rebuild",
@@ -70,6 +75,8 @@ def main() -> None:
         uvicorn.run(create_app(), host=args.host, port=args.port, access_log=False)
     elif args.command == "auth":
         asyncio.run(_auth())
+    elif args.command == "history" and args.resume:
+        _resume()
     elif args.command == "history":
         _ask_history(args.days)
     elif args.command == "visits":
@@ -107,6 +114,18 @@ def _ask_history(days: int) -> None:
     sys.stdout.write(
         f"The worker reads Ring's history back to {since:%Y-%m-%d} within "
         f"{get_settings().history_minutes} minutes. Its log says how many events it found.\n"
+    )
+
+
+def _resume() -> None:
+    from ring_detector.db import events as ev
+    from ring_detector.db.session import session_scope
+
+    with session_scope() as db:
+        n = ev.release_parked(db, datetime.now(UTC))
+    sys.stdout.write(
+        f"{n} waiting event{'' if n == 1 else 's'} released. The worker takes new motion first, "
+        "then the old clips at the backfill's pace; the System page shows how far it is.\n"
     )
 
 

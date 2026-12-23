@@ -327,6 +327,7 @@ graphics memory. The other models stay on the processor, so a whole clip gains l
 | `HISTORY_MINUTES` | 5 | How often Ring history is read. |
 | `CLIP_WAIT_MINUTES` | 10 | How long to wait for Ring to make a clip before the event is marked "no recording". |
 | `BACKFILL_GAP_S` | 3 | Seconds between calls to Ring for old clips (`ringd history`). New motion never waits for it. |
+| `BACKFILL_AHEAD` | 2 | Old clips downloaded ahead while one is analysed. |
 | `PAYMENT_REMINDER_HOURS` | 24 | How often an unpaid visit is reminded about. |
 | `READ_PLATES` | true | Read licence plates of vehicles. |
 | `MAX_FRAMES` | 12 | Frames of each clip that are looked at. |

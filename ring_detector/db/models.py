@@ -82,6 +82,15 @@ class Event(Row):
         ),
         # The worker's claim query.
         Index("ix_events_queue", "occurred_at", "id", postgresql_where=text("status = 'pending'")),
+        # Old clips downloaded ahead of their analysis.
+        Index(
+            "ix_events_fetched",
+            "occurred_at",
+            "id",
+            postgresql_where=text("status = 'pending' AND clip_path IS NOT NULL"),
+        ),
+        # The backlog: what was stored since it began.
+        Index("ix_events_created_at", "created_at"),
         Index(
             "ix_events_describe_queue", "id", postgresql_where=text("describe_status = 'pending'")
         ),
@@ -112,6 +121,9 @@ class Event(Row):
     attempts: Mapped[int] = mapped_column(server_default="0")
     next_try_at: Mapped[datetime] = mapped_column(server_default=func.now())
     error: Mapped[str | None]
+    # What Ring's history said: recording status, picture link, kind, when it was read. Null
+    # until a history read lists the event.
+    ring_row: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
     clip_path: Mapped[str | None]
     clip_bytes: Mapped[int] = mapped_column(BigInteger, server_default="0")
