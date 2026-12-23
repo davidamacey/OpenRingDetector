@@ -9,7 +9,7 @@ import numpy as np
 
 from ring_detector.config import Settings
 from ring_detector.vision.frames import Image
-from ring_detector.vision.onnx import open_model
+from ring_detector.vision.onnx import ModelMissing, open_model
 
 MODEL = "yolo26s.onnx"
 SIZE = 640
@@ -64,6 +64,10 @@ def drop_doubles(boxes: list[Box]) -> list[Box]:
 class Detector:
     def __init__(self, settings: Settings) -> None:
         self._session = open_model(settings, MODEL)
+        # Exporters also write the raw (84, 8400) head; those numbers would pass for boxes.
+        shape = self._session.get_outputs()[0].shape
+        if len(shape) != 3 or shape[2] != 6:
+            raise ModelMissing(f"{MODEL} has output {shape}; delete it and fetch it again")
         self._threshold = settings.detector_threshold
 
     def detect(self, image: Image) -> list[Box]:

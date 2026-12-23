@@ -10,7 +10,7 @@ from ring_detector.config import Settings
 
 
 class ModelMissing(Exception):
-    """A model file is not on disk."""
+    """A model file is not on disk, or is not the expected one."""
 
 
 def open_model(settings: Settings, name: str) -> ort.InferenceSession:

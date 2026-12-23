@@ -161,10 +161,25 @@
               {/each}
             </div>
           {:else}
-            <div class="grid aspect-video place-items-center p-6 text-center text-body text-fg-2">
+            <div
+              class="grid aspect-video place-content-center justify-items-center gap-3 p-6 text-center text-body text-fg-2"
+            >
               {e.status === 'pending'
                 ? 'Ring is still preparing the clip.'
                 : (e.error ?? 'This picture is no longer stored.')}
+              {#if e.status === 'failed'}
+                <button
+                  type="button"
+                  class="btn"
+                  onclick={() =>
+                    act(
+                      unwrap(api.POST('/api/events/{uuid}/retry', { params })),
+                      'Trying the clip again'
+                    )}
+                >
+                  <Icon name="refresh-cw" size={14} /> Try again
+                </button>
+              {/if}
             </div>
           {/if}
         </div>

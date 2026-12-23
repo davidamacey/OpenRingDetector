@@ -105,6 +105,17 @@ def test_a_path_outside_the_archive_is_never_served(
         client.get(f"/api/events/{uuid}/clip")
 
 
+def test_a_failed_event_can_be_tried_again(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        event = happen(db, 0, clip([]))
+        uuid = event.uuid
+        assert client.post(f"/api/events/{uuid}/retry").status_code == 404  # not committed yet
+    assert client.post(f"/api/events/{uuid}/retry").status_code == 409
+    with session_scope() as db:
+        db.query(Event).one().status = "failed"
+    assert client.post(f"/api/events/{uuid}/retry").json()["status"] == "pending"
+
+
 def test_subject_life(client: TestClient) -> None:
     new = {"name": " Alfa ", "pay_on_departure": True, "pay_amount": "150.00"}
     made = client.post("/api/subjects", json=new)

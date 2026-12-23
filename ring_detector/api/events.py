@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 from uuid import UUID
@@ -69,6 +69,17 @@ def edit_event(uuid: UUID, edit: schemas.EventEdit, db: Db) -> schemas.EventOut:
     """A starred event is never cleaned up."""
     event = found(ev.get_event(db, uuid), "event", uuid)
     event.starred = edit.starred
+    return present.events(db, [event])[0]
+
+
+@router.post("/events/{uuid}/retry", status_code=202)
+def retry_event(uuid: UUID, db: Db) -> schemas.EventOut:
+    """Analyses an event that failed once more."""
+    event = found(ev.get_event(db, uuid), "event", uuid)
+    if event.status != "failed":
+        raise HTTPException(409, "Only an event that failed can be tried again")
+    event.status, event.error, event.attempts = "pending", None, 0
+    event.next_try_at = datetime.now(UTC)
     return present.events(db, [event])[0]
 
 

@@ -39,7 +39,7 @@ else
   trap 'rm -rf "$work"' EXIT
   # Root inside the container, because the exporter installs its own ONNX packages there.
   docker run --rm --volume "$work:/work" --workdir /work ultralytics/ultralytics:8.4.254-cpu \
-    bash -c "yolo export model=yolo26s.pt format=onnx dynamic=True simplify=True \
+    bash -c "yolo export model=yolo26s.pt format=onnx dynamic=True simplify=True end2end=True \
       && chown $(id -u):$(id -g) /work/*"
   mv "$work/yolo26s.onnx" "$models/yolo26s.onnx"
 fi
