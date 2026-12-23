@@ -93,7 +93,7 @@ def test_the_next_setup_makes_the_folders_fetches_the_models_and_builds(
     assert docker[-1] == "docker compose build"
 
 
-@pytest.mark.parametrize("quote", ["", '"'], ids=["bare", "double"])
+@pytest.mark.parametrize("quote", ["", '"', "'"], ids=["bare", "double", "single"])
 def test_setup_puts_the_models_where_env_says(checkout: Checkout, quote: str) -> None:
     elsewhere = checkout.tmp / "elsewhere"
     checkout.configure(f"MODELS_DIR={quote}{elsewhere}{quote}")
@@ -122,7 +122,7 @@ def test_nothing_runs_without_env(checkout: Checkout, command: str) -> None:
 
 
 def test_login_and_start_run_compose(checkout: Checkout) -> None:
-    checkout.configure('WEB_PORT="8088"')
+    checkout.configure("WEB_PORT='8088'")
     checkout.ring("login")
     assert (checkout.root / "tokens").is_dir()
     started = checkout.ring("start")

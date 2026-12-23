@@ -3,10 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
-setting() { # the value in .env, or the default given
+setting() { # the value in .env without its quotes, or the default given
   local line
   line=$(grep -E "^$1=" .env 2> /dev/null | tail -1 || true)
-  echo "${line#*=}" | sed -e 's/^"//' -e 's/"$//' | grep . || echo "$2"
+  echo "${line#*=}" | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | grep . || echo "$2"
 }
 
 need_env() {
