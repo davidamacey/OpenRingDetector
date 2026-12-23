@@ -5,6 +5,8 @@
   import { house } from '#lib/stores/clock.svelte.js';
 
   let { subject }: { subject: SubjectDetail } = $props();
+  // Past a month "1191 days ago" says less than the date.
+  const MONTH = 30 * 86_400_000;
   const owed = $derived(Number(subject.unpaid_total));
 </script>
 
@@ -12,8 +14,12 @@
   <div class="surface min-w-0 p-3 sm:p-4">
     <dt class="text-meta text-fg-2">Last seen</dt>
     {#if subject.last_seen_at}
-      <dd class="text-h1 font-semibold">{ago(subject.last_seen_at)}</dd>
-      <dd class="text-meta text-fg-2">{house.clock.when(subject.last_seen_at)}</dd>
+      {#if Date.now() - Date.parse(subject.last_seen_at) < MONTH}
+        <dd class="text-h1 font-semibold">{ago(subject.last_seen_at)}</dd>
+        <dd class="text-meta text-fg-2">{house.clock.when(subject.last_seen_at)}</dd>
+      {:else}
+        <dd class="text-title font-semibold">{house.clock.when(subject.last_seen_at)}</dd>
+      {/if}
     {:else}
       <dd class="text-h1 font-semibold">Not yet</dd>
     {/if}
