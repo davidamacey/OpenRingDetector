@@ -75,15 +75,15 @@
       </div>
     {/if}
   </div>
-  <fieldset class="grid gap-2">
+  <fieldset>
     <legend class="label">Tell me when they</legend>
-    <label class="flex items-center gap-2 text-body">
+    <label class="check">
       <input type="checkbox" bind:checked={form.notify_arrival} /> arrive
     </label>
-    <label class="flex items-center gap-2 text-body">
+    <label class="check">
       <input type="checkbox" bind:checked={form.notify_departure} /> leave
     </label>
-    <label class="flex items-center gap-2 text-body">
+    <label class="check">
       <input type="checkbox" bind:checked={form.pay_on_departure} /> leave and have to be paid
     </label>
   </fieldset>
@@ -106,6 +106,7 @@
           id="{id}-url"
           class="input"
           type="url"
+          inputmode="url"
           placeholder="https://venmo.com/u/name"
           bind:value={form.pay_url}
         />

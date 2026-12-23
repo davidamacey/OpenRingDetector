@@ -43,7 +43,7 @@
         : 'Off until a vision model is set up';
     if (w.kind === 'ding') return 'Someone presses the button';
     const what = w.prompt ? w.prompt.replace(/^a photo of /, '') : w.label;
-    return `${what}, at least ${Math.round(w.threshold * 100)}% sure`;
+    return `${what.charAt(0).toUpperCase()}${what.slice(1)}, at least ${Math.round(w.threshold * 100)}% sure`;
   }
 
   async function toggle(w: Watch) {
@@ -62,7 +62,7 @@
   }
 
   async function remove(w: Watch) {
-    removing = undefined;
+    removing = editing = undefined;
     try {
       await unwrap(api.DELETE('/api/watches/{uuid}', { params: { path: { uuid: w.uuid } } }));
       await watches.load();
@@ -107,58 +107,74 @@
     {/snippet}
   </PageHeader>
 
-  {#if watches.error}<ErrorState message={watches.error} onretry={watches.load} />{/if}
+  {#if watches.error}
+    <div class="mb-4"><ErrorState message={watches.error} onretry={watches.load} /></div>
+  {/if}
   {#if !watches.data}
-    {#if !watches.error}<Skeleton count={4} height="h-16" />{/if}
+    {#if !watches.error}<Skeleton shape="rows" count={6} />{/if}
+  {:else if !watches.data.length}
+    <EmptyState
+      icon="bell"
+      title="No alerts yet"
+      description="Be told when something you name shows up in a clip: a bear, a delivery van, snow."
+    />
   {:else}
     <ul class="surface divide-y divide-line">
       {#each watches.data as w (w.uuid)}
-        <li class="flex flex-wrap items-center gap-3 p-3">
-          <Icon name={KIND[w.kind]} class={w.enabled ? 'text-accent-text' : 'text-fg-3'} />
-          <div class="min-w-40 flex-1">
-            <p class="text-body font-medium {w.enabled ? '' : 'text-fg-2'}">{w.name}</p>
-            <p class="text-meta text-fg-2">
-              {explain(w)}{w.last_fired_at ? `. Last ${ago(w.last_fired_at)}` : ''}
+        <li class="flex items-center gap-1 p-3 md:gap-2">
+          <Icon
+            name={KIND[w.kind]}
+            size={18}
+            class="mr-2 self-start md:self-center {w.enabled ? 'text-accent-text' : 'text-fg-3'}"
+          />
+          <div class="min-w-0 flex-1">
+            <p
+              class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body font-medium {w.enabled
+                ? ''
+                : 'text-fg-2'}"
+            >
+              {w.name}
+              {#if w.priority !== 'default'}
+                <span class="chip {w.priority === 'urgent' ? 'chip-danger' : 'chip-warn'}">
+                  {PRIORITY[w.priority]}
+                </span>
+              {/if}
+              {#if w.scene_on}<span class="chip chip-accent">True now</span>{/if}
             </p>
+            <p class="text-meta text-fg-2">{explain(w)}</p>
+            {#if w.last_fired_at}
+              <p class="text-meta text-fg-3">Last set off {ago(w.last_fired_at)}</p>
+            {/if}
           </div>
-          <div class="ml-auto flex items-center gap-3">
-            {#if w.scene_on}<span class="chip chip-accent">True now</span>{/if}
-            <span class="chip {w.priority === 'urgent' ? 'chip-danger' : ''}">
-              {PRIORITY[w.priority]}
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={w.enabled}
-              aria-label="{w.name} alerts"
-              class="relative h-6 w-10 rounded-full border border-line-strong {w.enabled
+          <button
+            type="button"
+            role="switch"
+            aria-checked={w.enabled}
+            aria-label="{w.name} alerts"
+            class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-control"
+            onclick={() => toggle(w)}
+          >
+            <span
+              class="relative h-6 w-10 rounded-full border border-line-strong transition-colors {w.enabled
                 ? 'bg-accent-fill'
                 : 'bg-surface-3'}"
-              onclick={() => toggle(w)}
             >
               <span
                 class="absolute top-0.5 size-4.5 rounded-full bg-white transition-[left] {w.enabled
                   ? 'left-4.5'
                   : 'left-0.5'}"
               ></span>
-            </button>
-            <button
-              type="button"
-              class="btn-sm btn-ghost btn-icon"
-              aria-label="Edit {w.name}"
-              onclick={() => (editing = w)}
-            >
-              <Icon name="pencil" size={14} />
-            </button>
-            <button
-              type="button"
-              class="btn-sm btn-ghost btn-icon"
-              aria-label="Delete {w.name}"
-              onclick={() => (removing = w)}
-            >
-              <Icon name="trash-2" size={14} />
-            </button>
-          </div>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="btn-sm btn-ghost btn-icon shrink-0"
+            aria-label="Edit {w.name}"
+            title="Edit"
+            onclick={() => (editing = w)}
+          >
+            <Icon name="pencil" size={14} />
+          </button>
         </li>
       {/each}
     </ul>
@@ -168,26 +184,38 @@
   {#if sent.data?.length}
     <ul class="surface divide-y divide-line">
       {#each sent.data as n (n.uuid)}
-        <li class="flex flex-wrap items-center gap-3 p-3">
-          <div class="min-w-48 flex-1">
+        <li class="flex items-start gap-3 p-3 md:items-center">
+          <div class="min-w-0 flex-1">
             <p class="text-body font-medium">{n.title}</p>
             <p class="text-meta text-fg-2">{n.body}</p>
             {#if n.error}<p class="text-meta text-danger-text break-words">{n.error}</p>{/if}
           </div>
-          <span class="chip {n.status === 'sent' ? 'chip-success' : n.error ? 'chip-danger' : ''}">
-            {n.channel}
-            {n.status === 'sent' ? 'sent' : n.status === 'failed' ? 'failed' : 'waiting'}
-          </span>
-          <time class="text-meta text-fg-2 tabular-nums" datetime={n.created_at}>
-            {house.clock.when(n.created_at)}
-          </time>
+          <div
+            class="flex shrink-0 flex-col items-end gap-1 md:flex-row-reverse md:items-center md:gap-3"
+          >
+            <time class="text-meta text-fg-2 tabular-nums" datetime={n.created_at}>
+              {house.clock.when(n.created_at)}
+            </time>
+            <span
+              class="chip {n.status === 'sent' ? 'chip-success' : n.error ? 'chip-danger' : ''}"
+            >
+              {n.channel}
+              {n.status === 'sent' ? 'sent' : n.status === 'failed' ? 'failed' : 'waiting'}
+            </span>
+          </div>
         </li>
       {/each}
     </ul>
   {:else if sent.data}
-    <EmptyState icon="bell" title="Nothing sent yet" />
+    <EmptyState
+      icon="send"
+      title="Nothing sent yet"
+      description="Every message to your phone or by email is listed here. Send a test to see one arrive."
+    />
   {:else if sent.error}
     <ErrorState message={sent.error} onretry={sent.load} />
+  {:else}
+    <Skeleton shape="rows" />
   {/if}
 </PageShell>
 
@@ -198,7 +226,13 @@
 {/if}
 {#if editing}
   <Modal title="Edit {editing.name}" side onclose={() => (editing = undefined)}>
-    <WatchForm watch={editing} onsaved={saved} oncancel={() => (editing = undefined)} />
+    {const w = $derived(editing)}
+    <WatchForm
+      watch={w}
+      onsaved={saved}
+      oncancel={() => (editing = undefined)}
+      ondelete={() => (removing = w)}
+    />
   </Modal>
 {/if}
 {#if removing}

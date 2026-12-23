@@ -27,6 +27,10 @@ export function badge(e: CabinEvent): { label: string; icon: IconName; chip: str
   return CATEGORY[e.category];
 }
 
+export function accident(incident: 'possible' | 'likely'): string {
+  return `${incident === 'likely' ? 'Likely' : 'Possible'} accident or damage`;
+}
+
 /** What to call an event in a list. */
 export function headline(e: CabinEvent): string {
   if (e.status === 'pending') return 'Waiting for the clip';
@@ -34,6 +38,7 @@ export function headline(e: CabinEvent): string {
   if (e.kind === 'ding') return 'Doorbell';
   if (e.category === 'quiet' && e.alerts.length) return e.alerts.join(' and ');
   const seen = things(e.labels);
+  if (!seen && e.incident && e.incident !== 'none') return accident(e.incident);
   if (e.category === 'quiet') return seen ? `Nothing new (${seen} parked)` : 'Motion only';
   return seen.charAt(0).toUpperCase() + seen.slice(1);
 }

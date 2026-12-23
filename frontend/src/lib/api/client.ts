@@ -6,20 +6,15 @@ type S = components['schemas'];
 export type Camera = S['CameraOut'];
 export type Category = S['EventOut']['category'];
 export type CabinEvent = S['EventOut'];
-export type EventDetail = S['EventDetail'];
-export type Frame = S['FrameOut'];
 export type Detection = S['DetectionOut'];
-export type Overview = S['Overview'];
 export type Similar = S['SimilarOut'];
 export type Subject = S['SubjectOut'];
 export type SubjectEdit = S['SubjectEdit'];
 export type Example = S['ExampleOut'];
-export type System = S['SystemOut'];
 export type Visit = S['VisitOut'];
 export type Watch = S['WatchOut'];
 export type WatchEdit = S['WatchEdit'];
 export type WatchHit = S['WatchTryHit'];
-export type Notification = S['NotificationOut'];
 
 const signedOut: Middleware = {
   onResponse({ response, schemaPath }) {
@@ -30,6 +25,15 @@ const signedOut: Middleware = {
 export const api = createClient<paths>();
 api.use(signedOut);
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+  }
+}
+
 /** The data, or an Error with the server's own words. */
 export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>) {
   let result;
@@ -39,7 +43,10 @@ export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; respo
     throw new Error('The server cannot be reached');
   }
   if (result.response.ok) return result.data as T;
-  throw new Error(detail(result.error) ?? `The server answered ${result.response.status}`);
+  throw new ApiError(
+    detail(result.error) ?? `The server answered ${result.response.status}`,
+    result.response.status
+  );
 }
 
 function detail(error: unknown): string | undefined {

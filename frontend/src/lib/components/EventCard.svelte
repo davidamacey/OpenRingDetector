@@ -2,6 +2,7 @@
   import { media, type CabinEvent } from '#lib/api/client.js';
   import { badge, headline } from '#lib/events.js';
   import { house } from '#lib/stores/clock.svelte.js';
+  import Thumb from './Thumb.svelte';
   import Icon from './ui/Icon.svelte';
 
   let {
@@ -14,22 +15,14 @@
 
 <a
   href="/events/{event.uuid}"
-  class="surface group flex flex-col overflow-hidden hover:border-line-strong hover:bg-surface-2"
+  class="surface flex flex-col overflow-hidden hover:border-line-strong hover:bg-surface-2"
 >
   <div class="relative aspect-video bg-surface-2">
-    {#if event.has_poster}
-      <img
-        src={media.poster(event.uuid, 480)}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        class="size-full object-cover"
-      />
-    {:else}
-      <div class="grid size-full place-items-center text-fg-3">
-        <Icon name={event.status === 'pending' ? 'loader-circle' : 'video-off'} size={24} />
-      </div>
-    {/if}
+    <Thumb
+      src={event.has_poster ? media.poster(event.uuid, 480) : undefined}
+      icon={event.status === 'pending' ? 'loader-circle' : 'video-off'}
+      class="size-full"
+    />
     {#if event.duration_s}
       <span
         class="absolute right-1.5 bottom-1.5 rounded-chip bg-black/70 px-1.5 text-caption tabular-nums"
@@ -44,9 +37,9 @@
     {/if}
   </div>
   <div class="flex flex-1 flex-col gap-1 p-3">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
       <span class="chip {kind.chip}"><Icon name={kind.icon} size={12} /> {kind.label}</span>
-      <time datetime={event.occurred_at} class="text-meta text-fg-2 tabular-nums">
+      <time datetime={event.occurred_at} class="text-meta whitespace-nowrap text-fg-2 tabular-nums">
         {withDay ? house.clock.when(event.occurred_at) : house.clock.time(event.occurred_at)}
       </time>
     </div>

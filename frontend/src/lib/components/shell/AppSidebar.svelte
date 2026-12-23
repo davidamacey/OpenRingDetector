@@ -15,7 +15,7 @@
 >
   <button
     type="button"
-    class="hidden min-h-8 items-center gap-2 rounded-control px-2 text-title font-semibold hover:bg-surface-2 md:flex"
+    class="hidden min-h-8 pointer-coarse:min-h-11 items-center gap-2 rounded-control px-2 text-title font-semibold hover:bg-surface-2 md:flex"
     aria-label="About OpenRingDetector"
     aria-haspopup="dialog"
     onclick={() => (about = true)}
@@ -30,7 +30,7 @@
         <a
           href={item.href}
           aria-current={current === item.href ? 'page' : undefined}
-          class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-control px-1 text-caption md:min-h-8 md:flex-row md:justify-start md:gap-2.5 md:px-2 md:py-1.5 md:text-body {current ===
+          class="flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 rounded-control px-1 text-caption md:min-h-8 md:flex-row md:pointer-coarse:min-h-11 md:justify-start md:gap-2.5 md:px-2 md:py-1.5 md:text-body {current ===
           item.href
             ? 'text-accent-text md:bg-accent-soft'
             : 'text-fg-2 hover:text-fg-1 md:hover:bg-surface-2'}"

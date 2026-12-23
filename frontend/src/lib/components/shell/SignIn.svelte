@@ -29,6 +29,7 @@
       type="password"
       autocomplete="current-password"
       required
+      {@attach (node) => node.focus()}
       bind:value={token}
     />
     {#if error}<p class="mt-2 text-meta text-danger-text" role="alert">{error}</p>{/if}

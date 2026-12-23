@@ -1,7 +1,11 @@
+import { ApiError } from '#lib/api/client.js';
+
 /** Data from the server for one view: load, reload, and refresh while the page is visible. */
 export class Resource<T> {
   data = $state.raw<T>();
   error = $state('');
+  /** The server answered that there is no such thing. */
+  missing = $state(false);
   #fetch: () => Promise<T>;
   #turn = 0;
 
@@ -17,9 +21,12 @@ export class Resource<T> {
       if (turn === this.#turn) {
         this.data = data;
         this.error = '';
+        this.missing = false;
       }
     } catch (err) {
-      if (turn === this.#turn) this.error = (err as Error).message;
+      if (turn !== this.#turn) return;
+      this.error = (err as Error).message;
+      this.missing = err instanceof ApiError && err.status === 404;
     }
   };
 
