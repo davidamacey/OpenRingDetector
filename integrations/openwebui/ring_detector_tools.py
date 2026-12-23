@@ -11,7 +11,7 @@ version: 1.0.0
 import base64
 import html
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -67,13 +67,14 @@ class Tools:
 
     async def house_status(self, __event_emitter__=None) -> str:
         """
-        What is going on at the house right now: who is there, unpaid visits, snow, today's events and
-        the latest notable events.
+        What is going on at the house right now: the newest day summary, who is there, unpaid visits,
+        snow, today's events and the latest notable events.
         """
 
         async def work(api):
             view = await api.json("/api/overview")
-            lines = [f"It is {api.when(datetime.now(UTC))} at the house."]
+            lines = [_summary(view["summary"])] if view["summary"] else []
+            lines.append(f"It is {api.when(datetime.now(UTC))} at the house.")
             here = [f"{v['subject']} (since {api.when(v['arrived_at'])})" for v in view["here_now"]]
             lines.append("There now: " + (", ".join(here) or "nobody known") + ".")
             if view["scenes"]:
@@ -91,6 +92,30 @@ class Tools:
             return "\n".join(lines)
 
         return await self._run("Looking at the house", work, __event_emitter__)
+
+    async def read_summaries(self, days: int = 7, __event_emitter__=None) -> str:
+        """
+        What happened at the house, day by day, told in a few sentences. Use it for questions such as
+        "what happened on Saturday?" or "anything unusual this week?". Today is not told yet.
+        :param days: How many finished days to read, 1 to 92.
+        """
+
+        async def work(api):
+            back = min(max(int(days), 1), 92)
+            today = api._local(datetime.now(UTC)).date()
+            span = {"from": today - timedelta(days=back), "to": today - timedelta(days=1)}
+            found = await api.json("/api/summaries", {k: v.isoformat() for k, v in span.items()})
+            if not found:
+                return f"No summaries for the last {_count(back, 'day')}."
+            web = api.web.rstrip("/")
+            return "\n".join(
+                [
+                    "What happened, newest day first:",
+                    *(f"- {_summary(s)} [Open]({web}/activity?day={s['day']})" for s in found),
+                ]
+            )
+
+        return await self._run("Reading the summaries", work, __event_emitter__)
 
     async def find_events(
         self,
@@ -205,12 +230,12 @@ class Tools:
             if not visits and not older:
                 kind = "unpaid " if unpaid_only else ""
                 return f"No {kind}visits in the last {_count(back, 'day')}."
-            lines = [f"- {_visit(api, v)}" for v in visits]
+            lines = [f"- {_visit(api, v)}{_happened(v)}" for v in visits]
             if older:
                 why = "not paid" if unpaid_only else "not paid or still there"
                 lines.append(f"Older than {_count(back, 'day')}, listed because {why}:")
                 older.sort(key=lambda v: datetime.fromisoformat(v["arrived_at"]), reverse=True)
-                lines += [f"- {_visit(api, v)}" for v in older]
+                lines += [f"- {_visit(api, v)}{_happened(v)}" for v in older]
             return "\n".join(lines)
 
         return await self._run("Reading the visits", work, __event_emitter__)
@@ -341,6 +366,18 @@ def _clean(text, limit):
     """One line without links or Markdown: a sign held up to the camera ends in the description."""
     text = re.sub(r"\b(?:\w+://|www\.)\S+", "(link removed)", text or "")
     return re.sub(r"[\s\[\]<>`#|*]+", " ", text).strip()[:limit]
+
+
+def _summary(summary):
+    """A told day: the model's sentences when there are any, and the facts."""
+    day = date.fromisoformat(summary["day"]).strftime("%a %b %d %Y")
+    told = " ".join(_clean(part, 900) for part in (summary["text"], summary["facts"]) if part)
+    return f"{day}: {told}"
+
+
+def _happened(visit):
+    """A space and what happened in the visit, when a model has told it."""
+    return f" {_clean(visit['summary'], 900)}" if visit["summary"] else ""
 
 
 def _event(api, event):
