@@ -15,6 +15,7 @@ from ring_detector.db.session import session_scope
 from ring_detector.services import describe as desc
 from ring_detector.services import notify
 from ring_detector.services.analysis import Analyzer
+from ring_detector.services.timing import Stopwatch
 from ring_detector.worker.base import Base
 
 log = logging.getLogger(__name__)
@@ -43,9 +44,11 @@ class Outbox(Base):
                 return False
             sheet, notes = self._pipeline.sheet(event), self._pipeline.notes(db, event)
         answer: tuple[desc.Description, str] | None = None
+        watch = Stopwatch()
         if sheet:
             try:
-                answer = desc.describe(self._providers, sheet, notes)
+                with watch.stage("describe"):
+                    answer = desc.describe(self._providers, sheet, notes)
             except desc.Unavailable as err:
                 self._describer_away(event, str(err))
                 return False
@@ -54,11 +57,12 @@ class Outbox(Base):
         with session_scope() as db:
             row = db.get_one(Event, event.id)
             if answer:
-                self._pipeline.described(db, row, *answer)
+                self._pipeline.described(db, row, *answer, took_ms=watch.ms["describe"])
             elif not sheet or row.attempts >= MAX_DESCRIPTIONS:
                 row.describe_status = "failed"
         if answer:
             self._describer_is("ok", {"state": "ok"})
+            self._save("timings", self._lately.described(watch.ms["describe"]))
         return True
 
     def _describer_away(self, event: Event, why: str) -> None:

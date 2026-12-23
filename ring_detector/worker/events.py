@@ -234,6 +234,8 @@ class Events(Backfill):
         with self._models:
             analysis = self._analyzer.clip(frames, known)
         self._record(event, analysis)
+        tried, read = analysis.plates_tried, analysis.plates_read
+        self._save("timings", self._lately.clip(analysis.stages_ms, tried, read))
         log.info(
             "%s: %s in %.1f s", event.uuid, analysis.labels, (self._now() - started).total_seconds()
         )

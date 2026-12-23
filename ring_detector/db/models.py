@@ -124,6 +124,8 @@ class Event(Row):
     # What Ring's history said: recording status, picture link, kind, when it was read. Null
     # until a history read lists the event.
     ring_row: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # How the worker processed it: milliseconds per stage, plates tried, the thresholds then.
+    processing: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
     clip_path: Mapped[str | None]
     clip_bytes: Mapped[int] = mapped_column(BigInteger, server_default="0")
