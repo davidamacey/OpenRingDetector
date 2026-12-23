@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import anthropic
 import httpx
 import pytest
 
@@ -96,3 +97,100 @@ def test_an_answer_cut_off_by_the_token_limit_is_refused(
     answer(monkeypatch, message, "length")
     with pytest.raises(describe.DescribeError, match="length"):
         small().describe(b"jpg", "")
+
+
+REQUEST = httpx.Request("POST", "http://llm.test/v1/chat/completions")
+DOWN = [401, 402, 403, 404, 429, 502, 503, 504]
+
+
+def failing(failure: int | Exception) -> Any:
+    def post(*_: Any, **__: Any) -> httpx.Response:
+        if isinstance(failure, Exception):
+            raise failure
+        return httpx.Response(failure, request=REQUEST)
+
+    return post
+
+
+@pytest.mark.parametrize(
+    ("failure", "away"),
+    [
+        *((status, True) for status in DOWN),
+        (httpx.ConnectError("refused"), True),
+        (httpx.ConnectTimeout("slow"), True),
+        (httpx.ReadError("reset"), True),
+        (httpx.WriteError("reset"), True),
+        (httpx.RemoteProtocolError("disconnected"), True),
+        (httpx.InvalidURL("bad port"), True),
+        (httpx.ReadTimeout("slow"), False),
+        (httpx.WriteTimeout("slow"), False),
+        (400, False),
+        (500, False),
+    ],
+)
+def test_a_server_that_is_away_is_told_from_a_bad_clip(
+    monkeypatch: pytest.MonkeyPatch, failure: int | Exception, away: bool
+) -> None:
+    monkeypatch.setattr(httpx, "post", failing(failure))
+    with pytest.raises(describe.DescribeError) as caught:
+        small().describe(b"jpg", "")
+    assert isinstance(caught.value, describe.Unavailable) is away
+
+
+def status_error(status: int) -> anthropic.APIStatusError:
+    response = httpx.Response(status, request=REQUEST)
+    return anthropic.APIStatusError("no", response=response, body=None)
+
+
+def claude(monkeypatch: pytest.MonkeyPatch, failure: Exception) -> describe.Claude:
+    provider = describe.Claude("claude-test", "key")
+
+    def parse(**_: Any) -> Any:
+        raise failure
+
+    monkeypatch.setattr(provider._client.messages, "parse", parse)
+    return provider
+
+
+@pytest.mark.parametrize(
+    ("failure", "away"),
+    [
+        *((status_error(status), True) for status in [*DOWN, 500, 529]),
+        (anthropic.APIConnectionError(request=REQUEST), True),
+        (anthropic.APITimeoutError(request=REQUEST), False),
+        (status_error(400), False),
+        (status_error(413), False),
+    ],
+)
+def test_claude_being_away_is_told_from_a_bad_clip(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, away: bool
+) -> None:
+    with pytest.raises(describe.DescribeError) as caught:
+        claude(monkeypatch, failure).describe(b"jpg", "")
+    assert isinstance(caught.value, describe.Unavailable) is away
+
+
+class Failing:  # a provider that always raises this
+    def __init__(self, error: type[describe.DescribeError]) -> None:
+        self.name, self.error = error.__name__, error
+
+    def describe(self, sheet: bytes, notes: str) -> describe.Description:
+        raise self.error(self.name)
+
+
+@pytest.mark.parametrize(
+    ("errors", "away"),
+    [
+        ([describe.Unavailable], True),
+        ([describe.Unavailable, describe.Unavailable], True),
+        ([describe.Unavailable, describe.DescribeError], False),
+        ([describe.DescribeError, describe.Unavailable], False),
+        ([], False),
+    ],
+)
+def test_the_chain_is_away_only_when_every_provider_is(
+    errors: list[type[describe.DescribeError]], away: bool
+) -> None:
+    with pytest.raises(describe.DescribeError) as caught:
+        describe.describe([Failing(e) for e in errors], b"jpg", "")
+    assert isinstance(caught.value, describe.Unavailable) is away

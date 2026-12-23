@@ -44,6 +44,32 @@ class DescribeError(Exception):
     """This provider could not answer."""
 
 
+class Unavailable(DescribeError):
+    """It was not reached, or would not take any request. Nothing is wrong with this one."""
+
+
+# Statuses that say "not now" or "not you", whatever was sent.
+AWAY = {401, 402, 403, 404, 429, 502, 503, 504}
+
+
+def _http_kind(err: Exception) -> type[DescribeError]:
+    if isinstance(err, httpx.HTTPStatusError):
+        return Unavailable if err.response.status_code in AWAY else DescribeError
+    # Refused or dropped, not merely slow to answer.
+    lost = (httpx.NetworkError, httpx.ConnectTimeout, httpx.RemoteProtocolError, httpx.InvalidURL)
+    return Unavailable if isinstance(err, lost) else DescribeError
+
+
+def _claude_kind(err: Exception) -> type[DescribeError]:
+    if isinstance(err, anthropic.APIStatusError):
+        away = err.status_code in AWAY or err.status_code >= 500
+    else:
+        away = isinstance(err, anthropic.APIConnectionError) and not isinstance(
+            err, anthropic.APITimeoutError
+        )
+    return Unavailable if away else DescribeError
+
+
 class Provider(Protocol):
     name: str
 
@@ -106,8 +132,15 @@ class OpenAICompatible:
             else:
                 text = FENCE.sub("", message["content"] or "")
             return Description.model_validate_json(text)
-        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as err:
-            raise DescribeError(f"{self.name}: {type(err).__name__}: {err}") from err
+        except (
+            httpx.HTTPError,
+            httpx.InvalidURL,
+            KeyError,
+            IndexError,
+            TypeError,
+            ValueError,
+        ) as err:
+            raise _http_kind(err)(f"{self.name}: {type(err).__name__}: {err}") from err
 
 
 class Claude:
@@ -140,7 +173,7 @@ class Claude:
                 output_format=Description,
             )
         except (anthropic.APIError, ValidationError) as err:
-            raise DescribeError(f"{self.name}: {type(err).__name__}: {err}") from err
+            raise _claude_kind(err)(f"{self.name}: {type(err).__name__}: {err}") from err
         if response.stop_reason != "end_turn" or response.parsed_output is None:
             raise DescribeError(f"{self.name}: stopped with {response.stop_reason}")
         return response.parsed_output
@@ -159,12 +192,18 @@ def providers(settings: Settings) -> list[Provider]:
 
 
 def describe(chain: list[Provider], sheet: bytes, notes: str) -> tuple[Description, str]:
-    """The first provider that answers. Raises DescribeError when none does."""
-    errors = []
+    """The first provider that answers.
+
+    Raises Unavailable when every provider was, DescribeError otherwise.
+    """
+    errors: list[DescribeError] = []
     for provider in chain:
         try:
             return provider.describe(sheet, notes), provider.name
         except DescribeError as err:
             log.warning("Description failed: %s", err)
-            errors.append(str(err))
-    raise DescribeError("; ".join(errors) or "no provider configured")
+            errors.append(err)
+    away = bool(errors) and all(isinstance(e, Unavailable) for e in errors)
+    raise (Unavailable if away else DescribeError)(
+        "; ".join(map(str, errors)) or "no provider configured"
+    )
