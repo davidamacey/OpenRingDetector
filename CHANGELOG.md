@@ -31,7 +31,8 @@ Version 3.0.0, a rewrite. See "Upgrade from version 2" in the README.
 - Old clips from `ringd history` are worked through politely: one at a time with `BACKFILL_GAP_S`
   (3 s) between calls to Ring, a growing pause for every call after HTTP 429 or repeated errors,
   and downloads `BACKFILL_AHEAD` (2) clips ahead while one is analysed. New motion goes first and
-  never waits for that pace. `ringd history --resume` releases events that were put off; the
+  never waits for that pace. `ringd history --resume` releases events that were put off, and reads
+  Ring's history again first, so that none is given up on the word of an earlier read; the
   System page shows the backlog and the time it still takes.
 - Old clips in which nobody came are not sent to the vision model (`BACKFILL_DESCRIBE_QUIET`).
 

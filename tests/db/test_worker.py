@@ -857,6 +857,69 @@ def test_the_owner_releases_the_parked_old_events(
     assert status() == "done"
 
 
+def put_off(clock: Clock) -> None:
+    """Every waiting event waits for a day, with tries used up, as on 22 December."""
+    with session_scope() as db:
+        for row in db.scalars(select(Event)):
+            row.next_try_at, row.attempts = clock.at + timedelta(days=1), 3
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_released_event_is_not_given_up_on_a_history_read_made_before(
+    worker: Worker,
+    ring: Ring,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    listed: bool,
+) -> None:
+    """22 December: a read made before events kept its rows ended 260 events in seconds."""
+    motion(clock, hours_ago=24 * 30)
+    put_off(clock)
+    with session_scope() as db:
+        before = (clock.at - timedelta(days=180)).isoformat()
+        alerts.set_state(db, "history_request", {"read_back_to": before, "found": 1})
+    _ringd(monkeypatch, "history", "--resume")
+    backfill(worker)
+    assert status() == "pending"
+    at = clock.at - timedelta(days=30, minutes=1)
+    ring.moments = [RingMoment(1, 7, "motion", at, recording=RingRecording(READY, None))]
+    if not listed:
+        ring.moments = []
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since <= at
+    clock.forward(hours=1)
+    backfill(worker)
+    assert status() == ("done" if listed else "failed")
+    if not listed:
+        assert "does not list" in (error() or "")
+
+
+def test_resuming_keeps_a_wish_to_read_further_back(
+    worker: Worker, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    motion(clock, hours_ago=24 * 30)
+    _ringd(monkeypatch, "history", "--days", "90")
+    _ringd(monkeypatch, "history", "--resume")
+    since = worker._history_asked()
+    assert since
+    assert datetime.fromisoformat(since) < clock.at - timedelta(days=89)
+
+
+def test_a_history_read_keeps_its_row_on_an_event_already_stored(
+    worker: Worker, ring: Ring, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    motion(clock, hours_ago=24 * 30)
+    _ringd(monkeypatch, "history", "--days", "90")
+    at = clock.at - timedelta(days=30, minutes=1)
+    ring.moments = [RingMoment(1, 7, "motion", at, recording=RingRecording(READY, None))]
+    asyncio.run(worker._read_history())
+    with session_scope() as db:
+        row = db.scalars(select(Event.ring_row)).one()
+    assert row
+    assert row["recording"] == READY
+
+
 def test_history_needs_days_or_resume(monkeypatch: pytest.MonkeyPatch) -> None:
     for args in ((), ("--days", "3", "--resume")):
         with pytest.raises(SystemExit):

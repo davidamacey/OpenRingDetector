@@ -11,9 +11,13 @@ import shutil
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ring_detector.config import get_settings
 from ring_detector.services.days import now
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 MAX_HISTORY_DAYS = 180
 
@@ -124,10 +128,36 @@ def _resume() -> None:
 
     with session_scope() as db:
         n = ev.release_parked(db, now())
+        since = _read_history_again(db)
+    first = (
+        f"The worker first reads Ring's history back to {since:%Y-%m-%d}, within "
+        f"{get_settings().history_minutes} minutes. "
+        if since
+        else ""
+    )
     sys.stdout.write(
-        f"{n} waiting event{'' if n == 1 else 's'} released. The worker takes new motion first, "
+        f"{n} waiting event{'' if n == 1 else 's'} released. {first}It takes new motion first, "
         "then the old clips at the backfill's pace; the System page shows how far it is.\n"
     )
+
+
+def _read_history_again(db: Session) -> datetime | None:
+    """Asks for a read back to the oldest waiting event that no read listed, and says how far.
+
+    The worker gives such an event up when the last read went back far enough. That read can be
+    older than the event's release, or than the rows kept on events, so its note is replaced."""
+    from ring_detector.db import alerts
+    from ring_detector.db import events as ev
+
+    oldest = ev.oldest_unlisted(db)
+    if oldest is None:
+        return None
+    since = oldest - timedelta(minutes=1)
+    asked = alerts.get_state(db, "history_request")
+    if asked and "since" in asked.value:  # not read yet: keep it, if it goes further back
+        since = min(since, datetime.fromisoformat(asked.value["since"]))
+    alerts.set_state(db, "history_request", {"since": since.isoformat()})
+    return since
 
 
 def _rebuild_visits() -> None:
