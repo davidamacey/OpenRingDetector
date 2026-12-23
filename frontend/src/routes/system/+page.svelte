@@ -1,4 +1,5 @@
 <script lang="ts">
+  import AboutDialog from '#lib/components/shell/AboutDialog.svelte';
   import CopyBlock from '#lib/components/CopyBlock.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -8,6 +9,8 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { bytes } from '#lib/format.js';
   import { system } from '#lib/stores/house.svelte.js';
+
+  let about = $state(false);
 
   const STATE: Record<string, { icon: IconName; color: string; label: string }> = {
     ok: { icon: 'circle-check', color: 'text-success', label: 'Done' },
@@ -29,8 +32,16 @@
 </script>
 
 <PageShell title="Setup">
-  <PageHeader title="Setup" description="What works, and what is left to do." />
-  {#if system.error}<ErrorState message={system.error} onretry={system.load} />{/if}
+  <PageHeader title="Setup" description="What works, and what is left to do.">
+    {#snippet actions()}
+      <button type="button" class="btn" aria-haspopup="dialog" onclick={() => (about = true)}>
+        <Icon name="info" size={14} /> About
+      </button>
+    {/snippet}
+  </PageHeader>
+  {#if system.error}
+    <div class="mb-4"><ErrorState message={system.error} onretry={system.load} /></div>
+  {/if}
   {#if !system.data}
     {#if !system.error}<Skeleton shape="rows" count={7} />{/if}
   {:else}
@@ -97,3 +108,5 @@
     </div>
   {/if}
 </PageShell>
+
+{#if about}<AboutDialog onclose={() => (about = false)} />{/if}
