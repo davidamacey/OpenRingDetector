@@ -150,7 +150,7 @@ def _descriptions(settings: Settings) -> Check:
         "Descriptions and accidents",
         "off",
         "Off. Without a vision model no accident can be recognised",
-        "Set VLM_URL and VLM_MODEL, or ANTHROPIC_API_KEY, in .env",
+        "Set VLM_URL and VLM_MODEL, ANTHROPIC_API_KEY or OPENAI_API_KEY in .env",
     )
 
 
