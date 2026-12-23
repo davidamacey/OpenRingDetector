@@ -116,7 +116,7 @@ def test_the_read_token_cannot_queue(client: TestClient) -> None:
 
 
 def checklist(monkeypatch: pytest.MonkeyPatch, names: list[str], state: str) -> status.Check:
-    chosen = [SimpleNamespace(model=n) for n in names]
+    chosen = [SimpleNamespace(name=n) for n in names]
     monkeypatch.setattr(describers, "ready", lambda db, s: chosen)
     value = {"state": state, "since": "2026-01-31T14:14:00+00:00"}
     monkeypatch.setattr(alerts, "get_state", lambda db, key: SimpleNamespace(value=value))
@@ -127,7 +127,7 @@ def checklist(monkeypatch: pytest.MonkeyPatch, names: list[str], state: str) -> 
 def test_a_model_that_does_not_answer_is_said_on_the_checklist(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    check = checklist(monkeypatch, ["small"], "waiting")
+    check = checklist(monkeypatch, ["local"], "waiting")
     assert check.state == "error"
     assert check.detail.startswith("Not answering since ")
     assert "9:14 AM" in check.detail
@@ -137,5 +137,5 @@ def test_a_model_that_does_not_answer_is_said_on_the_checklist(
 def test_a_model_that_answers_or_none_at_all_reads_as_before(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert checklist(monkeypatch, ["small"], "ok").detail == "small"
+    assert checklist(monkeypatch, ["local"], "ok").detail == "Local model"
     assert checklist(monkeypatch, [], "waiting").state == "off"
