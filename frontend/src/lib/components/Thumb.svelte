@@ -6,13 +6,11 @@
   let {
     src,
     icon,
-    alt = '',
     whole = false,
     class: className = '',
   }: {
     src?: string;
     icon: IconName;
-    alt?: string;
     /** Show all of the picture instead of filling the box. */
     whole?: boolean;
     class?: string;
@@ -24,7 +22,7 @@
   {#if src && src !== broken}
     <img
       {src}
-      {alt}
+      alt=""
       loading="lazy"
       decoding="async"
       class="size-full {whole ? 'object-contain' : 'object-cover'}"
