@@ -6,6 +6,8 @@ versions below 3.0.0, the date is when the version first appeared in `pyproject.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-23
+
 ### Added
 
 - A daily brief: each day and each visit told, facts by code and a few sentences by the vision model
@@ -141,7 +143,8 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 - ntfy alerts with snapshots, cooldown and duplicate removal.
 - Optional captions with a local Gemma 3 model, and a status command.
 
-[Unreleased]: https://github.com/davidamacey/OpenRingDetector/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/davidamacey/OpenRingDetector/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/davidamacey/OpenRingDetector/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/davidamacey/OpenRingDetector/releases/tag/v3.0.0
 [2.1.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml
 [2.0.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml

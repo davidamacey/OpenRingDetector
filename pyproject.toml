@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-ring-detector"
-version = "3.0.0"
+version = "3.1.0"
 description = "Self-hosted monitoring for Ring cameras: known vehicles, visits, wildlife, weather and incidents"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"

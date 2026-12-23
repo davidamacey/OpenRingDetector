@@ -39,7 +39,7 @@ There are none yet: every page of the app shows the house it watches. [How it wo
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.0.0/setup-openringdetector.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.1.0/setup-openringdetector.sh | bash
 ```
 
 Or from a clone:
@@ -65,17 +65,17 @@ The app listens only on this computer until you set `BIND_ADDR`: see [First star
 
 Make a [backup](#backup-and-restore) first. `IMAGE_TAG` in `.env` names the release of the images, and setup sets it to the release of the compose files, so the two always match.
 
-An installation made with the one-line installer: run the installer of the newer release (the [releases page](https://github.com/davidamacey/OpenRingDetector/releases) lists them; put its number in place of `3.0.0`). It refreshes the compose files and scripts, keeps `.env` and moves `IMAGE_TAG` to that release.
+An installation made with the one-line installer: run the installer of the newer release (the [releases page](https://github.com/davidamacey/OpenRingDetector/releases) lists them; put its number in place of `3.1.0`). It refreshes the compose files and scripts, keeps `.env` and moves `IMAGE_TAG` to that release.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.0.0/setup-openringdetector.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.1.0/setup-openringdetector.sh | bash
 ```
 
 A clone: check out the release, let setup move `IMAGE_TAG` to it, then update.
 
 ```bash
 git fetch --tags
-git checkout v3.0.0
+git checkout v3.1.0
 ./setup-openringdetector.sh --env-only
 ./openringdetector.sh update
 ```

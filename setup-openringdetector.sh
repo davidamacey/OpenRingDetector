@@ -6,7 +6,7 @@ set -euo pipefail
 
 # The release these files belong to; tests/unit/test_version.py keeps it equal to VERSION. The one-line
 # installer fetches the files of this tag, and .env gets the images of the same release.
-OPENRINGDETECTOR_VERSION="3.0.0"
+OPENRINGDETECTOR_VERSION="3.1.0"
 SCRIPT_PATH="${BASH_SOURCE[0]:-}" # empty when bash reads this from a pipe
 RAW_BASE="${OPENRINGDETECTOR_RAW_BASE:-https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v$OPENRINGDETECTOR_VERSION}"
 STANDALONE_FILES=(

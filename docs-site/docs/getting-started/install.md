@@ -11,7 +11,7 @@ The images are published on Docker Hub as `davidamacey/openringdetector-app`, `-
 On a computer with Docker, `curl` and `sha256sum`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.0.0/setup-openringdetector.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.1.0/setup-openringdetector.sh | bash
 ```
 
 In a clone, run `./setup-openringdetector.sh` instead. The script:
@@ -58,7 +58,7 @@ Open `.env` in an editor. Set at least these:
 
 | Setting | What to put |
 | --- | --- |
-| `IMAGE_TAG` | The release you cloned, for example `3.0.0`. |
+| `IMAGE_TAG` | The release you cloned, for example `3.1.0`. |
 | `DB_PASSWORD` | Any long random text. Required. |
 | `TIMEZONE` | Your time zone, for example `America/New_York`. |
 | `BIND_ADDR` | `0.0.0.0` so that your phone can reach the server. The default, `127.0.0.1`, allows only this computer. |
