@@ -111,3 +111,10 @@ def test_no_model_provider_is_asked_and_no_face_is_read_unless_set_up() -> None:
 def test_the_bundled_ntfy_sends_nothing_to_ntfy_sh_unless_asked() -> None:
     env = yaml.safe_load(Path("docker-compose.yml").read_text())["services"]["ntfy"]["environment"]
     assert env["NTFY_UPSTREAM_BASE_URL"] == "${NTFY_UPSTREAM_BASE_URL:-}"
+
+
+def test_the_published_overlay_is_the_default_and_stays_last() -> None:
+    example = Path(".env.example").read_text()
+    lines = re.findall(r"^(#? ?)COMPOSE_FILE=(\S+)$", example, re.MULTILINE)
+    assert lines[0] == ("", "docker-compose.yml:docker-compose.prod.yml")
+    assert [value for _, value in lines if not value.endswith(":docker-compose.prod.yml")] == []

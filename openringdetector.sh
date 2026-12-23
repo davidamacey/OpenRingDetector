@@ -3,11 +3,13 @@
 set -euo pipefail
 start_dir="$PWD"
 cd "$(dirname "$(readlink -f "$0")")"
+# shellcheck source=scripts/common.sh
+source scripts/common.sh
 
-setting() { # the value in .env without its quotes, or the default given
-  local line
-  line=$(grep -E "^$1=" .env 2> /dev/null | tail -1 || true)
-  echo "${line#*=}" | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/" | grep . || echo "$2"
+setting() { # NAME DEFAULT: the value in .env, or the default given
+  local value
+  value="$(get_env_value "$1")"
+  echo "${value:-$2}"
 }
 
 need_env() {
@@ -71,13 +73,22 @@ restore() {
 case "${1:-help}" in
   setup)
     [ -f .env ] || {
-      cp .env.example .env && echo "Made .env from .env.example: fill it in, then run ./openringdetector.sh setup again."
+      new_env "$(cat VERSION 2> /dev/null || true)"
+      echo "Made .env with a random database password, sign-in token and ntfy topic."
+      echo "Check it, then run ./openringdetector.sh setup again."
       exit 0
     }
+    [[ "${2:-}" == "" || "${2:-}" == --no-models ]] || die "unknown option for setup: $2"
+    fill_secrets
     mkdir -p "$(setting ARCHIVE_DIR ./archive)" "$(setting TOKENS_DIR ./tokens)" "$(setting MODELS_DIR ./models)"
     # As compose reads it: the shell's value, else the one in .env.
-    MODELS_DIR="${MODELS_DIR:-$(setting MODELS_DIR ./models)}" bash scripts/download_models.sh
-    docker compose build
+    [[ "${2:-}" == --no-models ]] \
+      || MODELS_DIR="${MODELS_DIR:-$(setting MODELS_DIR ./models)}" bash scripts/download_models.sh
+    if uses_published_images; then
+      pull_missing_images
+    else
+      docker compose build
+    fi
     echo "Next: ./openringdetector.sh start, then sign in to Ring on the Setup page."
     ;;
   login)
@@ -94,7 +105,16 @@ case "${1:-help}" in
   restart) need_env && docker compose up -d --force-recreate ;;
   update)
     need_env
-    docker compose build && docker compose up -d
+    if uses_published_images; then
+      # IMAGE_TAG names one release, the one of these compose files: this fetches its images again.
+      log_info "Images of release ${IMAGE_TAG:-$(get_env_value IMAGE_TAG)} (IMAGE_TAG in .env)."
+      log_info "To move to a newer release, run the installer of the newer release first (README.md, Update)."
+      docker compose pull
+    else
+      # Built from this checkout: pulling the published images would replace the build.
+      docker compose build --pull
+    fi
+    docker compose up -d
     ;;
   status) docker compose ps ;;
   logs)
@@ -112,12 +132,12 @@ case "${1:-help}" in
     cat << 'EOT'
 Usage: ./openringdetector.sh <command>
 
-  setup           make .env, folders and models, build the images
+  setup           make .env, folders and models, pull the images (or build them)
   start           start everything and print the address
   login           sign in to Ring from the terminal (email, password, the code Ring sends)
   stop            stop everything
   restart         restart, to pick up changes to .env
-  update          rebuild after new code, then restart
+  update          pull the images of IMAGE_TAG (a --build install is rebuilt), then restart
   status          show what runs
   logs            follow the worker's log (or: ./openringdetector.sh logs api)
   backup          save the database to backups/

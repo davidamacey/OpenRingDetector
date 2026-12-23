@@ -17,4 +17,4 @@ Start with the **Setup** page, then `./openringdetector.sh logs`.
 | No alerts | Press **Send a test** on **Alerts**. The error is shown there. |
 | Phone or other computer cannot connect | Set `BIND_ADDR=0.0.0.0` and `API_TOKEN`, then `docker compose up -d`. |
 | The car is not recognised | Add more examples, especially at night and from the far end of the drive. |
-| Changes in the code have no effect | `docker compose up -d --build`. |
+| Changes in the code have no effect | The published images do not hold them: run `./setup-openringdetector.sh --build`. In a `--build` install, `docker compose up -d --build`. |

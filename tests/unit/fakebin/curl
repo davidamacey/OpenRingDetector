@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Stands in for curl: keeps its arguments, and writes a known payload to the --output file.
+# Stands in for curl: keeps its arguments, and writes a known payload to the --output file. A file of the
+# repository on raw.githubusercontent.com comes from FAKE_REPO.
 set -euo pipefail
 echo "curl $*" >> "$FAKE_LOG"
+url="${!#}"
 while [[ "$1" != "--output" ]]; do shift; done
-printf '%s' "${FAKE_DOWNLOAD:-$FAKE_PAYLOAD}" > "$2"
+if [[ -n "${FAKE_REPO:-}" && "$url" == https://raw.githubusercontent.com/davidamacey/* ]]; then
+  cp "$FAKE_REPO/${url#*/OpenRingDetector/*/}" "$2"
+else
+  printf '%s' "${FAKE_DOWNLOAD:-$FAKE_PAYLOAD}" > "$2"
+fi

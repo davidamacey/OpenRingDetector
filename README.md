@@ -30,17 +30,15 @@ There are none yet: every page of the app shows the house it watches. [How it wo
 
 ## Requirements
 
-- A Linux computer that stays on, with Docker, Docker Compose v2, `git`, `curl` and `sha256sum`.
+- A Linux computer that stays on, with Docker, Docker Compose v2, `curl` and `sha256sum` (and `git` to install from a clone).
 - A Ring camera or doorbell with a Ring recording subscription.
 - Memory: the worker used about 1.3 GB and the API about 0.3 GB in tests, plus the database and web server. Clips take at most 100 GB of disk by default.
 - A phone with the [ntfy](https://ntfy.sh) app, or an email account that can send mail.
 
 ## Install
 
-No images are published yet, so they are built on your computer.
-
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/main/setup-openringdetector.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.0.0/setup-openringdetector.sh | bash
 ```
 
 Or from a clone:
@@ -51,7 +49,7 @@ cd OpenRingDetector
 ./setup-openringdetector.sh
 ```
 
-The script writes `.env` with a random database password, sign-in token and ntfy topic, downloads the models, builds the images and starts everything. Other ways, and every step by hand: [Install](docs-site/docs/getting-started/install.md).
+Both use the published images, and the one-line form installs into `~/openringdetector`. The script writes `.env` with a random database password, sign-in token and ntfy topic, downloads the models, pulls the images and starts everything. From a clone, `./setup-openringdetector.sh --build` builds the images from the checkout instead; do that too if an image cannot be pulled. Other ways, and every step by hand: [Install](docs-site/docs/getting-started/install.md).
 
 ## First start
 
@@ -64,10 +62,24 @@ The app listens only on this computer until you set `BIND_ADDR`: see [First star
 
 ## Update
 
+Make a [backup](#backup-and-restore) first. `IMAGE_TAG` in `.env` names the release of the images, and setup sets it to the release of the compose files, so the two always match.
+
+An installation made with the one-line installer: run the installer of the newer release (the [releases page](https://github.com/davidamacey/OpenRingDetector/releases) lists them; put its number in place of `3.0.0`). It refreshes the compose files and scripts, keeps `.env` and moves `IMAGE_TAG` to that release.
+
 ```bash
-git pull
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.0.0/setup-openringdetector.sh | bash
+```
+
+A clone: check out the release, let setup move `IMAGE_TAG` to it, then update.
+
+```bash
+git fetch --tags
+git checkout v3.0.0
+./setup-openringdetector.sh --env-only
 ./openringdetector.sh update
 ```
+
+`update` pulls the images of `IMAGE_TAG`, or rebuilds them for a `--build` installation.
 
 Coming from version 2 or PostgreSQL 17 needs extra steps: [Upgrading](docs-site/docs/operations/upgrading.md).
 

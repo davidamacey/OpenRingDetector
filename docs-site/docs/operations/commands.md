@@ -10,12 +10,12 @@ Run `./openringdetector.sh help` in the project folder, or from anywhere with it
 
 | Command | What it does |
 | --- | --- |
-| `setup` | Makes `.env`, the folders and the models, builds the images. |
+| `setup` | Makes `.env`, the folders and the models, pulls the images (or builds them). `--no-models` skips the download. |
 | `start` | Starts everything and prints the address. |
 | `login` | Signs in to Ring from the terminal. |
 | `stop` | Stops everything. |
 | `restart` | Restarts, to pick up changes to `.env`. |
-| `update` | Rebuilds after new code, then restarts. |
+| `update` | Pulls the images of `IMAGE_TAG` (a `--build` install is rebuilt), then restarts. |
 | `status` | Shows what runs. |
 | `logs` | Follows the worker's log, or another service's: `logs api`. |
 | `backup` | Saves the database to `backups/`. See [Backup and restore](backup-restore.md). |

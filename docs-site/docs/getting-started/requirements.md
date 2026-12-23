@@ -5,8 +5,8 @@ description: The computer, accounts and space OpenRingDetector needs.
 # Requirements
 
 - A Linux computer that stays on, with Docker and Docker Compose v2.
-- `curl` and `sha256sum` (present on most Linux systems), for the model download.
-- `git`, to get the code.
+- `curl` and `sha256sum` (present on most Linux systems), for the install and the model download.
+- `git`, only to install from a clone.
 - Internet access.
 - A Ring camera or doorbell, and a Ring subscription for the recordings.
 - A phone with the [ntfy](https://ntfy.sh) app, or an email account that can send mail.

@@ -17,14 +17,15 @@ description: The services, their ports and the optional Compose overlays.
 
 ## Overlays
 
-`COMPOSE_FILE` in `.env` adds overlays, separated by `:`.
+`COMPOSE_FILE` in `.env` adds overlays, separated by `:`. `docker-compose.prod.yml`, the default in `.env.example`, pulls the published images; keep it last. Without it the images are built from a clone (`./setup-openringdetector.sh --build`).
 
 | Use | `COMPOSE_FILE` |
 | --- | --- |
-| Default | `docker-compose.yml` |
-| [NVIDIA graphics card](gpu.md) | `docker-compose.yml:docker-compose.gpu.yml` |
-| [Open WebUI tool](../guides/open-webui.md) | `docker-compose.yml:docker-compose.openwebui.yml` |
-| An ntfy server shared by several projects | `docker-compose.yml:docker-compose.ntfy-shared.yml` |
+| Published images (default) | `docker-compose.yml:docker-compose.prod.yml` |
+| Built from the clone | `docker-compose.yml` |
+| [NVIDIA graphics card](gpu.md) | `docker-compose.yml:docker-compose.gpu.yml:docker-compose.prod.yml` |
+| [Open WebUI tool](../guides/open-webui.md) | `docker-compose.yml:docker-compose.openwebui.yml:docker-compose.prod.yml` |
+| An ntfy server shared by several projects | `docker-compose.yml:docker-compose.ntfy-shared.yml:docker-compose.prod.yml` |
 
 ## A shared ntfy server
 

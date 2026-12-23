@@ -1,11 +1,12 @@
 # OpenRingDetector. `docker compose up -d` after filling .env (see README.md).
 #
-#   Open WebUI:     COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml
-#   Shared ntfy:    COMPOSE_FILE=docker-compose.yml:docker-compose.ntfy-shared.yml
-#   Graphics card:  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+#   Open WebUI:     docker-compose.openwebui.yml
+#   Shared ntfy:    docker-compose.ntfy-shared.yml
+#   Graphics card:  docker-compose.gpu.yml
 #
-# This file builds the images from the checkout. docker-compose.prod.yml, last on the COMPOSE_FILE line,
-# pulls the published ones of release IMAGE_TAG instead.
+# This file builds the images from the checkout. docker-compose.prod.yml pulls the published ones of release
+# IMAGE_TAG instead (.env.example sets it). Name an overlay on the COMPOSE_FILE line before it:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml:docker-compose.prod.yml
 
 x-app: &app
   image: davidamacey/openringdetector-app:${IMAGE_TAG:-latest}

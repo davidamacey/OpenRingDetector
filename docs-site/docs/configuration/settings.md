@@ -4,7 +4,7 @@ description: Every setting in .env, with its default.
 
 # Settings
 
-Settings are read from `.env`; `.env.example` lists them with comments. Only `DB_PASSWORD` is required. After a change, run `docker compose up -d`.
+Settings are read from `.env`; `.env.example` lists them with comments. Only `DB_PASSWORD` is required, and setup generates it and `API_TOKEN`. After a change, run `docker compose up -d`.
 
 ## App and access
 
@@ -60,7 +60,8 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `IMAGE_TAG` | `latest` | Release of the images `davidamacey/openringdetector-app`, `-gpu`, `-web` and `-postgres`, also the tag of what you build. |
+| `IMAGE_TAG` | `latest` | Release of the images `davidamacey/openringdetector-app`, `-gpu`, `-web` and `-postgres`, also the tag of what you build. Setup sets it to its own release. |
+| `COMPOSE_FILE` | `docker-compose.yml:docker-compose.prod.yml` | Which [Compose files](compose-files.md) are used. Without `docker-compose.prod.yml` the images are built from a clone. |
 
 ## Storage
 

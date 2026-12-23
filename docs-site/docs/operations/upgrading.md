@@ -6,14 +6,24 @@ description: Update to new code, and move from version 2 or PostgreSQL 17.
 
 ## Update
 
-Make a [backup](backup-restore.md) first. Then, in the project folder:
+Make a [backup](backup-restore.md) first. `IMAGE_TAG` in `.env` names the release of the images, and setup sets it to the release of the compose files, so the two always match.
+
+An installation made with the one-line installer: run the installer of the newer release, with its number in place of `3.0.0`. It refreshes the compose files and scripts, keeps `.env` and moves `IMAGE_TAG` to that release.
 
 ```bash
-git pull
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.0.0/setup-openringdetector.sh | bash
+```
+
+A clone: check out the release, let setup move `IMAGE_TAG` to it, then update.
+
+```bash
+git fetch --tags
+git checkout v3.0.0
+./setup-openringdetector.sh --env-only
 ./openringdetector.sh update
 ```
 
-`update` rebuilds the images and restarts. The database is migrated when the new version starts. Read the [changelog](https://github.com/davidamacey/OpenRingDetector/blob/main/CHANGELOG.md) for what changed.
+`update` pulls the images of `IMAGE_TAG`, or rebuilds them for a `--build` installation (no `docker-compose.prod.yml` in `COMPOSE_FILE`), and restarts. The database is migrated when the new version starts. Read the [changelog](https://github.com/davidamacey/OpenRingDetector/blob/main/CHANGELOG.md) for what changed.
 
 ## From version 2
 
