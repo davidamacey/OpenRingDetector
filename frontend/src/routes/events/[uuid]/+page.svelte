@@ -198,7 +198,7 @@
                   aria-pressed={selected === d.uuid}
                   class="group absolute cursor-pointer rounded-chip border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.5)] before:absolute before:-inset-1 pointer-coarse:before:-inset-2 {selected ===
                   d.uuid
-                    ? 'z-10 border-accent bg-accent-soft'
+                    ? 'z-20 border-accent bg-accent-soft'
                     : d.subject
                       ? 'border-success hover:bg-success-soft'
                       : 'border-white/80 hover:border-accent hover:bg-accent-soft'}"
@@ -206,7 +206,7 @@
                   onclick={() => (selected = selected === d.uuid ? undefined : d.uuid)}
                 >
                   <span
-                    class="absolute left-0 rounded-chip bg-black/75 px-1 text-caption whitespace-nowrap {d.y >
+                    class="pointer-events-none absolute left-0 z-10 rounded-chip bg-black/75 px-1 text-caption whitespace-nowrap {d.y >
                     0.06
                       ? 'bottom-full mb-0.5'
                       : 'top-0'} {d.subject || selected === d.uuid
@@ -279,40 +279,42 @@
               </p>
             {/if}
           </div>
-          <ul
-            bind:this={strip}
-            class="relative mt-3 flex gap-2 overflow-x-auto pb-2"
-            aria-label="Pictures"
-          >
-            {#each e.frames as f, i (f.uuid)}
-              {#if f.available}
-                <li class="shrink-0">
-                  <button
-                    type="button"
-                    aria-label="Picture at {Math.round(f.t_s)} seconds"
-                    aria-current={!playing && i === at}
-                    class="relative block overflow-hidden rounded-control border-2 {!playing &&
-                    i === at
-                      ? 'border-accent'
-                      : 'border-transparent hover:border-line-strong'}"
-                    onclick={() => show(i)}
-                  >
-                    <img
-                      src={media.frame(f.uuid, 240)}
-                      alt=""
-                      loading="lazy"
-                      class="aspect-video w-32 object-cover"
-                    />
-                    <span
-                      class="absolute right-1 bottom-1 rounded-chip bg-black/70 px-1 text-caption tabular-nums"
+          {#if stored.length > 1}
+            <ul
+              bind:this={strip}
+              class="relative mt-3 flex gap-2 overflow-x-auto pb-2"
+              aria-label="Pictures"
+            >
+              {#each e.frames as f, i (f.uuid)}
+                {#if f.available}
+                  <li class="shrink-0">
+                    <button
+                      type="button"
+                      aria-label="Picture at {Math.round(f.t_s)} seconds"
+                      aria-current={!playing && i === at}
+                      class="relative block overflow-hidden rounded-control border-2 {!playing &&
+                      i === at
+                        ? 'border-accent'
+                        : 'border-transparent hover:border-line-strong'}"
+                      onclick={() => show(i)}
                     >
-                      {Math.round(f.t_s)} s
-                    </span>
-                  </button>
-                </li>
-              {/if}
-            {/each}
-          </ul>
+                      <img
+                        src={media.frame(f.uuid, 240)}
+                        alt=""
+                        loading="lazy"
+                        class="aspect-video w-32 object-cover"
+                      />
+                      <span
+                        class="absolute right-1 bottom-1 rounded-chip bg-black/70 px-1 text-caption tabular-nums"
+                      >
+                        {Math.round(f.t_s)} s
+                      </span>
+                    </button>
+                  </li>
+                {/if}
+              {/each}
+            </ul>
+          {/if}
         {/if}
       </div>
 

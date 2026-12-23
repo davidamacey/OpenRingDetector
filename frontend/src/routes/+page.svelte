@@ -144,13 +144,13 @@
               class="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0"
             >
               <span class="size-2 rounded-full bg-success"></span>
-              <div class="min-w-40 flex-1">
+              <div class="min-w-36 flex-1">
                 <p class="text-body font-medium">{visit.subject}</p>
                 <p class="text-meta text-fg-2">
                   Since {house.clock.when(visit.arrived_at)}, {span(visit.minutes)}
                 </p>
               </div>
-              <VisitActions {visit} onchange={overview.load} />
+              <div class="flex gap-2"><VisitActions {visit} onchange={overview.load} /></div>
             </div>
           {:else}
             <p class="text-body text-fg-2">Nobody you know.</p>
@@ -164,14 +164,14 @@
               <div
                 class="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0"
               >
-                <div class="min-w-40 flex-1">
+                <div class="min-w-36 flex-1">
                   <p class="text-body font-medium">
                     {visit.subject}
                     {#if visit.amount}<span class="text-warn-text">{money(visit.amount)}</span>{/if}
                   </p>
                   <p class="text-meta text-fg-2">{house.clock.when(visit.arrived_at)}</p>
                 </div>
-                <VisitActions {visit} onchange={overview.load} />
+                <div class="flex gap-2"><VisitActions {visit} onchange={overview.load} /></div>
               </div>
             {/each}
           </section>

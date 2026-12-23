@@ -112,6 +112,12 @@
   {/if}
   {#if !watches.data}
     {#if !watches.error}<Skeleton shape="rows" count={6} />{/if}
+  {:else if !watches.data.length}
+    <EmptyState
+      icon="bell"
+      title="No alerts yet"
+      description="Be told when something you name shows up in a clip: a bear, a delivery van, snow."
+    />
   {:else}
     <ul class="surface divide-y divide-line">
       {#each watches.data as w (w.uuid)}
@@ -169,14 +175,6 @@
           >
             <Icon name="pencil" size={14} />
           </button>
-        </li>
-      {:else}
-        <li>
-          <EmptyState
-            icon="bell"
-            title="No alerts yet"
-            description="Be told when something you name shows up in a clip: a bear, a delivery van, snow."
-          />
         </li>
       {/each}
     </ul>
