@@ -1,5 +1,6 @@
 /** Lucide icons (ISC), one deep import each so the bundle holds only these. */
 import type { LucideIcon } from '@lucide/svelte';
+import Activity from '@lucide/svelte/icons/activity';
 import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 import Bell from '@lucide/svelte/icons/bell';
 import BellRing from '@lucide/svelte/icons/bell-ring';
@@ -44,6 +45,7 @@ import Wallet from '@lucide/svelte/icons/wallet';
 import X from '@lucide/svelte/icons/x';
 
 export const ICONS = {
+  activity: Activity,
   'arrow-left': ArrowLeft,
   bell: Bell,
   'bell-ring': BellRing,

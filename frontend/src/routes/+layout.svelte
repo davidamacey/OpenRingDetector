@@ -1,6 +1,7 @@
 <script lang="ts">
   import '../app.css';
   import { onMount, type Snippet } from 'svelte';
+  import { page } from '$app/state';
   import Announcer from '#lib/components/Announcer.svelte';
   import AppSidebar from '#lib/components/shell/AppSidebar.svelte';
   import SignIn from '#lib/components/shell/SignIn.svelte';
@@ -8,11 +9,14 @@
   import Toasts from '#lib/components/Toasts.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
+  import { item } from '#lib/navEntries.js';
   import { system } from '#lib/stores/house.svelte.js';
   import { session } from '#lib/stores/session.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
 
   let { children }: { children: Snippet } = $props();
+  // Not among a phone's five tabs, so they are icons in its header.
+  const HEADER = ['/alerts', '/system'].map(item);
 
   onMount(() => void session.check());
   $effect(() => {
@@ -35,14 +39,28 @@
   </a>
   <div class="min-h-dvh md:flex">
     <AppSidebar />
-    <div class="min-w-0 flex-1 pb-20 md:pb-0">
+    <div class="min-w-0 flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0">
       <header
-        class="flex flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2 md:px-6"
+        class="flex items-center justify-end gap-1 border-b border-line px-4 py-2 md:gap-2 md:px-6"
       >
-        <span class="mr-auto flex items-center gap-2 text-title font-semibold md:hidden">
-          <img src="/favicon.svg" alt="" class="size-6 rounded-chip" /> OpenRingDetector
+        <span class="mr-auto flex min-w-0 items-center gap-2 text-title font-semibold md:hidden">
+          <img src="/favicon.svg" alt="" class="size-6 shrink-0 rounded-chip" />
+          <span class="truncate max-[26rem]:sr-only">OpenRingDetector</span>
         </span>
         <StatusChips />
+        {#each HEADER as entry (entry.href)}
+          <a
+            href={entry.href}
+            class="btn-sm btn-ghost btn-icon md:hidden {page.url.pathname.startsWith(entry.href)
+              ? 'text-accent-text'
+              : ''}"
+            aria-label={entry.label}
+            title={entry.label}
+            aria-current={page.url.pathname.startsWith(entry.href) ? 'page' : undefined}
+          >
+            <Icon name={entry.icon} size={18} />
+          </a>
+        {/each}
         {#if session.required}
           <button
             type="button"

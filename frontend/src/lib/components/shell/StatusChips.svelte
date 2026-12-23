@@ -1,33 +1,40 @@
-<!-- The state of the monitor at a glance. -->
+<!--
+  The state of the monitor at a glance. On a phone only the most pressing chip shows, so the
+  header stays one row.
+-->
 <script lang="ts">
   import { system } from '#lib/stores/house.svelte.js';
 
   const checks = $derived(system.data?.checks ?? []);
   const failing = $derived(checks.filter((c) => c.state === 'error'));
   const todo = $derived(checks.filter((c) => c.state === 'todo'));
+  const waiting = $derived(system.data?.waiting ?? 0);
+  // Most pressing first; the first is the one a phone shows.
+  const chips = $derived(
+    [
+      failing.length && { tone: 'chip-danger', text: failing[0].detail },
+      waiting && {
+        tone: 'chip-accent',
+        text: `${waiting} clip${waiting === 1 ? '' : 's'} waiting`,
+      },
+      !failing.length && todo.length && { tone: 'chip-warn', text: `Setup: ${todo.length} to do` },
+      !failing.length && !todo.length && { tone: 'chip-success', text: 'Watching' },
+    ].filter((c): c is { tone: string; text: string } => Boolean(c))
+  );
 </script>
-
-{#snippet chip(href: string, tone: string, text: string)}
-  <a {href} class="flex min-w-0 items-center max-md:min-h-11 pointer-coarse:min-h-11">
-    <span class="chip {tone} max-w-52 md:max-w-md"><span class="truncate">{text}</span></span>
-  </a>
-{/snippet}
 
 {#if system.error}
   <span class="chip chip-danger">Server unreachable</span>
 {:else if system.data}
-  {#if system.data.waiting}
-    {@render chip(
-      '/timeline',
-      'chip-accent',
-      `${system.data.waiting} clip${system.data.waiting === 1 ? '' : 's'} waiting`
-    )}
-  {/if}
-  {#if failing.length}
-    {@render chip('/system', 'chip-danger', failing[0].detail)}
-  {:else if todo.length}
-    {@render chip('/system', 'chip-warn', `Setup: ${todo.length} to do`)}
-  {:else}
-    {@render chip('/system', 'chip-success', 'Watching')}
-  {/if}
+  {#each chips as c, i (c.text)}
+    <!-- The queue and the checks are explained on Setup. -->
+    <a
+      href="/system"
+      class="min-w-0 items-center max-md:min-h-11 pointer-coarse:min-h-11 {i
+        ? 'hidden md:flex'
+        : 'flex'}"
+    >
+      <span class="chip {c.tone} max-w-44 md:max-w-md"><span class="truncate">{c.text}</span></span>
+    </a>
+  {/each}
 {/if}
