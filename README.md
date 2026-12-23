@@ -274,7 +274,8 @@ COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
 `GPU_ID` chooses the card (default 0). For Open WebUI as well, add
 `:docker-compose.openwebui.yml` to the same line.
 
-<!-- GPU numbers -->
+On an RTX 3080 Ti the detector took 20 to 28 ms a picture instead of about 190 ms, with 400 MiB of
+graphics memory. The other models stay on the processor, so a whole clip gains less than that.
 
 ## Access from outside your home
 

@@ -85,6 +85,7 @@ of every page.
 
 - A live Ring sign-in, push, history and clip download (needs the owner's password and 2FA code).
 - Real vision models; only a stand-in server was used.
-- GPU overlay: timings not recorded here yet.
+- GPU overlay: only the models were measured (detector 20 to 28 ms a picture against about 190 ms,
+  400 MiB on an RTX 3080 Ti); a long run with the whole stack is still open.
 - Vehicle matching on more clips and other similar cars.
 - Wildlife, snow and incidents on real Ring footage.
