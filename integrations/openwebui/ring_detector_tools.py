@@ -134,29 +134,47 @@ class Tools:
         When known people and vehicles, such as the housekeeper, arrived and left, how long they stayed, and whether
         they were paid.
         :param who: Part of the name, for example "housekeeper". Empty means everybody.
-        :param days: How many days to look back, 1 to 365.
+        :param days: How many days to look back, 1 to 365. Unpaid and current visits are listed however old.
         :param unpaid_only: Only visits that still have to be paid.
         """
 
         async def work(api):
             back = min(max(int(days), 1), 365)
             start = datetime.now(UTC) - timedelta(days=back)
-            params = {"from": start.isoformat(), "limit": 100, "unpaid": unpaid_only}
+            known = None  # the subjects asked for; None is everybody
             if who.strip():
                 subjects = await api.json("/api/subjects")
                 matches = [s for s in subjects if who.strip().lower() in s["name"].lower()]
                 if not matches:
-                    known = ", ".join(s["name"] for s in subjects) or "nobody yet"
-                    return f'Nobody called "{_clean(who, 60)}" is known. Known: {known}.'
-                visits = []
-                for subject in matches[:5]:
-                    page = await api.json("/api/visits", params | {"subject": subject["uuid"]})
-                    visits += page["items"]
-            else:
-                visits = (await api.json("/api/visits", params))["items"]
-            if not visits:
+                    names = ", ".join(s["name"] for s in subjects) or "nobody yet"
+                    return f'Nobody called "{_clean(who, 60)}" is known. Known: {names}.'
+                known = [s["uuid"] for s in matches[:5]]
+
+            async def read(params):
+                found = []
+                for subject in known or [None]:
+                    only = {"subject": subject} if subject else {}
+                    page = await api.json("/api/visits", params | only | {"limit": 100})
+                    found += page["items"]
+                return found
+
+            visits = await read({"from": start.isoformat(), "unpaid": unpaid_only})
+            # What is owed or still there counts however long ago it began, as in house_status.
+            older = await read({"unpaid": True})
+            if not unpaid_only:
+                here = (await api.json("/api/overview"))["here_now"]
+                older += [v for v in here if known is None or v["subject_uuid"] in known]
+            listed = {v["uuid"] for v in visits}
+            older = list({v["uuid"]: v for v in older if v["uuid"] not in listed}.values())
+            if not visits and not older:
                 return f"No {'unpaid ' if unpaid_only else ''}visits in the last {back} days."
-            return "\n".join(f"- {_visit(api, v)}" for v in visits)
+            lines = [f"- {_visit(api, v)}" for v in visits]
+            if older:
+                why = "not paid" if unpaid_only else "not paid or still there"
+                lines.append(f"Older than {back} days, listed because {why}:")
+                older.sort(key=lambda v: datetime.fromisoformat(v["arrived_at"]), reverse=True)
+                lines += [f"- {_visit(api, v)}" for v in older]
+            return "\n".join(lines)
 
         return await self._run("Reading the visits", work, __event_emitter__)
 

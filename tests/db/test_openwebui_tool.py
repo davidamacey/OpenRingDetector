@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -16,7 +17,8 @@ from pydantic import SecretStr
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, text_encoder
 from ring_detector.config import Settings, get_settings
-from ring_detector.db.models import Event, Subject
+from ring_detector.db import events as ev
+from ring_detector.db.models import Event, Subject, Visit
 from ring_detector.db.session import session_scope
 from ring_detector.services.storage import Archive
 from tests.db.conftest import Words, clip, thing, vehicle
@@ -147,3 +149,43 @@ def test_look_alikes_alone_are_not_a_find(tool: Any, happen: Happen) -> None:
     text = asyncio.run(tool.find_events("ladder"))
     assert text.startswith('No event is labelled, named or described as "ladder".')
     assert "only look similar" in text
+
+
+def test_an_old_visit_that_still_matters_is_listed(tool: Any, happen: Happen) -> None:
+    with session_scope() as db:
+        her = Subject(name="Housekeeper", kind="vehicle", pay_on_departure=True, pay_amount=150)
+        him = Subject(name="Plumber", kind="person", pay_on_departure=True, pay_amount=80)
+        db.add_all([her, him])
+        db.flush()
+        camera = ev.upsert_camera(db, 1, "Porch")
+        now = datetime.now(UTC)
+        for subject, days, left, paid in (
+            (her, 40, True, False),  # owed: house_status shows it
+            (her, 50, True, True),  # settled: stays out
+            (her, 35, False, False),  # still there
+            (him, 45, True, False),  # somebody else
+            (her, 1, True, True),
+        ):
+            at = now - timedelta(days=days)
+            db.add(
+                Visit(
+                    subject=subject,
+                    camera=camera,
+                    arrived_at=at,
+                    last_seen_at=at + timedelta(hours=1),
+                    departed_at=at + timedelta(hours=1) if left else None,
+                    departure_reason="gone" if left else None,
+                    payment_due=left,
+                    paid_at=at if paid else None,
+                )
+            )
+    text = asyncio.run(tool.list_visits("housekeeper", days=30))
+    assert text.count("Housekeeper") == 3
+    assert "Plumber" not in text
+    recent, older = text.split("Older than 30 days")
+    assert recent.count("Housekeeper") == 1
+    assert "still there" in older
+    assert "not paid yet" in older
+    owed = asyncio.run(tool.list_visits("housekeeper", days=30, unpaid_only=True))
+    assert owed.count("not paid yet") == 1
+    assert "Plumber" in asyncio.run(tool.list_visits(days=30))
