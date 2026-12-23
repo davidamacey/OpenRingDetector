@@ -31,6 +31,10 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
   picture, without editing `.env` or restarting. Shows when each last worked or failed and who
   wrote the newest descriptions. Keys stay in `.env` (`/api/llm-providers`, migration 0109).
 - Visits found in older clips, and `ringd visits --rebuild` to work them out again.
+- Alert titles that say who or what and where, text that says what was seen, and the description
+  replacing the alert once it is written.
+- "Mark paid" and "Snooze 1 h" buttons in ntfy alerts: signed, expiring and good for one use
+  (`/api/actions`, migration 0110).
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool. Its pictures are shown to the person in the chat.
 - Sign-in token and read-only token.

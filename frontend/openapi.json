@@ -77,6 +77,68 @@
         }
       }
     },
+    "/api/actions": {
+      "post": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Act",
+        "description": "Marks a visit paid, or snoozes an alert for an hour, once per token.",
+        "operationId": "act",
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a valid token, or an expired one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The visit or alert is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/overview": {
       "get": {
         "tags": [
@@ -3133,6 +3195,23 @@
   },
   "components": {
     "schemas": {
+      "ActionOut": {
+        "properties": {
+          "done": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "snooze"
+            ],
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "done"
+        ],
+        "title": "ActionOut"
+      },
       "BacklogOut": {
         "properties": {
           "waiting": {

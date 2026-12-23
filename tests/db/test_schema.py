@@ -12,7 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import activity, alerts, llm, people, summaries
+from ring_detector.db import actions, activity, alerts, llm, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Detection, Event, Visit, Watch
@@ -150,7 +150,7 @@ def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") ->
     seen: list[tuple[str, object]] = []
 
     def note(_c: object, _cur: object, sql: str, args: object, *_: object) -> None:
-        if sql.lstrip().upper().startswith(("SELECT", "UPDATE")):
+        if sql.lstrip().upper().startswith(("SELECT", "UPDATE", "DELETE")):
             seen.append((sql, args))
 
     engine = get_engine()
@@ -160,7 +160,7 @@ def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") ->
             run(db)
     finally:
         event.remove(engine, "before_cursor_execute", note)
-    tables = ("events", "frames", "visits", "summaries", "notifications")
+    tables = ("events", "frames", "visits", "summaries", "notifications", "action_tokens")
     sql, args = next(
         s for s in seen if (match in s[0] if match else any(t in s[0] for t in tables))
     )
@@ -300,6 +300,14 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "alerts by key": (
         lambda db: alerts.by_keys(db, ["a", "b"], NOW),
         "uq_notifications_dedupe_key",
+    ),
+    "used buttons past their time": (
+        lambda db: actions.prune(db, NOW),
+        "ix_action_tokens_expires_at",
+    ),
+    "visits begun in a clip": (
+        lambda db: people.visits_begun_in(db, Event(id=1, occurred_at=NOW)),
+        "visits_.*subject",
     ),
     "similar pictures": (
         lambda db: db.execute(

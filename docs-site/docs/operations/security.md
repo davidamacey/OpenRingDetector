@@ -25,9 +25,23 @@ do what, and which settings change that.
   `localhost`, because the app is then reachable from the network. Set it whenever `BIND_ADDR` is
   `0.0.0.0`.
 
+## Alert buttons
+
+"Mark paid" and "Snooze 1 h" post to `/api/actions`, the one route that changes something without
+a sign-in. What it accepts is a token in the request body:
+
+- signed (HMAC-SHA256) with a key made from `API_TOKEN`, so changing `API_TOKEN` voids every
+  button that is out;
+- good for one action on one visit or one alert, once, until it expires (7 days for "Mark paid",
+  1 day for "Snooze 1 h").
+
+Without `API_TOKEN` or an https `PUBLIC_URL`, alerts carry no buttons. Whoever can read your
+alerts can press their buttons, which is one more reason to keep the ntfy topic secret.
+
 ## Other websites (cross-site requests)
 
-A page on another site, open in the owner's browser, must not change anything here.
+A page on another site, open in the owner's browser, must not change anything here. The one
+exception is `/api/actions`, which takes no sign-in and no cookie, only its own token.
 
 - A change (any method but GET and HEAD) carrying `Sec-Fetch-Site` passes only when it is
   `same-origin` or `none`.

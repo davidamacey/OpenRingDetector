@@ -465,7 +465,7 @@ def test_a_visit_is_not_timed_out_before_the_missed_clips_are_read(
     assert titles() == []
     asyncio.run(worker._read_history())
     worker._tidy()
-    assert titles() == ["Housekeeper probably left"]
+    assert titles() == ["Housekeeper probably left Porch"]
 
 
 def test_a_look_counts_from_when_it_was_asked_for(
@@ -488,7 +488,7 @@ def test_a_look_counts_from_when_it_was_asked_for(
         leaving = module.Look(asked + timedelta(seconds=5), True, False)
         her_row = db.get_one(Subject, her)
         worker._pipeline.look(db, her_row, ev.cameras(db)[0].id, leaving, None)
-    assert titles() == ["Housekeeper left"]
+    assert titles() == ["Housekeeper left Porch"]
 
 
 def test_a_file_that_cannot_be_removed_does_not_stop_the_reminders(
@@ -502,7 +502,7 @@ def test_a_file_that_cannot_be_removed_does_not_stop_the_reminders(
     monkeypatch.setattr(module, "apply_retention", refuse)
     with pytest.raises(PermissionError):
         worker._tidy()
-    assert titles() == ["Housekeeper probably left"]
+    assert titles() == ["Housekeeper probably left Porch"]
 
 
 def test_a_stuck_loop_ends_the_process(worker: Worker, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -560,7 +560,7 @@ def test_a_clip_is_described_once_the_vision_model_is_back(
     worker._describe()
     with session_scope() as db:
         assert db.scalars(select(Event.incident)).one() == "likely"
-        assert db.scalars(select(Notification.title)).one() == "Accident or damage"
+        assert db.scalars(select(Notification.title)).one() == "Accident or damage at Porch"
 
 
 def test_an_alert_waits_out_a_long_outage(

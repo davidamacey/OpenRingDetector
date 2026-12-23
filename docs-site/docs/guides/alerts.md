@@ -17,6 +17,19 @@ These are set up on first start. Switch them on or off on the **Alerts** page.
 
 Arrival and departure alerts are set per vehicle or person, on the **Known** page.
 
+## What an alert says
+
+The title says who or what, and where: "Bear at Side", "Housekeeper arrived at Side". The text says what was seen and when. When a [vision model](descriptions.md) has described the clip, the description takes the alert's place, quietly. This works in the Android and web apps of ntfy; [ntfy's documentation](https://docs.ntfy.sh/publish/#updating-deleting-notifications) does not list the iPhone app, where a second entry is to be expected. Email is not sent twice.
+
+## What you can do from an alert
+
+These need `PUBLIC_URL` to be an https address that your phone can reach. A tap opens the clip. The two buttons also need `API_TOKEN`:
+
+- **Mark paid**, on a departure with a payment due and on its reminders. It works for 7 days.
+- **Snooze 1 h**, on the alerts above. That alert stays quiet for an hour; the clips are still recorded. A likely accident is told anyway.
+
+Each button works once, from the lock screen, without signing in. Email has no buttons. The buttons have not been tried on an iPhone.
+
 ## Add one in words
 
 On **Alerts**, press **New alert**, choose **Anything, in words**, and describe the thing, for example `a photo of a delivery van`. Press **Try on past clips** and move the slider until the right clips pass. Then **Save**. Choose **How it looks** for a state of the place, such as standing water. Words work for things that are easy to see. They cannot judge actions, such as someone falling.

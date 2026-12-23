@@ -74,7 +74,7 @@ def test_the_open_link_is_sent_only_over_https(
     message = notify.Message("a", "b", link=link, action_label="Pay", action_url="https://p.test")
     notify.send(settings(ntfy_url="http://ntfy.test/ring"), "ntfy", message)
     assert put.headers.get("Click") == (link if opens else None)
-    actions = [f"view, Open, {link}"] if opens else []
+    actions = [f"view, Open clip, {link}"] if opens else []
     assert put.headers["Actions"] == "; ".join([*actions, "view, Pay, https://p.test"])
 
 

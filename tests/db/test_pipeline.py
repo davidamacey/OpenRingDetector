@@ -55,10 +55,10 @@ def test_a_visit_from_arrival_to_payment(happen: Happen, pipeline: Pipeline) -> 
         here = [vehicle(subject=her.id)]
         happen(db, 0, clip([], here, here, here))
         happen(db, 5, clip(here, here))
-        assert titles(db) == ["Housekeeper arrived"]
+        assert titles(db) == ["Housekeeper arrived at Porch"]
 
         happen(db, 120, clip(here, here, [], []))
-        assert titles(db) == ["Housekeeper arrived", "Housekeeper left"]
+        assert titles(db) == ["Housekeeper arrived at Porch", "Housekeeper left Porch"]
         visit = db.scalars(select(Visit)).one()
         assert visit.payment_due
         assert visit.departure_reason == "seen_leaving"
@@ -167,7 +167,7 @@ def test_a_retried_event_alerts_once(happen: Happen, pipeline: Pipeline) -> None
         event = happen(db, 0, clip([vehicle(subject=her.id)], [vehicle(subject=her.id)]))
         visit = people.open_visits(db)[0]
         pipeline._tell_arrival(db, her, visit, event)
-        assert titles(db) == ["Housekeeper arrived"]
+        assert titles(db) == ["Housekeeper arrived at Porch"]
 
 
 def test_old_news_is_recorded_but_not_sent(happen: Happen) -> None:
@@ -182,7 +182,7 @@ def test_bear_alerts_and_its_cooldown(happen: Happen) -> None:
         bear = happen(db, 0, clip([thing("bear")]))
         happen(db, 5, clip([thing("bear")]))
         happen(db, 50, clip([thing("bear", 0.2)]))
-        assert titles(db) == ["Bear"]
+        assert titles(db) == ["Bear at Porch"]
         assert (bear.category, alerts.notifications(db, 1)[0].priority) == ("wildlife", "urgent")
 
 
@@ -192,10 +192,10 @@ def test_snow_alerts_when_it_starts_not_every_clip(happen: Happen) -> None:
         db.scalars(select(Watch).where(Watch.kind == "scene")).one().cooldown_minutes = 0
         for minutes in (0, 10, 20):
             happen(db, minutes, clip([], [], scene=snow))
-        assert titles(db) == ["Snow on the ground"]
+        assert titles(db) == ["Snow on the ground at Porch"]
         happen(db, 30, clip([], [], scene="a photo of a driveway at night"))
         happen(db, 40, clip([], [], scene=snow))
-        assert titles(db) == ["Snow on the ground"] * 2
+        assert titles(db) == ["Snow on the ground at Porch"] * 2
 
 
 def test_old_snow_does_not_use_up_the_alert(happen: Happen) -> None:
@@ -203,7 +203,7 @@ def test_old_snow_does_not_use_up_the_alert(happen: Happen) -> None:
     with session_scope() as db:
         happen(db, 0, clip([], [], scene=snow), days_ago=1)
         happen(db, 0, clip([], [], scene=snow))
-        assert titles(db) == ["Snow on the ground"]
+        assert titles(db) == ["Snow on the ground at Porch"]
 
 
 def test_a_likely_accident_is_told_right_after_a_possible_one(
@@ -214,7 +214,7 @@ def test_a_likely_accident_is_told_right_after_a_possible_one(
             event = happen(db, minutes, clip([thing("person")]))
             said = Description(summary="A fall.", incident=sure, incident_reason="A fall.")
             pipeline.described(db, event, said, "test")
-        assert titles(db) == ["Please check this clip", "Accident or damage"]
+        assert titles(db) == ["Please check this clip at Porch", "Accident or damage at Porch"]
 
 
 def test_an_incident_is_told_after_the_description(happen: Happen, pipeline: Pipeline) -> None:
@@ -225,7 +225,7 @@ def test_an_incident_is_told_after_the_description(happen: Happen, pipeline: Pip
             summary="A person falls.", incident="likely", incident_reason="They fall on the steps."
         )
         pipeline.described(db, event, fell, "test")
-        assert titles(db) == ["Accident or damage"]
+        assert titles(db) == ["Accident or damage at Porch"]
         assert (event.category, event.important) == ("incident", True)
         calm = Description(summary="A person walks.", incident="none", incident_reason="")
         pipeline.described(db, event, calm, "test")
@@ -443,7 +443,7 @@ def test_an_old_clip_is_a_closed_past_visit_and_no_live_one(
         assert titles(db) == []
         happen(db, 0, here)
         assert people.open_visits(db)[0].arrived_at > datetime.now(UTC) - timedelta(hours=3)
-        assert titles(db) == ["Housekeeper arrived"]
+        assert titles(db) == ["Housekeeper arrived at Porch"]
 
 
 def test_old_clips_twenty_minutes_apart_are_one_past_visit(happen: Happen) -> None:
@@ -526,7 +526,7 @@ def test_an_old_clip_between_new_ones_keeps_the_cooldown(happen: Happen) -> None
         happen(db, 0, clip([thing("bear")]))
         happen(db, 0, clip([thing("bear")]), days_ago=10)
         happen(db, 5, clip([thing("bear")]))
-        assert titles(db) == ["Bear"]
+        assert titles(db) == ["Bear at Porch"]
 
 
 def test_search_finds_words_and_looks(happen: Happen) -> None:
@@ -601,7 +601,7 @@ def test_look_with_no_event(happen: Happen, pipeline: Pipeline) -> None:
         her = housekeeper(db)
         camera = ev.upsert_camera(db, 1, "Porch")
         pipeline.look(db, her, camera.id, Look(datetime.now(UTC), True, True), None)
-        assert titles(db) == ["Housekeeper arrived"]
+        assert titles(db) == ["Housekeeper arrived at Porch"]
 
 
 def test_vectors_are_stored(happen: Happen) -> None:
