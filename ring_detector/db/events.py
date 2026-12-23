@@ -85,16 +85,23 @@ def add_event(
     return new_id
 
 
+STALE = timedelta(hours=3)  # older news: not alerted, moves no visit, waits for the new
+
+
 def claim_next(db: Session, now: datetime, hold: timedelta) -> Event | None:
-    """The oldest event that is due. `hold` keeps other workers off it while this one works."""
-    event = db.scalar(
+    """The next event that is due: new ones in the order they happened, then old ones, newest
+    first. `hold` keeps other workers off it while this one works."""
+    due = (
         select(Event)
         .where(Event.status == "pending", Event.next_try_at <= now)
-        .order_by(Event.occurred_at, Event.id)
         .limit(1)
         .with_for_update(skip_locked=True, of=Event)
         .options(selectinload(Event.camera))
     )
+    # Two queries: each is a range of the queue's index; one ORDER BY for both would sort it all.
+    new = due.where(Event.occurred_at >= now - STALE).order_by(Event.occurred_at, Event.id)
+    old = due.where(Event.occurred_at < now - STALE)
+    event = db.scalar(new) or db.scalar(old.order_by(Event.occurred_at.desc(), Event.id.desc()))
     if event:
         event.attempts += 1
         event.next_try_at = now + hold

@@ -261,6 +261,19 @@ def test_a_clip_that_kills_the_worker_is_given_up(worker: Worker, clock: Clock) 
     assert status() == "failed"
 
 
+def test_new_motion_does_not_wait_for_the_backfill(worker: Worker, clock: Clock) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        for n in range(20):
+            ev.add_event(db, camera.id, n, "motion", clock.at - timedelta(days=180 - n))
+        ev.add_event(db, camera.id, 99, "motion", clock.at)
+    clock.forward(minutes=1)
+    asyncio.run(worker._next_event())
+    with session_scope() as db:
+        done = select(Event.ring_event_id).where(Event.status == "done")
+        assert db.scalars(done).all() == [99]
+
+
 def test_the_history_is_read_back_to_the_last_known_event(
     worker: Worker, ring: Ring, clock: Clock
 ) -> None:
