@@ -8,7 +8,7 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ring_detector.db.models import Notification, Watch, WorkerState
 
@@ -51,7 +51,8 @@ def due(db: Session, now: datetime) -> Notification | None:
 
 
 def notifications(db: Session, limit: int) -> list[Notification]:
-    return list(db.scalars(select(Notification).order_by(Notification.id.desc()).limit(limit)))
+    query = select(Notification).options(selectinload(Notification.user))
+    return list(db.scalars(query.order_by(Notification.id.desc()).limit(limit)))
 
 
 def set_state(db: Session, key: str, value: dict[str, Any]) -> None:

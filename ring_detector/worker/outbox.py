@@ -10,7 +10,7 @@ from typing import Any
 from ring_detector.config import Settings
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
-from ring_detector.db.models import Event
+from ring_detector.db.models import Event, Notification, User
 from ring_detector.db.session import session_scope
 from ring_detector.services import actions, describers, notify, summarize
 from ring_detector.services import describe as desc
@@ -127,6 +127,13 @@ class Outbox(Base):
                 return False
             event = db.get(Event, row.event_id) if row.event_id else None
             poster = ev.poster_path(db, event) if event else None
+            user = db.get(User, row.user_id) if row.user_id else None
+        to = ""
+        if user:
+            to = notify.address(self._settings, row.channel, user.ntfy_topic, user.email)
+            if not to:  # never to the house channel instead
+                self._unreachable(row.id)
+                return True
         picture = None
         if poster and self._archive.path(poster).is_file():
             picture = self._archive.path(poster).read_bytes()
@@ -144,15 +151,24 @@ class Outbox(Base):
         )
         error = None
         try:
-            notify.send(self._settings, row.channel, message)
+            notify.send(self._settings, row.channel, message, to)
         except notify.SendError as err:
             error = str(err)
             log.warning("Could not send to %s: %s", row.channel, error)
         with session_scope() as db:
-            saved = db.get_one(type(row), row.id)
+            saved = db.get(type(row), row.id)
+            if saved is None:  # their person was removed meanwhile
+                return True
             saved.error = error
             if error is None:
                 saved.status, saved.sent_at = "sent", self._now()
             elif self._now() - saved.created_at > KEEP_SENDING:
                 saved.status = "failed"
         return True
+
+    def _unreachable(self, uid: int) -> None:
+        with session_scope() as db:
+            row = db.get(Notification, uid)
+            if row:
+                row.status = "failed"
+                row.error = "This person no longer has an address for this channel"

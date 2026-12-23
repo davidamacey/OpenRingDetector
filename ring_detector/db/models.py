@@ -353,6 +353,22 @@ class Watch(Row):
     snoozed_until: Mapped[datetime | None]  # its alerts are not sent until then
 
 
+class User(Row):
+    """A named person of the house: what they may do and which alerts they get."""
+
+    __tablename__ = "users"
+    __table_args__ = (CheckConstraint("role IN ('owner', 'viewer')", name="role"),)
+
+    name: Mapped[str] = mapped_column(unique=True)
+    role: Mapped[str] = mapped_column(server_default="viewer")  # owner | viewer
+    # scrypt of their token; the token itself is not kept.
+    token_salt: Mapped[bytes]
+    token_hash: Mapped[bytes]
+    kinds: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    ntfy_topic: Mapped[str] = mapped_column(server_default="")
+    email: Mapped[str] = mapped_column(server_default="")
+
+
 class Notification(Row):
     """Outbox and history."""
 
@@ -360,7 +376,12 @@ class Notification(Row):
     __table_args__ = (
         UniqueConstraint("dedupe_key"),
         Index("ix_notifications_queue", "next_try_at", postgresql_where=text("status = 'pending'")),
+        # Removing a person removes their rows.
+        Index("ix_notifications_user_id", "user_id", postgresql_where=text("user_id IS NOT NULL")),
     )
+
+    # Whom it is for; null is the house channel of .env.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
     channel: Mapped[str]
     title: Mapped[str]
@@ -380,6 +401,13 @@ class Notification(Row):
     replaces: Mapped[uuidlib.UUID | None]  # the notification this one updates
     # What can be done from the alert, "paid:<visit uuid>"; signed only as it is sent.
     buttons: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+
+    user: Mapped[User | None] = relationship()
+
+    @property
+    def person(self) -> str:
+        """Whose alert it is; empty for the house channel."""
+        return self.user.name if self.user else ""
 
 
 class ActionToken(Row):

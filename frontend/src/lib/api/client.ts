@@ -22,6 +22,10 @@ export type Stage = S['StageOut'];
 export type Processing = S['ProcessingOut'];
 export type LlmProvider = S['LlmProviderOut'];
 export type LlmProvidersEdit = S['LlmProvidersEdit'];
+export type SessionInfo = S['SessionOut'];
+export type Person = S['UserOut'];
+export type PersonEdit = S['UserEdit'];
+export type AlertKind = Person['kinds'][number];
 
 const signedOut: Middleware = {
   onResponse({ response, schemaPath }) {

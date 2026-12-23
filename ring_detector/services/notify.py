@@ -52,6 +52,22 @@ def channels(settings: Settings) -> list[str]:
     return [*found, "email"] if settings.email_enabled else found
 
 
+def house_address(settings: Settings, channel: str) -> str:
+    return settings.ntfy_url.rstrip("/") if channel == "ntfy" else settings.email_to
+
+
+def address(settings: Settings, channel: str, topic: str, email: str) -> str:
+    """Where a person's messages go on this channel; empty when they cannot be reached on it.
+
+    A person's topic is on the same ntfy server as the house topic.
+    """
+    if channel == "email":
+        return email if settings.smtp_host else ""
+    if not (topic and settings.ntfy_url):
+        return ""
+    return f"{settings.ntfy_url.rstrip('/').rsplit('/', 1)[0]}/{topic}"
+
+
 def _header(value: str) -> str:
     """ntfy reads RFC 2047 for anything outside ASCII. https://docs.ntfy.sh/publish/#message-title"""
     value = " ".join(value.split())
@@ -60,12 +76,13 @@ def _header(value: str) -> str:
     return f"=?UTF-8?B?{base64.b64encode(value.encode()).decode()}?="
 
 
-def send(settings: Settings, channel: str, message: Message) -> None:
+def send(settings: Settings, channel: str, message: Message, to: str = "") -> None:
+    """`to` is a person's address; without one the message goes to the house."""
     try:
         if channel == "ntfy":
-            _ntfy(settings, message)
+            _ntfy(settings, message, to or settings.ntfy_url)
         elif channel == "email":
-            _email(settings, message)
+            _email(settings, message, to or settings.email_to)
         else:
             raise SendError(f"unknown channel {channel}")
     # httpx puts the URL, so the ntfy topic, into its messages; the topic is a secret.
@@ -96,7 +113,7 @@ def _actions(m: Message) -> list[str]:
     return (opens + acts if len(opens + acts) <= MAX_ACTIONS else acts)[:MAX_ACTIONS]
 
 
-def _ntfy(settings: Settings, m: Message) -> None:
+def _ntfy(settings: Settings, m: Message, url: str) -> None:
     headers = {"Title": _header(m.title), "Priority": NTFY_PRIORITY.get(m.priority, "3")}
     if m.tags:
         headers["Tags"] = m.tags
@@ -111,20 +128,18 @@ def _ntfy(settings: Settings, m: Message) -> None:
         headers["Authorization"] = f"Bearer {settings.ntfy_token.get_secret_value()}"
     if m.picture:
         pictured = headers | {"Message": _header(m.body), "Filename": "camera.jpg"}
-        sent = httpx.put(settings.ntfy_url, content=m.picture, headers=pictured, timeout=20)
+        sent = httpx.put(url, content=m.picture, headers=pictured, timeout=20)
         if sent.status_code not in NO_PICTURE:
             sent.raise_for_status()
             return
-    httpx.put(
-        settings.ntfy_url, content=m.body.encode(), headers=headers, timeout=20
-    ).raise_for_status()
+    httpx.put(url, content=m.body.encode(), headers=headers, timeout=20).raise_for_status()
 
 
-def _email(settings: Settings, m: Message) -> None:
+def _email(settings: Settings, m: Message, to: str) -> None:
     mail = EmailMessage()
     mail["Subject"] = " ".join(m.title.split())
     mail["From"] = settings.email_from or settings.smtp_user
-    mail["To"] = settings.email_to
+    mail["To"] = to
     lines = [m.body]
     if m.action_url:
         lines.append(f"{m.action_label}: {m.action_url}")

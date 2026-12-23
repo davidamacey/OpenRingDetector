@@ -4,11 +4,13 @@
   let {
     title,
     message,
+    action = 'Delete',
     onconfirm,
     oncancel,
   }: {
     title: string;
     message: string;
+    action?: string;
     onconfirm: () => void;
     oncancel: () => void;
   } = $props();
@@ -18,6 +20,6 @@
   <p class="text-body text-fg-2">{message}</p>
   <div class="mt-4 flex justify-end gap-2">
     <button type="button" class="btn" onclick={oncancel}>Cancel</button>
-    <button type="button" class="btn btn-danger" onclick={onconfirm}>Delete</button>
+    <button type="button" class="btn btn-danger" onclick={onconfirm}>{action}</button>
   </div>
 </Modal>

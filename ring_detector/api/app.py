@@ -10,8 +10,8 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ring_detector import __version__
-from ring_detector.api import actions, activity, events, explain, house, settings, wildlife
-from ring_detector.api.auth import allowed_hosts, require_token, same_origin
+from ring_detector.api import actions, activity, events, explain, house, settings, users, wildlife
+from ring_detector.api.auth import allowed_hosts, require_owner, require_token, same_origin
 from ring_detector.api.deps import Db
 from ring_detector.config import get_settings
 from ring_detector.db.session import ping
@@ -57,6 +57,7 @@ def create_app() -> FastAPI:
     routers = (house, events, activity, wildlife, settings, explain)
     for router in (part.router for part in routers):
         api.include_router(router, dependencies=[Depends(require_token)])
+    api.include_router(users.router, dependencies=[Depends(require_owner)])
 
     @api.get("/health", tags=["system"])
     def health(db: Db) -> dict[str, str]:

@@ -44,4 +44,16 @@ describe('the session', () => {
     expect(await session.signIn('right')).toBe('The server answered 503');
     expect(session.state).toBe('out');
   });
+
+  it('knows who signed in and what they may do', async () => {
+    session.state = 'out';
+    answer.status = 200;
+    answer.body = { required: true, signed_in: true, role: 'viewer', name: 'Kim' };
+    expect(await session.signIn('ord.x.y')).toBe('');
+    expect([session.role, session.name]).toEqual(['viewer', 'Kim']);
+    answer.status = 204;
+    answer.body = undefined;
+    await session.signOut();
+    expect([session.role, session.name]).toEqual([null, '']);
+  });
 });

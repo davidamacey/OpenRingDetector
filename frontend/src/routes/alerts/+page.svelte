@@ -227,6 +227,7 @@
           <div class="min-w-0 flex-1">
             <p class="text-body font-medium">{n.title}</p>
             <p class="text-meta text-fg-2">{n.body}</p>
+            {#if n.person}<p class="text-meta text-fg-3">For {n.person}</p>{/if}
             {#if n.error}<p class="text-meta text-danger-text break-words">{n.error}</p>{/if}
           </div>
           <div

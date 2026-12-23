@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ring_detector.config import Settings
-from ring_detector.db import alerts, people, summaries
+from ring_detector.db import alerts, people, summaries, users
 from ring_detector.db import events as ev
 from ring_detector.services import describe, summarize
 from ring_detector.services.pipeline import Pipeline
@@ -208,6 +208,7 @@ def found_late(monkeypatch: pytest.MonkeyPatch, age: timedelta) -> list[dict[str
     monkeypatch.setattr(summaries, "reopen", lambda db, when: None)
     monkeypatch.setattr(alerts, "by_keys", lambda db, keys, since: [])
     monkeypatch.setattr(people, "visits_begun_in", lambda db, event: [])
+    monkeypatch.setattr(users, "everyone", lambda db: [])
     settings = Settings(_env_file=None, ntfy_url="http://ntfy.test/ring")
     event = SimpleNamespace(
         id=1,

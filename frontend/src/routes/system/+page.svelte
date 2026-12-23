@@ -8,10 +8,12 @@
   import type { IconName } from '#lib/components/ui/iconRegistry.js';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
+  import PeopleSettings from '#lib/components/system/PeopleSettings.svelte';
   import RingSignIn from '#lib/components/RingSignIn.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { bytes } from '#lib/format.js';
   import { system } from '#lib/stores/house.svelte.js';
+  import { session } from '#lib/stores/session.svelte.js';
 
   let about = $state(false);
   let ringTitle = $state<HTMLElement>();
@@ -101,6 +103,7 @@
 
       <div class="grid content-start gap-4">
         <DescriberSettings />
+        {#if session.role === 'owner'}<PeopleSettings />{/if}
         <section class="surface p-4" aria-labelledby="storage">
           <h2 id="storage" class="mb-2 text-title font-semibold">Storage</h2>
           <progress

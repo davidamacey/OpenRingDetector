@@ -30,6 +30,7 @@
           "session"
         ],
         "summary": "Sign In",
+        "description": "Takes API_TOKEN or a person's own token.",
         "operationId": "sign_in",
         "requestBody": {
           "content": {
@@ -3776,6 +3777,296 @@
         }
       }
     },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "List Users",
+        "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserOut"
+                  },
+                  "title": "Response List Users"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Add User",
+        "description": "The answer holds their token. It is not kept and cannot be shown again.",
+        "operationId": "add_user",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMadeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{uuid}": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Edit User",
+        "operationId": "edit_user",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Delete User",
+        "operationId": "delete_user",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{uuid}/token": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "New User Token",
+        "description": "A new token for this person. The old one, and their sessions, stop working.",
+        "operationId": "new_user_token",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMadeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -5534,6 +5825,11 @@
             "type": "string",
             "title": "Channel"
           },
+          "person": {
+            "type": "string",
+            "title": "Person",
+            "description": "Whose alert; empty for the house channel"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -5580,6 +5876,7 @@
           "uuid",
           "created_at",
           "channel",
+          "person",
           "title",
           "body",
           "status",
@@ -6163,12 +6460,35 @@
           "signed_in": {
             "type": "boolean",
             "title": "Signed In"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role",
+            "description": "Of whoever is signed in"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Of a person added on Setup, else empty"
           }
         },
         "type": "object",
         "required": [
           "required",
-          "signed_in"
+          "signed_in",
+          "role",
+          "name"
         ],
         "title": "SessionOut"
       },
@@ -7095,6 +7415,139 @@
           "times_seen"
         ],
         "title": "UnnamedSighting"
+      },
+      "UserEdit": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "viewer"
+            ],
+            "title": "Role",
+            "default": "viewer"
+          },
+          "kinds": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "arrival",
+                "departure",
+                "payment",
+                "ding",
+                "incident",
+                "object",
+                "scene",
+                "trouble",
+                "digest"
+              ]
+            },
+            "type": "array",
+            "maxItems": 9,
+            "title": "Kinds",
+            "default": []
+          },
+          "ntfy_topic": {
+            "type": "string",
+            "pattern": "^[-_A-Za-z0-9]{0,64}$",
+            "title": "Ntfy Topic",
+            "description": "Their own topic on the ntfy server",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^$|^[^@\\s,;<>]+@[^@\\s,;<>]+$",
+            "title": "Email",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "UserEdit"
+      },
+      "UserMadeOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "description": "Their personal token, shown this once"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "token"
+        ],
+        "title": "UserMadeOut"
+      },
+      "UserOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "viewer"
+            ],
+            "title": "Role"
+          },
+          "kinds": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "arrival",
+                "departure",
+                "payment",
+                "ding",
+                "incident",
+                "object",
+                "scene",
+                "trouble",
+                "digest"
+              ]
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "ntfy_topic": {
+            "type": "string",
+            "title": "Ntfy Topic"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "name",
+          "role",
+          "kinds",
+          "ntfy_topic",
+          "email"
+        ],
+        "title": "UserOut"
       },
       "ValidationError": {
         "properties": {

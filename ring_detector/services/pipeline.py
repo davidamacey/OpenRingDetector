@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Collection
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -13,11 +13,18 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings
-from ring_detector.db import alerts, people, summaries
+from ring_detector.db import alerts, people, summaries, users
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Stay, Subject, Visit, Watch
 from ring_detector.services import describe as desc
-from ring_detector.services import describers, notify, past_visits, summarize, wildlife, wording
+from ring_detector.services import (
+    describers,
+    past_visits,
+    routing,
+    summarize,
+    wildlife,
+    wording,
+)
 from ring_detector.services.analysis import WILD, Analysis
 from ring_detector.services.days import clock_time, now
 from ring_detector.services.storage import Archive
@@ -244,6 +251,8 @@ class Pipeline:
         summaries.reopen(db, visit.arrived_at)  # its day now knows when it ended
         if not subject.notify_departure and not owed:
             return
+        about = ["departure"] if subject.notify_departure else []
+        about += ["payment"] if owed else []
         guess = {"timeout": "probably left", "gone": "has left"}.get(reason, "left")
         if noticed and noticed - at > timedelta(minutes=5):
             body = (
@@ -257,6 +266,7 @@ class Pipeline:
         self._queue(
             db,
             f"visit:{visit.uuid}:departed",
+            kinds=about,
             title=f"{subject.name} {guess} {visit.camera.name}",
             body=body,
             priority="high",
@@ -283,6 +293,7 @@ class Pipeline:
         self._queue(
             db,
             f"visit:{visit.uuid}:arrived",
+            kinds=["arrival"],
             title=f"{subject.name} arrived at {visit.camera.name}",
             body=self._said(event.labels if event else {}, visit.arrived_at),
             priority="high",
@@ -313,6 +324,7 @@ class Pipeline:
             self._queue(
                 db,
                 f"visit:{visit.uuid}:remind:{now:%Y%m%d%H}",
+                kinds=["payment"],
                 title=f"Not paid yet: {subject.name}",
                 body=f"Visit on {day:%a %-d %b}{self._amount(visit, ', ')}. "
                 "Mark it paid to stop this.",
@@ -386,6 +398,7 @@ class Pipeline:
             self._queue(
                 db,
                 f"event:{event.uuid}:watch:{watch.uuid}",
+                kinds=[watch.kind],
                 title=f"{title} at {event.camera.name}",
                 body=body,
                 priority=priority or watch.priority,
@@ -518,6 +531,7 @@ class Pipeline:
         self._queue(
             db,
             key,
+            kinds=["trouble"],
             title=title,
             body=body,
             priority="high",
@@ -537,6 +551,7 @@ class Pipeline:
         self._queue(
             db,
             f"digest:{day:%Y%m%d}",
+            kinds=["digest"],
             title="Yesterday at the house",
             body=body,
             tags="house",
@@ -550,24 +565,29 @@ class Pipeline:
         db: Session,
         key: str,
         *,
+        kinds: Collection[str],
         event: Event | None = None,
-        only: Iterable[str] | None = None,
+        only: Collection[str] | None = None,
         **message: Any,
     ) -> None:
-        wanted = notify.channels(self._settings)
         rows = [
             {
-                "channel": c,
-                "dedupe_key": f"{key}:{c}",
+                "channel": r.channel,
+                "user_id": r.user_id,
+                "dedupe_key": f"{key}:{r.key}",
                 "event_id": event.id if event else None,
                 **message,
             }
-            for c in wanted
-            if only is None or c in only
+            for r in self._recipients(db, kinds, only)
         ]
         if not rows:
             log.warning("No notification channel for: %s", message.get("title"))
         alerts.enqueue(db, rows)
+
+    def _recipients(
+        self, db: Session, kinds: Collection[str], only: Collection[str] | None
+    ) -> list[routing.Recipient]:
+        return routing.recipients(self._settings, users.everyone(db), kinds, only)
 
     def what(self, event: Event) -> str:
         return self._said(event.labels, event.occurred_at)
