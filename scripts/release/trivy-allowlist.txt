@@ -1,0 +1,3 @@
+# Accepted vulnerability findings, one per line: `CVE-ID # reason`.
+# A line with no reason makes scripts/trivy_gate.sh fail. Review at every release and delete a
+# line when the fix ships. This file starts empty on purpose.

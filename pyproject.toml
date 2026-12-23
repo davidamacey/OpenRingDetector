@@ -39,24 +39,34 @@ include = ["ring_detector*"]
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+force-exclude = true
+extend-exclude = ["scripts/guards"] # copied from claude-setup; edited there
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "BLE", "S", "RUF"]
-ignore = ["RUF001", "RUF002"]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "SIM", "BLE", "S", "RUF", "ARG", "PIE", "PT", "RSE", "RET",
+    "T10", "DTZ", "ISC", "ICN", "PLE", "TID",
+]
+ignore = [
+    "RUF001", "RUF002", # the UI text uses typographic characters on purpose
+    "N818",             # exceptions are named for what happened (NotSignedIn, TooManyTries)
+]
 
 [tool.ruff.lint.flake8-bugbear]
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S"]
+"tests/*" = ["S", "ARG"] # fixtures requested for their effect; stubs mirror real signatures
+# The Umeyama transform keeps the paper's matrix names (A, U, S, Vt, T, M).
+"ring_detector/vision/face_utils.py" = ["N806"]
 # Open WebUI reads the parameter descriptions from these docstrings, one line each.
 "integrations/openwebui/ring_detector_tools.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
 files = ["ring_detector"]
-check_untyped_defs = true
-disallow_untyped_defs = true
+strict = true
+# ring-doorbell, onnxruntime, fast-alpr and pgvector ship no type information.
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

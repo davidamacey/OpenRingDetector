@@ -1,0 +1,4 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+tests/conftest.py	1	adopted: existed when the guard landed; fix and run --tighten
+tests/test_models.py	1	adopted: existed when the guard landed; fix and run --tighten
+tests/unit/test_setup.py	1	adopted: existed when the guard landed; fix and run --tighten

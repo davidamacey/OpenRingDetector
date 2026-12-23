@@ -1,0 +1,150 @@
+# The same checks as a developer's machine (hooks, both stages), the Python unit and database tests, the
+# frontend and both images with a vulnerability gate. Actions are pinned by full commit SHA with the tag in
+# a comment (resolved with `gh api`), tools by release checksum. The model tests (tests/test_models.py)
+# need the downloaded ONNX files and run on the development machine.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  hooks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Each runs once, in the python or frontend job below.
+      SKIP: mypy,unit-tests,svelte-check,frontend-lint,frontend-unused,vitest,api-types-current
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the history secret scan reads every commit
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: Install the development tools
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --no-deps -r requirements-dev.lock
+      - name: Install hadolint
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL -o "$RUNNER_TEMP/bin/hadolint" \
+            https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64
+          echo "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3  $RUNNER_TEMP/bin/hadolint" \
+            | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/bin/hadolint"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Commit-stage hooks on all files
+        run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
+      - name: Push-stage hooks on all files
+        run: .venv/bin/pre-commit run --all-files --hook-stage pre-push --show-diff-on-failure
+
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:0.8.2-pg17
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_PASSWORD: ci-only
+      TEST_DB_NAME: ring_ci
+      CI: "1" # a database that cannot be reached fails the run instead of skipping its tests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .mypy_cache
+          key: mypy-${{ hashFiles('requirements.lock', 'requirements-dev.lock') }}
+      - name: Install the locked environment
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install --no-deps -r requirements.lock -r requirements-dev.lock
+          .venv/bin/pip install --no-deps -e .
+      - name: Type check
+        run: .venv/bin/python -m mypy
+      - name: Unit tests
+        run: .venv/bin/python -m pytest -v tests/unit
+      - name: Database tests
+        run: .venv/bin/python -m pytest -v -m db tests/db
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npm run unused
+      - name: Types match the API contract
+        run: npm run gen:api && git diff --exit-code -- src/lib/api/types.ts
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high
+
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            context: .
+          - name: web
+            context: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Trivy
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/trivy.tar.gz" \
+            https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+          echo "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  $RUNNER_TEMP/trivy.tar.gz" \
+            | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/bin" trivy
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build
+        run: docker build -t "open-ring-detector-${{ matrix.name }}:ci" "${{ matrix.context }}"
+      # Fails on HIGH and CRITICAL outside scripts/release/trivy-allowlist.txt. Findings Debian has no fix
+      # for yet are left out: nothing in the image can change them, and the next base digest picks up the fix.
+      - name: Scan
+        run: scripts/release/trivy_gate.sh --ignore-unfixed image "open-ring-detector-${{ matrix.name }}:ci"

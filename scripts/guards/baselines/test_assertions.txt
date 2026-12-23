@@ -1,0 +1,2 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+tests/db/test_schema.py::test_models_and_migrations_agree::no-assert	1	adopted: existed when the guard landed; fix and run --tighten
