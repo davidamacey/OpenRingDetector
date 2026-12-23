@@ -1,233 +1,409 @@
 # OpenRingDetector
 
-[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](https://www.gnu.org/licenses/agpl-3.0)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
-Open-source, self-hosted AI replacement for Ring's paid detection features. Runs entirely on your own hardware — no Ring subscription required for AI features.
+OpenRingDetector watches a Ring camera and tells you only what matters. It was built for a house you
+rent out and do not live in.
 
-OpenRingDetector listens for Ring camera motion events via Firebase push, downloads snapshots, runs local YOLO11 object detection on GPU, matches vehicles against saved references, recognises known faces, tracks arrivals and departures, and sends push notifications via [ntfy](https://ntfy.sh).
+- The housekeeper arrived or left, so you know she came and what to pay.
+- A bear, snow on the ground, or anything else you describe in words.
+- An accident or damage (needs a vision model, see below).
+- The doorbell rang.
 
-## Features
+It keeps the useful footage, deletes the rest after a while, and lets you search it in a web app or
+ask about it in Open WebUI. The analysis runs on your own computer, on the processor. No graphics
+card is needed.
 
-- **No Ring subscription** — AI detection runs on your own GPU
-- **Near-instant alerts** — Firebase push events, not polling (sub-second delivery)
-- **Vehicle recognition** — match specific vehicles (cleaner's car, yard guy's truck) against saved photo references
-- **Face detection & recognition** — identify known people via SCRFD + ArcFace (ONNX, GPU-accelerated)
-- **Arrival + departure tracking** — "Cleaner arrived!" then "Cleaner left after ~45 min. Time to pay!"
-- **Smart notifications** — snapshot images attached, detection summary included
-- **Visit logging** — all visits stored in PostgreSQL with timestamps
-- **Scene captioning** — optional Gemma 3 4B via Ollama for natural-language descriptions
-- **Automatic archiving** — videos and snapshots saved to NAS by date
-- **Vector similarity search** — pgvector in PostgreSQL 17 (no separate vector DB)
-- **GPU accelerated** — YOLO11 detection + CLIP embeddings on NVIDIA GPU via CUDA
+## Read this first
 
-## Architecture
+- **Ring keeps the recordings.** OpenRingDetector downloads each clip from Ring. That needs a Ring
+  subscription with video recording for the camera. Without it you get at best one still picture per
+  event, and many events fail with "no Ring subscription".
+- **It is not a safety system.** It can miss things and it can be wrong. Alerts arrive after Ring has
+  prepared the clip, usually a minute or two after the motion. The doorbell alert does not wait for
+  the clip.
+- **It has not been tested against a live Ring account yet.** See [Status](#status).
 
-```
-Ring Camera
-    |  Firebase push (motion event)
-    v
-Download snapshot + archive video to NAS
-    ↓
-YOLO11 Detection → Identify objects (cars, trucks, people)
-    ↓
-Crop vehicles → Compute embeddings (512-dim, CLIP ViT-B/32)
-    ↓
-Compare against references → pgvector cosine similarity
-    ↓
-Match found?
-  YES → Record arrival, notify "Cleaner arrived!" + snapshot
-        Track visit, on departure → "Time to pay!"
-  NO  → "Unknown visitor" or "Motion detected: car, person"
+## How it works
 
-Face crops → ArcFace 512-dim embeddings → match face_profiles
-  Known  → "David arrived at Front Door"
-  Unknown → snapshot notification
+```mermaid
+flowchart LR
+    C[Ring camera] --> R[Ring cloud]
+    R -->|push and history| W[worker]
+    W --> A[objects, known cars, wildlife, snow]
+    A --> D[(PostgreSQL and clip folder)]
+    D --> N[alerts by ntfy or email]
+    D --> V[vision model, optional]
+    D --> API[API]
+    API --> UI[web app]
+    API --> O[Open WebUI, optional]
 ```
 
-## Quick Start
+1. Ring sends a push message when the camera sees motion. Ring history is also read every few
+   minutes, so a lost push loses nothing.
+2. The worker saves the clip and picks up to 12 pictures from it.
+3. It finds people, vehicles and animals. It compares vehicles with the ones you named.
+4. It updates visits (arrived, left) and sends alerts.
+5. If you set up a vision model, it then writes a sentence about the clip and checks for an incident.
 
-### Prerequisites
+## Requirements
 
-- Python 3.12+
-- NVIDIA GPU with CUDA support
-- Docker (for PostgreSQL 17 with pgvector)
-- A Ring doorbell or floodlight camera
+- A Linux computer that stays on, with Docker and Docker Compose.
+- `curl` and `sha256sum` (present on most Linux systems), for the model download.
+- Internet access.
+- A Ring camera or doorbell, and a Ring subscription for the recordings.
+- Memory: the worker used about 1.3 GB and the API about 0.3 GB in tests. The database, the web
+  server and ntfy come on top.
+- Disk: clips are limited to 100 GB by default. Pictures and the database need some space besides.
+- A phone with the [ntfy](https://ntfy.sh) app, or an email account that can send mail.
 
-### Install
+## Set up
+
+### 1. Get the code and make the folders
 
 ```bash
 git clone https://github.com/davidamacey/OpenRingDetector.git
 cd OpenRingDetector
+mkdir -p archive tokens models
+```
 
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
+Make the folders yourself. If Docker makes them, they belong to root and the app cannot write to
+them. The containers run as user 1000. If `id -u` shows another number, set `APP_UID` and `APP_GID`
+in the next step.
 
+### 2. Fill in `.env`
+
+```bash
 cp .env.example .env
-# Edit .env: set DB_PASSWORD, RING_CAMERA_NAME, NTFY_URL
 ```
 
-### Download Model Weights
+Open `.env` in an editor. Set at least these:
+
+| Setting | What to put |
+|---|---|
+| `DB_PASSWORD` | Any long random text. Required. |
+| `TIMEZONE` | Your time zone, for example `America/New_York`. |
+| `BIND_ADDR` | `0.0.0.0` so that your phone can reach the server. The default, `127.0.0.1`, allows only this computer. |
+| `API_TOKEN` | A sign-in token. Make one with `openssl rand -hex 24`. Required if `BIND_ADDR` is `0.0.0.0`. |
+| `PUBLIC_URL` | The address you open the app at, for example `http://<server-address>:9554`. |
+| `NTFY_BASE_URL` | The address your phone uses for ntfy, for example `http://<server-address>:9552`. |
+| `NTFY_TOPIC` | A name nobody can guess. Make one with `openssl rand -hex 16`. |
+
+`<server-address>` is a placeholder for your server's name or IP address on your network.
+
+### 3. Download the models
 
 ```bash
-# YOLO11m detection weights
-bash scripts/download_model.sh
-
-# Face detection + recognition models (SCRFD + ArcFace ONNX)
-bash scripts/download_face_models.sh
+bash scripts/download_models.sh
 ```
 
-### Start Infrastructure
+This puts about 200 MB into `models/`. It uses Docker once to convert the object detector, so it
+takes a while the first time.
+
+### 4. Start
 
 ```bash
 docker compose up -d
 ```
 
-This starts PostgreSQL 17 (with pgvector).
+The first start builds the images. This starts the database, the worker, the API, the web app and
+ntfy.
 
-### Ring Authentication
-
-```bash
-# First-time auth (requires 2FA code from Ring app)
-python -m ring_doorbell.cli --auth
-# Token saved to ./tokens/token.cache
-```
-
-### Create Vehicle References
-
-Take 10–20 photos of each vehicle you want to recognise:
+### 5. Sign in to Ring
 
 ```bash
-ring-ref ./photos/cleaners_car --name cleaners_car --display-name "Cleaner"
-ring-ref ./photos/yard_guy     --name yard_guy     --display-name "Yard Guy"
+docker compose run --rm worker auth
 ```
 
-### Add Face Profiles (optional)
+It asks for your Ring email, your password and the code Ring sends you (two-factor sign-in). The
+password is not stored. A token is saved in `tokens/`. Keep that folder private. The worker connects
+within a minute. On first connection it also reads recent history, up to 48 hours back.
+
+To watch only some cameras, set `RING_CAMERA_NAME` to their names as shown in the Ring app,
+separated by commas.
+
+### 6. Set up alerts on your phone
+
+**ntfy.** Install the ntfy app. Add your server (`NTFY_BASE_URL`) and subscribe to your
+`NTFY_TOPIC`. **Anyone who can reach the server and knows the topic can read your alerts, including
+the pictures.** So the topic must be hard to guess.
+
+iPhones only wake up through ntfy.sh. By default your server sends ntfy.sh a message id, not the
+message. To turn that off, set `NTFY_UPSTREAM_BASE_URL=` (empty) in `.env`.
+
+To use ntfy.sh or another ntfy server instead, set `NTFY_PUBLISH_URL` to the address with the topic,
+and `NTFY_TOKEN` if it needs one.
+
+**Email**, as well or instead: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and
+`EMAIL_TO`. Use port 587 or 465.
+
+After changing `.env`, run `docker compose up -d` again. Then open the app, go to **Alerts** and
+press **Send a test**.
+
+### 7. Open the app
+
+Open `PUBLIC_URL` in a browser and enter the `API_TOKEN`. The **Setup** page lists what works and
+what is left to do.
+
+| Page | What it shows |
+|---|---|
+| Overview | Who is there now, what to pay, recent events. |
+| Timeline | Every clip, with search. |
+| Visits | Arrivals, departures and payments. |
+| Known | The vehicles and people you named. |
+| Alerts | What you are told about, and what was sent. |
+| Setup | A checklist and storage use. |
+
+### 8. Name the housekeeper's car
+
+1. Wait for a clip with her car in it. Open it from the **Timeline**.
+2. Select the box around the car.
+3. Press **Name this vehicle**.
+4. Give a name, for example `Housekeeper`. Tick **leave and have to be paid** and set the amount.
+   A payment link is optional.
+5. Press **Save and learn**.
+
+From the next clip on, you are told when she arrives and leaves. Visits are not created for past
+clips. A reminder comes every 24 hours until you press **Mark paid**.
+
+To help it learn:
+
+- **Add a night example.** The camera has no colour at night, so the car looks different. Open a
+  night clip, select the car and press **This is Housekeeper**.
+- If it names the wrong car, select the box and press **Not Housekeeper**.
+- A readable licence plate, if you enter one, settles the question.
+
+### Try it without waiting for motion
+
+You can add video files you already have. This works without a Ring account.
 
 ```bash
-ring-face add david  photo.jpg --display-name "David"
-ring-face add sarah  photo.jpg --display-name "Sarah"
+docker compose run --rm -v "$PWD/clips:/in:ro" worker import /in/clip.mp4 --camera Porch
 ```
 
-### Watch
+`--at 2026-01-31T09:00` sets the recording time. Without it the file's date is used. All files in one
+command get the same `--at` time. An old date can open a visit that is closed again at once, with an
+alert, so name vehicles first only if you want that.
+
+## Alerts
+
+These are set up on first start. Switch them on or off on the **Alerts** page.
+
+| Alert | On at first | Note |
+|---|---|---|
+| Bear | yes | Urgent. |
+| Snow on the ground | yes | Sent when snow appears, not for every clip. |
+| Accident or damage | yes | Works only with a vision model. |
+| Doorbell | yes | |
+| Deer | no | |
+| Person | no | |
+
+Arrival and departure alerts are set per vehicle or person, on the **Known** page.
+
+**Add one in words:** on **Alerts**, press **New alert**, choose **Anything, in words**, and describe
+the thing, for example `a photo of a delivery van`. Press **Try on past clips** and move the slider
+until the right clips pass. Then **Save**. Choose **How it looks** for a state of the place, such as
+standing water. Words work for things that are easy to see. They cannot judge actions, such as
+someone falling.
+
+An alert stays quiet for a set time after it fires. Arrival and new-event alerts older than three
+hours are not sent. Set `DIGEST_HOUR` (0 to 23) for a short daily summary.
+
+## Accidents and summaries (optional)
+
+These need a vision model. It is off unless you set one of these in `.env`:
+
+- **Your own model:** an OpenAI-compatible server. Set `VLM_URL` (including `/v1`, for example
+  `http://host.docker.internal:8000/v1` for a server on the same computer), `VLM_MODEL`, and
+  `VLM_API_KEY` if it needs one. The model must accept pictures and JSON schema output.
+- **Claude:** set `ANTHROPIC_API_KEY`. `ANTHROPIC_MODEL` chooses the model.
+
+**With Claude, a contact sheet of each clip is sent to Anthropic**, with whoever is in it, and a short
+note listing what was detected, including the names you gave. Anthropic charges for it.
+
+If both are set, your own server is asked first and Claude is asked when it fails. So pictures can
+still go to Anthropic. Leave `ANTHROPIC_API_KEY` empty if they must not.
+
+The model runs after the other alerts are sent, so a slow model delays nothing else.
+
+## Storage and retention
+
+Files are in `ARCHIVE_DIR` (default `./archive`). The database is in a Docker volume.
+
+| Footage | Kept |
+|---|---|
+| Routine clips | `KEEP_ROUTINE_DAYS`, 14 days |
+| Known visitors, wildlife, incidents, clips that set off an alert | `KEEP_IMPORTANT_DAYS`, 365 days |
+| Clips you press **Keep** on | for good |
+
+After that, the clip and most of its pictures are deleted. The record and its best picture stay. If
+clips take more than `ARCHIVE_MAX_GB` (100), the oldest routine clips go first. Important and kept
+clips are not removed for size.
+
+## Ask in Open WebUI (optional)
+
+A read-only tool lets a model answer "was the housekeeper there this week?" or "any bears lately?".
+See [integrations/openwebui/README.md](integrations/openwebui/README.md).
+
+## Face recognition (optional)
+
+It is off by default. To recognise people you name:
 
 ```bash
-ring-watch
+bash scripts/download_models.sh --faces
 ```
 
-## CLI Reference
+Set `FACE_RECOGNITION=true` in `.env`, run `docker compose up -d`, then name a person from a clip the
+same way as a car.
 
-| Command | Description |
-|---------|-------------|
-| `ring-watch` | Main event loop: push → detect → match → track → notify |
-| `ring-embed DIR` | Batch-process images into the embedding store |
-| `ring-ref DIR --name key --display-name "Label"` | Create/update a vehicle reference |
-| `ring-refs` | List all vehicle references |
-| `ring-face add NAME FILE` | Add a face profile |
-| `ring-face list` | List all face profiles |
-| `ring-visits` | View visit history (`--active`, `--name NAME`, `--limit N`) |
-| `ring-status` | Health check: DB, GPU, models, Ring token, Ollama, archive |
+- **Licence:** the face models come from InsightFace. Their weights are for non-commercial research
+  only. Check that your use is allowed.
+- **Privacy:** while it is on, a face vector is stored for every clear face, also of people you have
+  not named. It stays in the database after the clip is deleted. Guests may need to be told; check
+  the law where the camera is.
 
-## How It Works
+## Graphics card (optional)
 
-1. **Push Event**: Ring camera detects motion → Firebase delivers event in seconds
-2. **Snapshot**: Downloads camera snapshot + archives video to NAS
-3. **Detection**: YOLO11 identifies objects (cars, trucks, people, etc.)
-4. **Embedding**: Vehicle crops → 512-dim feature vectors via CLIP ViT-B/32
-5. **Matching**: Vectors compared against references via pgvector cosine similarity
-6. **Arrival**: Match found → record visit, send "Cleaner arrived!" notification
-7. **Tracking**: Subsequent motion extends the visit timer
-8. **Departure**: No motion for 5 min (configurable) → "Cleaner left after ~45 min. Time to pay!"
-
-## Model Stack
-
-| Component | Model | Notes |
-|-----------|-------|-------|
-| Object detection | YOLO11m | Cars, trucks, people — COCO 80 classes |
-| Vehicle embedding | CLIP ViT-B/32 (OpenAI) | 512-dim, cosine similarity |
-| Face detection | SCRFD-10GF (InsightFace) | 5-point landmarks |
-| Face embedding | ArcFace r100 (InsightFace) | 512-dim, 99.6% LFW accuracy |
-
-## Configuration
-
-All settings are read from `.env` (copy from `.env.example`):
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `RING_CAMERA_NAME` | | Name of your Ring camera |
-| `RING_TOKEN_PATH` | `./tokens/token.cache` | Ring auth token path |
-| `RING_FCM_CREDENTIALS_PATH` | `./tokens/fcm_credentials.json` | FCM push credentials |
-| `DEPARTURE_TIMEOUT` | `300` | Seconds without motion before departure |
-| `MOTION_COOLDOWN` | `30` | Seconds to suppress duplicate events |
-| `ARCHIVE_DIR` | `/mnt/nas/ring_archive` | Video/snapshot archive path |
-| `NTFY_URL` | | ntfy topic URL |
-| `TORCH_DEVICE` | `cuda:0` | GPU device for inference |
-| `YOLO_MODEL_PATH` | `./models/yolo11m.pt` | Path to YOLO weights |
-| `ENABLE_FACE_DETECTION` | `true` | Enable SCRFD + ArcFace pipeline |
-| `FACE_MATCH_THRESHOLD` | `0.6` | Cosine similarity threshold for face match |
-| `CAPTIONER_ENABLED` | `false` | Enable Gemma 3 4B scene captioning |
-| `OLLAMA_URL` | `http://localhost:11434` | Ollama endpoint |
-| `DB_HOST` | `localhost` | PostgreSQL host |
-| `DB_PORT` | `5433` | PostgreSQL port |
-
-## Project Structure
-
-```
-ring_detector/          # Python package (internal name kept for compatibility)
-├── __init__.py         # Package version
-├── config.py           # All settings from .env
-├── ring_api.py         # Ring auth + Firebase push event listener
-├── models.py           # ML model loading (YOLO11, CLIP, InsightFace)
-├── detector.py         # Detection + embedding pipeline
-├── face_detector.py    # FaceDetector ABC (local ONNX + Triton backends)
-├── face_utils.py       # SCRFD decoder, Umeyama alignment, ArcFace preprocessing
-├── captioner.py        # Gemma 3 4B via Ollama (optional)
-├── image_utils.py      # Image I/O, resize, pad
-├── database.py         # PostgreSQL 17 + pgvector (all tables)
-├── notifications.py    # ntfy push notifications
-├── watcher.py          # Main async event loop
-└── cli.py              # CLI entry points
-
-scripts/
-├── download_model.sh         # YOLO11m weights
-└── download_face_models.sh   # SCRFD + ArcFace ONNX models
-
-docker-compose.yml      # PostgreSQL 17 + pgvector container
-```
-
-## Database
-
-PostgreSQL 17 + pgvector. Single container (`pgvector/pgvector:pg17`), port 5433.
-
-| Table | Contents |
-|-------|----------|
-| `metadata` | Raw event metadata |
-| `detections` | Per-frame detection results |
-| `embeddings` | 512-dim CLIP vehicle embeddings |
-| `references` | Saved vehicle reference embeddings |
-| `face_embeddings` | 512-dim ArcFace embeddings per detection |
-| `face_profiles` | Saved face references per known person |
-| `visit_events` | Arrival/departure log with timestamps |
-
-### Database Migration Note
-
-If upgrading from `v2.0.x`, the vehicle embedding dimension changed from 576-dim (YOLO backbone) to 512-dim (CLIP ViT-B/32). You must recreate the database:
+Not needed. To run the worker's models on an NVIDIA card, install the NVIDIA Container Toolkit, set
+this in `.env`, and run `docker compose up -d --build`:
 
 ```bash
-docker compose down -v   # ⚠ drops all data
-docker compose up -d
-ring-ref ./photos/... --name ... --display-name "..."  # rebuild references
+COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
 ```
 
-## Development
+`GPU_ID` chooses the card (default 0). For Open WebUI as well, add
+`:docker-compose.openwebui.yml` to the same line.
+
+<!-- GPU numbers -->
+
+## Access from outside your home
+
+- A VPN into your network is the simplest safe way.
+- Or put a reverse proxy with HTTPS in front of the web app (port 9554) and ntfy (port 9552). Set
+  `PUBLIC_URL` and `NTFY_BASE_URL` to the `https://` addresses. If the proxy runs on the same
+  computer, `BIND_ADDR` can stay `127.0.0.1`.
+- Always set `API_TOKEN`. Do not forward the plain HTTP ports from your router.
+
+`READ_TOKEN` is a second token that can only read. It is meant for Open WebUI.
+
+## Settings
+
+`.env.example` lists the common settings with comments. These also work:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `APP_UID`, `APP_GID` | 1000 | User the app containers run as. |
+| `WEB_PORT` | 9554 | Web app. |
+| `API_PORT` | 9553 | API. Its documentation is at `/api/docs`. |
+| `NTFY_PORT` | 9552 | ntfy. |
+| `DB_HOST_PORT` | 9550 | Database, on this computer only. |
+| `DB_USER`, `DB_NAME` | `postgres`, `ring` | Database user and name. |
+| `TOKENS_DIR`, `MODELS_DIR` | `./tokens`, `./models` | Folders. For another `MODELS_DIR`, also set it in the shell when running the download script. |
+| `EMAIL_FROM` | `SMTP_USER` | Sender address. |
+| `MIN_VISIT_MINUTES` | 15 | See visit rules in [the design](docs/design/v3_plan.md). |
+| `DEPARTURE_MISSES` | 2 | Checks without the parked car before it counts as gone. |
+| `VISIT_TIMEOUT_HOURS` | 6 | A visit with no sighting for this long is closed. |
+| `SNAPSHOT_CHECK_MINUTES` | 15 | How often to look while someone is there. |
+| `HISTORY_MINUTES` | 5 | How often Ring history is read. |
+
+## Upgrade from version 2
+
+Version 3 is a new program that uses the same database volume.
+
+1. **Before** you update the code, stop version 2: `docker compose down`. Do **not** add `-v`; that
+   deletes the database.
+2. Keep a copy of your old `.env`, and back up the database and the `archive/` folder.
+3. Update the code. Make a new `.env` from `.env.example`. Use the **same** `DB_PASSWORD`, `DB_USER`
+   and `DB_NAME` as before.
+4. Version 2 ran as root, so fix the folder owner:
+   `sudo chown -R "$(id -u):$(id -g)" archive tokens models`
+5. Follow the set-up steps from step 3, including the Ring sign-in.
+
+The first start moves the old tables to the database schema `v2`. Nothing is dropped. Old data does
+not show in the new app, and **you have to name your vehicles again**.
+
+To back up the database (add your `DB_USER` and `DB_NAME` if you changed them):
 
 ```bash
-ruff check --fix . && ruff format .
-pytest -v
+docker compose up -d db
+docker compose exec db pg_dump -U postgres ring > ring-backup.sql
 ```
 
-## License
+## Troubleshooting
 
-OpenRingDetector is released under the [GNU Affero General Public License v3.0](LICENSE).
+Start with the **Setup** page, then `docker compose logs -f worker`.
 
-This project uses [Ultralytics YOLO11](https://github.com/ultralytics/ultralytics) which is licensed under AGPL-3.0. Use of this project in a commercial product requires a separate Ultralytics commercial license.
+| Problem | What to do |
+|---|---|
+| "Permission denied" in the logs | `archive/` or `tokens/` belong to another user. See step 1. |
+| Setup says models are missing | `bash scripts/download_models.sh`, then `docker compose up -d`. |
+| "Not signed in to Ring" | `docker compose run --rm worker auth`. |
+| Events show "no recording" | Check that the camera has a Ring subscription with recording. A failed clip has a **Try again** button. |
+| Events arrive minutes late | Push is down and history is used. Setup shows it. |
+| No alerts | Press **Send a test** on **Alerts**. The error is shown there. |
+| Phone or other computer cannot connect | Set `BIND_ADDR=0.0.0.0` and `API_TOKEN`, then `docker compose up -d`. |
+| The car is not recognised | Add more examples, especially at night and from the far end of the drive. |
+| Changes in the code have no effect | `docker compose up -d --build`. |
+
+## Why not Frigate
+
+[Frigate](https://frigate.video) is a good recorder, but it needs a continuous video stream. A Ring
+camera sends event clips to Ring's cloud. The ring-mqtt project, which can turn Ring cameras into
+streams, says continuous streaming
+["is not a supported use case"](https://github.com/tsightler/ring-mqtt/wiki), including with NVR
+tools like Frigate. OpenRingDetector works on the clips instead. It takes three ideas from Frigate:
+review items, known names, and keeping footage by importance.
+
+## Status
+
+Measured on a few local clips and public photos. Treat the numbers as a first indication.
+
+- Speed, on the processor of a busy shared server: a 94 second clip took 7 to 22 s, a short one 2 to
+  4 s. The worker used about 1.3 GB of memory and the API about 0.3 GB. No graphics memory is used by
+  default.
+- Cars: naming the housekeeper's car once found it in both copies of the one clip available and in
+  none of three other clips, including a night clip with another truck. The closest other vehicle
+  scored 0.68 similarity against a floor of 0.70, the right car 0.73 or more. **The margin is thin**
+  until you add more examples.
+- Bears: the object detector called 7 of 10 raccoon photos a bear, so a second check was added. It
+  scored the raccoons 0.02 or less except one at 0.48, and bears 0.25 to 0.98. So some false and some
+  missed bear alerts can happen.
+- Snow: 8 of 10 snow photos passed.
+- The bear, snow and accident test clips were made from public photos. They are not real Ring
+  footage.
+- **Not tested yet:** a live Ring account, and real vision models (only a stand-in server).
+
+## Models and licences
+
+| Part | Model | Licence |
+|---|---|---|
+| Objects | Ultralytics YOLO26s | AGPL-3.0 (commercial use needs an Ultralytics licence) |
+| Pictures and words | OpenAI CLIP ViT-B/32, int8 ONNX | MIT |
+| Licence plates | [fast-alpr](https://github.com/ankandrew/fast-alpr) | MIT |
+| Faces (optional) | InsightFace SCRFD-10G and ArcFace w600k_r50 | Weights for non-commercial research only |
+
+OpenRingDetector itself is [AGPL-3.0](LICENSE). Ring access uses
+[python-ring-doorbell](https://github.com/python-ring-doorbell/python-ring-doorbell). It is not made
+or endorsed by Ring. The interface style comes from OpenProcessor's Cropwright, OpenAudio and
+OpenSpeakers.
+
+## Development and checks
+
+Python 3.12 or newer, Node 22.17 or newer.
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+(cd frontend && npm ci)
+.venv/bin/pre-commit install
+.venv/bin/pre-commit run --all-files
+```
+
+The database tests need PostgreSQL with pgvector. They create and drop their own database,
+`ring_pytest`, on the server that `DB_HOST` and `DB_PORT` point at:
+
+```bash
+DB_HOST=localhost DB_PORT=9550 DB_PASSWORD=<password> .venv/bin/pytest
+```
+
+Without a reachable database those tests are skipped. See [CLAUDE.md](CLAUDE.md) for more.
