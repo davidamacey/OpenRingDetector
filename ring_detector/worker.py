@@ -37,6 +37,8 @@ MAX_CRASHES = 3
 MAX_DESCRIPTIONS = 8  # over half a day
 KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(hours=48)
+LONGEST_LOOK_BACK = timedelta(days=14)
+HISTORY_OVERLAP = timedelta(hours=1)
 
 
 def now() -> datetime:
@@ -56,6 +58,7 @@ class Worker:
         self._connected = asyncio.Event()
         self._tasks: set[asyncio.Task[Any]] = set()
         self._crashes: dict[int, int] = {}
+        self._read_until: datetime | None = None  # the history is complete up to here
 
     # --- Running ---
 
@@ -164,25 +167,33 @@ class Worker:
 
     async def _read_history(self) -> bool:
         """Finds events whose push never came."""
+        if self._read_until is None:  # before the first push can bring a newer event
+            self._read_until = await asyncio.to_thread(self._last_known)
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=30)
         except TimeoutError:
             return False
         try:
             cameras = await self._account.refresh()
-            for camera in cameras:
-                moments = await self._account.history(camera.ring_id)
-                recent = [m for m in moments if now() - m.at < FIRST_LOOK_BACK]
-                new = await asyncio.to_thread(self._ingest, recent)
-                if new:
-                    log.info("%s: %d event(s) found in the history", camera.name, new)
-                    self._new_event.set()
             await asyncio.to_thread(self._sync_cameras)
+            started = now()
+            since = max(self._read_until - HISTORY_OVERLAP, started - LONGEST_LOOK_BACK)
+            # All of it before the first is worked on, so that visits are followed in order.
+            moments = [m for c in cameras for m in await self._account.history(c.ring_id, since)]
+            new = await asyncio.to_thread(self._ingest, moments)
+            self._read_until = started
+            if new:
+                log.info("%d event(s) found in the history", new)
+                self._new_event.set()
         except (RingError, OSError) as err:
             log.warning("Ring history: %s", err)
             self._connected.clear()
             await self._account.close()
         return False
+
+    def _last_known(self) -> datetime:
+        with session_scope() as db:
+            return min(ev.newest_from_ring(db) or now(), now() - FIRST_LOOK_BACK)
 
     # --- Events ---
 

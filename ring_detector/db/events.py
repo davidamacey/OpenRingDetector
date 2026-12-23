@@ -87,6 +87,15 @@ def claim_next(db: Session, now: datetime, hold: timedelta) -> Event | None:
     return event
 
 
+def newest_from_ring(db: Session) -> datetime | None:
+    return db.scalar(
+        select(Event.occurred_at)
+        .where(Event.ring_event_id.is_not(None))
+        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .limit(1)
+    )
+
+
 def next_to_describe(db: Session, now: datetime) -> Event | None:
     """The newest one that is due. It comes back later unless its description is stored."""
     event = db.scalar(
