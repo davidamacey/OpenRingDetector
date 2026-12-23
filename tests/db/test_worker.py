@@ -866,6 +866,135 @@ def test_the_owner_releases_the_parked_old_events(
     assert status() == "done"
 
 
+def put_off(clock: Clock) -> None:
+    """Every waiting event waits for a day, with tries used up, as on 22 December."""
+    with session_scope() as db:
+        for row in db.scalars(select(Event)):
+            row.next_try_at, row.attempts = clock.at + timedelta(days=1), 3
+
+
+@pytest.mark.parametrize("sample", [(), ("--sample", "1")])
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_released_event_is_not_given_up_on_a_history_read_made_before(
+    worker: Worker,
+    ring: Ring,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    listed: bool,
+    sample: tuple[str, ...],
+) -> None:
+    """22 December: a read made before events kept its rows ended 260 events in seconds."""
+    motion(clock, hours_ago=24 * 30)
+    put_off(clock)
+    with session_scope() as db:
+        before = (clock.at - timedelta(days=180)).isoformat()
+        alerts.set_state(db, "history_request", {"read_back_to": before, "found": 1})
+    _ringd(monkeypatch, "history", "--resume", *sample)
+    backfill(worker)
+    assert status() == "pending"
+    at = clock.at - timedelta(days=30, minutes=1)
+    ring.moments = [RingMoment(1, 7, "motion", at, recording=RingRecording(READY, None))]
+    if not listed:
+        ring.moments = []
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since <= at
+    clock.forward(hours=1)
+    backfill(worker)
+    assert status() == ("done" if listed else "failed")
+    if not listed:
+        assert "does not list" in (error() or "")
+
+
+def test_resuming_keeps_a_wish_to_read_further_back(
+    worker: Worker, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    motion(clock, hours_ago=24 * 30)
+    _ringd(monkeypatch, "history", "--days", "90")
+    _ringd(monkeypatch, "history", "--resume")
+    since = worker._history_asked()
+    assert since
+    assert datetime.fromisoformat(since) < clock.at - timedelta(days=89)
+
+
+def test_a_history_read_keeps_its_row_on_an_event_already_stored(
+    worker: Worker, ring: Ring, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    motion(clock, hours_ago=24 * 30)
+    _ringd(monkeypatch, "history", "--days", "90")
+    at = clock.at - timedelta(days=30, minutes=1)
+    ring.moments = [RingMoment(1, 7, "motion", at, recording=RingRecording(READY, None))]
+    asyncio.run(worker._read_history())
+    with session_scope() as db:
+        row = db.scalars(select(Event.ring_row)).one()
+    assert row
+    assert row["recording"] == READY
+
+
+def waiting_by_month(clock: Clock) -> dict[str, list[tuple[bool, int]]]:
+    """By month, whether each waiting event is due, and the tries it has used."""
+    found: dict[str, list[tuple[bool, int]]] = {}
+    with session_scope() as db:
+        for e in db.scalars(select(Event)):
+            due = e.next_try_at <= clock.at
+            found.setdefault(f"{e.occurred_at:%Y-%m}", []).append((due, e.attempts))
+    return found
+
+
+def test_a_random_sample_is_released_as_evenly_over_the_months_as_it_goes(
+    worker: Worker,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first = clock.at.replace(day=1, hour=12)
+    months: list[str] = []
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        ring_id = 0
+        for events in (10, 10, 2):
+            first = (first - timedelta(days=1)).replace(day=1)
+            months.append(f"{first:%Y-%m}")
+            for day in range(events):
+                ring_id += 1
+                ev.add_event(db, camera.id, ring_id, "motion", first + timedelta(days=day))
+    put_off(clock)
+    clock.forward(minutes=1)
+
+    _ringd(monkeypatch, "history", "--resume", "--sample", "8")
+
+    newer, older, oldest = months
+    said = capsys.readouterr().out
+    assert "8 waiting events released" in said
+    assert f"{oldest}: 2, {older}: 3, {newer}: 3" in said
+    found = waiting_by_month(clock)
+    assert {m: sum(due for due, _ in rows) for m, rows in found.items()} == {
+        newer: 3,
+        older: 3,
+        oldest: 2,
+    }
+    # The released have all their tries again; the rest are as they were.
+    assert {row for rows in found.values() for row in rows} == {(True, 0), (False, 3)}
+
+    _ringd(monkeypatch, "history", "--resume", "--sample", "5000")
+    assert "14 waiting events released" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--resume", "--sample", "0"),
+        ("--resume", "--sample", "5001"),
+        ("--days", "3", "--sample", "2"),
+    ],
+)
+def test_a_sample_is_of_1_to_5000_events_that_are_resumed(
+    monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]
+) -> None:
+    with pytest.raises(SystemExit):
+        _ringd(monkeypatch, "history", *args)
+
+
 def test_history_needs_days_or_resume(monkeypatch: pytest.MonkeyPatch) -> None:
     for args in ((), ("--days", "3", "--resume")):
         with pytest.raises(SystemExit):

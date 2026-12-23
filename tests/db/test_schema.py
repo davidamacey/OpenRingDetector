@@ -187,6 +187,10 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "fetched ahead": (lambda db: ev.fetched_ahead(db, NOW), "ix_events_fetched"),
     "oldest unlisted": (lambda db: ev.oldest_unlisted(db), "ix_events_queue"),
     "release parked": (lambda db: ev.release_parked(db, NOW), "ix_events_queue"),
+    "release sample": (
+        lambda db: ev.release_sample(db, NOW, 10, "America/New_York"),
+        "ix_events_queue",
+    ),
     "backlog start": (lambda db: ev.backlog(db, NOW), "ix_events_queue"),
     "describe": (lambda db: ev.next_to_describe(db, NOW), "ix_events_describe_queue"),
     "notable": (lambda db: ev.notable(db, 12, NOW - timedelta(days=7)), "ix_events_notable"),
