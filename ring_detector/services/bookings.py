@@ -35,7 +35,8 @@ def parse(data: bytes, tz: ZoneInfo) -> list[Booking]:
         if end <= start:
             continue
         state: State = "owner" if "owner" in str(event.get("summary", "")).lower() else "guests"
-        ref = f"{event.get('uid', '')}@{start:%Y%m%dT%H%MZ}"
+        # The id, not the dates: a booking moved during the stay is no check-out.
+        ref = str(event.get("uid") or f"{start:%Y%m%dT%H%MZ}")
         found.append(Booking(start, end, state, ref))
     return sorted(found, key=lambda b: (b.start, b.ref))
 

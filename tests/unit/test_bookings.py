@@ -23,11 +23,16 @@ def utc(day: int, hour: int, minute: int = 0) -> datetime:
 def test_the_calendar_gives_the_stays_in_order() -> None:
     assert bookings.parse(FIXTURE.read_bytes(), HOUSE) == [
         # An all-day booking: noon on the first day to noon on the check-out day, at the house.
-        Booking(utc(1, 16), utc(5, 16), "guests", "all-day@example.com@20260601T1600Z"),
-        Booking(utc(10, 20), utc(12, 15), "owner", "timed@example.com@20260610T2000Z"),
+        Booking(utc(1, 16), utc(5, 16), "guests", "all-day@example.com"),
+        Booking(utc(10, 20), utc(12, 15), "owner", "timed@example.com"),
         # Times without a zone are the house's.
-        Booking(utc(20, 20), utc(22, 14), "guests", "floating@example.com@20260620T2000Z"),
+        Booking(utc(20, 20), utc(22, 14), "guests", "floating@example.com"),
     ]
+
+
+def test_a_booking_without_an_id_is_told_apart_by_its_start() -> None:
+    data = FIXTURE.read_bytes().replace(b"UID:all-day@example.com", b"X-NONE:1")
+    assert bookings.parse(data, HOUSE)[0].ref == "20260601T1600Z"
 
 
 def test_what_is_not_a_calendar_is_refused() -> None:
