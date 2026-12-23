@@ -2,6 +2,7 @@
   import AboutDialog from '#lib/components/shell/AboutDialog.svelte';
   import CopyBlock from '#lib/components/CopyBlock.svelte';
   import DescriberSettings from '#lib/components/system/DescriberSettings.svelte';
+  import ZoneSettings from '#lib/components/system/ZoneSettings.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { IconName } from '#lib/components/ui/iconRegistry.js';
@@ -135,6 +136,7 @@
         </section>
       </div>
     </div>
+    <div class="mt-4"><ZoneSettings /></div>
   {/if}
 </PageShell>
 

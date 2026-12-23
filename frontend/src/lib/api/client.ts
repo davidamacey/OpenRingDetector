@@ -19,6 +19,8 @@ export type Stage = S['StageOut'];
 export type Processing = S['ProcessingOut'];
 export type LlmProvider = S['LlmProviderOut'];
 export type LlmProvidersEdit = S['LlmProvidersEdit'];
+export type CameraOut = S['CameraOut'];
+export type ZoneEdit = S['ZoneEdit'];
 
 const signedOut: Middleware = {
   onResponse({ response, schemaPath }) {
