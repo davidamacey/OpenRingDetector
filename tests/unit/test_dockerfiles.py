@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -82,3 +84,50 @@ def test_compose_pins_what_it_pulls_and_versions_what_it_builds() -> None:
     assert pulled
     assert [image for image in pulled if "@sha256:" not in image] == []
     assert [image for image in built if image.split(":")[-1] in (image, "latest")] == []
+
+
+def executable(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    path.chmod(0o755)
+
+
+def run_script(script: str, *args: str, path: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(ROOT / "scripts/release" / script), *args],
+        cwd=ROOT,
+        env=os.environ | {"PATH": f"{path}{os.pathsep}{os.environ['PATH']}"} | env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def gate(tmp_path: Path, mode: str, status: int = 0) -> tuple[int, list[str]]:
+    """The gate's exit code and the arguments it gave to a trivy that ends with `status`."""
+    executable(
+        tmp_path / "trivy",
+        f'#!/bin/bash\nprintf \'%s\\n\' "$@" > "{tmp_path}/args"\nexit {status}\n',
+    )
+    result = run_script("trivy_gate.sh", mode, ".", path=tmp_path)
+    return result.returncode, (tmp_path / "args").read_text().splitlines()
+
+
+def test_the_config_scan_gets_no_option_that_trivy_config_rejects(tmp_path: Path) -> None:
+    code, args = gate(tmp_path, "config")
+    assert (code, args[0]) == (0, "config")
+    assert "--no-progress" not in args
+    assert "--scanners" not in args
+
+
+def test_the_fs_scan_reads_the_locks_and_skips_other_checkouts(tmp_path: Path) -> None:
+    _, args = gate(tmp_path, "fs")
+    assert args[args.index("--file-patterns") + 1] == r"pip:requirements.*\.lock"
+    assert {".claude", ".venv", "frontend/node_modules"} <= set(args)
+
+
+@pytest.mark.parametrize(("trivy_status", "code"), [(10, 1), (1, 2)])
+def test_a_scan_that_did_not_run_differs_from_findings(
+    tmp_path: Path, trivy_status: int, code: int
+) -> None:
+    assert gate(tmp_path, "image", trivy_status)[0] == code
