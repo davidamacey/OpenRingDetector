@@ -76,6 +76,7 @@ class Housekeeping(RingLink):
             waiting = self._behind or ev.pending_count(db) > 0
             self._pipeline.sweep(db, self._now(), complete=not waiting)
             summarize.prepare(db, self._settings, self._now())
+            self._pipeline.stay_reports(db, self._now())
             local = self._now().astimezone(self._settings.tz)
             if self._settings.digest_hour is not None and local.hour == self._settings.digest_hour:
                 self._pipeline.digest(db, self._now())

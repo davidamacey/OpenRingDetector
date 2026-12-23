@@ -65,6 +65,7 @@ For yourself to get only some kinds, subscribe to your own topic instead of the 
 | How it looks, such as snow | Alerts for a state of the place |
 | Problems with the system | For example Ring signed out |
 | Daily digest | Needs `DIGEST_HOUR` |
+| End-of-stay report | One per stay of guests or the owner; see [the report](house-state.md#end-of-stay-report) |
 
 An alert has to be on to reach anyone, and one that goes only to email stays email for people too.
 A person's topic is on the same ntfy server as the house topic, so `NTFY_TOPIC` has to be set. Their

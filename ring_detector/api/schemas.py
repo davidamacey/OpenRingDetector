@@ -362,6 +362,29 @@ class VisitEdit(BaseModel):
     notes: Notes | None = None
 
 
+class StayReportOut(BaseModel):
+    """A stay of guests or the owner that is over."""
+
+    uuid: UUID = Field(description="The stay")
+    state: Literal["guests", "owner"]
+    starts_at: datetime
+    ends_at: datetime
+    facts: str = Field(
+        description="Dates, who came, wildlife and incidents, written by code; empty until written"
+    )
+    text: str | None = Field(description="Two sentences by the model; null without one")
+    written_by: str | None = Field(description="The model")
+    status: Literal["pending", "done"] = Field(description="`pending`: the text is still to come")
+    turnover: list[VisitOut] = Field(
+        description="The first visit after the stay of each one paid per visit"
+    )
+
+
+class StayReportPage(BaseModel):
+    items: list[StayReportOut] = Field(description="The last ended first")
+    next: UUID | None = Field(description="Ask with this cursor for older stays")
+
+
 class DayActivity(BaseModel):
     day: date
     starts_at: datetime = Field(description="Midnight at the house")

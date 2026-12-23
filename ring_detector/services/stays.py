@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Literal, Protocol, cast
 
 State = Literal["empty", "guests", "owner"]
 Source = Literal["manual", "car", "ical", "none"]
@@ -18,6 +18,7 @@ PARKED = timedelta(hours=1)
 FORGOTTEN = timedelta(hours=24)  # a car no clip has shown for this long is taken to be gone
 LOOK_BACK = timedelta(days=7)
 SAME_SPOT = 0.5  # overlap of two boxes of a car that has not moved
+BACK_SOON = timedelta(hours=12)  # a car back within this was out, not gone
 
 
 @dataclass(frozen=True)
@@ -105,6 +106,55 @@ def stay_ended(held: Held | None, new: Verdict) -> bool:
         return False
     next_booking = held.source == new.source == "ical" and held.ref != new.ref
     return new.state == "empty" or next_booking
+
+
+class Row(Protocol):
+    """A stored stay, as far as these rules read it."""
+
+    state: str
+    source: str
+    ref: str
+    starts_at: datetime
+    ends_at: datetime | None
+
+
+def _ended_between(before: Row, after: Row) -> bool:
+    held = Held(
+        cast(State, before.state), cast(Source, before.source), before.ref, before.starts_at
+    )
+    new = Verdict(cast(State, after.state), cast(Source, after.source), after.ref)
+    return stay_ended(held, new)
+
+
+def _was_out(before: Row, gap: Row, after: Row) -> bool:
+    """A car that left and was back soon. A booking says itself when it is over, and a state
+    set by hand is meant."""
+    if (before.source, gap.state, after.source) != ("car", "empty", "car"):
+        return False
+    return (
+        gap.source != "manual"
+        and gap.ends_at is not None
+        and gap.ends_at - gap.starts_at < BACK_SOON
+    )
+
+
+def stay_start(newest_first: Sequence[Row]) -> datetime:
+    """When the stay of the first row began: one stay can be several rows."""
+    rows, cur, i = newest_first, newest_first[0], 1
+    while i < len(rows):
+        before = rows[i]
+        if before.state != "empty" and not _ended_between(before, cur):
+            cur, i = before, i + 1
+        elif i + 1 < len(rows) and _was_out(rows[i + 1], before, cur):
+            cur, i = rows[i + 1], i + 2
+        else:
+            break
+    return cur.starts_at
+
+
+def came_back(ended: Row, later: Sequence[Row]) -> bool:
+    """`later` holds the rows after it, oldest first."""
+    return len(later) >= 2 and _was_out(ended, later[0], later[1])
 
 
 def _turned(bookings: Sequence[Booking], since: datetime, now: datetime) -> bool:

@@ -22,6 +22,7 @@ from ring_detector.db import activity, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.models import Event, Summary, Visit
 from ring_detector.services import describe as desc
+from ring_detector.services import stay_report
 from ring_detector.services.days import clock_time, day_bounds, day_start
 
 BACK_DAYS = 14  # finished days that get a row
@@ -32,7 +33,7 @@ VISIT_TAIL = timedelta(minutes=5)  # a visit's clips go on this long after it
 DIGEST_GIVES_UP = 30  # minutes into the digest hour
 
 PROMPT = """You write a short summary of {what} at a rented vacation home, for its owner, from \
-notes about the clips of its cameras. Write one to four plain sentences. Say first what the owner \
+notes about the clips of its cameras. Write {length} plain sentences. Say first what the owner \
 should act on or worry about: an accident, damage, a dangerous animal. Then who came and went. \
 Then anything unusual. Group similar clips; do not list them one by one. Use only what the notes \
 say, and copy times exactly as written. If a note is unsure, say so. Do not guess names, \
@@ -99,8 +100,12 @@ def _stay(visit: Visit, tz: ZoneInfo) -> str:
     return f"{visit.subject.name} {came} to {left}"
 
 
-def system_prompt(who: str | None) -> str:
-    return PROMPT.format(what=f"one visit by {who}" if who else "one day")
+def system_prompt(who: str | None, stay: str | None = None) -> str:
+    """For a day, a visit by `who`, or a stay of "guests" or the "owner"."""
+    if stay:
+        return PROMPT.format(what=f"one stay of {stay}", length="one or two")
+    what = f"one visit by {who}" if who else "one day"
+    return PROMPT.format(what=what, length="one to four")
 
 
 def notes(
@@ -109,12 +114,21 @@ def notes(
     clips: Sequence[Event],
     names: Mapping[int, list[str]],
     tz: ZoneInfo,
+    *,
+    dated: bool = False,
 ) -> dict[str, object]:
-    """What the model reads: stored descriptions and detector results, as data."""
+    """What the model reads: stored descriptions and detector results, as data.
+
+    `dated`: the span is longer than a day, so each visit and clip says its day."""
+
+    def day(at: datetime) -> dict[str, str]:
+        return {"day": f"{at.astimezone(tz):%A, %B %-d}"} if dated else {}
+
     return {
         "day": f"{starts_at.astimezone(tz):%A, %B %-d}",
         "visits": [
-            {
+            day(v.arrived_at)
+            | {
                 "who": v.subject.name,
                 "from": clock_time(v.arrived_at, tz),
                 "to": clock_time(v.departed_at, tz) if v.departed_at else None,
@@ -122,7 +136,8 @@ def notes(
             for v in visits
         ],
         "clips": [
-            {
+            day(e.occurred_at)
+            | {
                 "time": clock_time(e.occurred_at, tz),
                 "camera": e.camera.name,
                 "kind": e.category,
@@ -190,6 +205,9 @@ def add_visit(db: Session, visit: Visit) -> None:
 
 def _refresh(db: Session, settings: Settings, row: Summary) -> tuple[list[Visit], list[Event]]:
     """Writes the row's facts from what is stored now; answers its visits and telling clips."""
+    if row.stay is not None:
+        visits = stay_report.write_facts(db, settings, row)
+        return visits, ev.worth_telling(db, row.starts_at, row.ends_at, MAX_CLIPS)
     if row.visit is None:
         visits = summaries.visits_between(db, row.starts_at, row.ends_at)
     else:
@@ -208,8 +226,9 @@ def _job(db: Session, settings: Settings, row: Summary) -> Job | None:
         return None
     names = ev.subject_names(db, [e.id for e in clips])
     who = row.visit.subject.name if row.visit else None
-    data = notes(row.starts_at, visits, clips, names, settings.tz)
-    return Job(row.id, system_prompt(who), data)
+    stay = row.stay.state if row.stay else None
+    data = notes(row.starts_at, visits, clips, names, settings.tz, dated=stay is not None)
+    return Job(row.id, system_prompt(who, stay), data)
 
 
 def prepare(db: Session, settings: Settings, now: datetime) -> None:

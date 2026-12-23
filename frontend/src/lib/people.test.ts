@@ -4,7 +4,8 @@ import { KINDS, blank, randomTopic, routeText, toEdit, toggled } from './people'
 describe('people', () => {
   it('offers every alert kind once', () => {
     expect(new Set(KINDS.map((k) => k.kind)).size).toBe(KINDS.length);
-    expect(KINDS.length).toBe(9);
+    expect(KINDS.length).toBe(10);
+    expect(KINDS.at(-1)).toEqual({ kind: 'stay', label: 'End-of-stay report' });
   });
 
   it('adds and takes away a kind, in the order shown', () => {

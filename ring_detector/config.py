@@ -85,6 +85,8 @@ class Settings(BaseSettings):
     email_from: str = ""
     email_to: str = ""
     digest_hour: int | None = None
+    # How long the end-of-stay report waits for the turnover clean.
+    stay_report_hours: int = Field(default=24, ge=0, le=168)
     # Health alerts; 0 turns one off.
     quiet_alert_days: Annotated[int, Field(ge=0)] = 7
     low_battery_percent: Annotated[int, Field(ge=0, le=100)] = 20

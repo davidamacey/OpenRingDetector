@@ -13,6 +13,7 @@ export type SubjectDetail = S['SubjectDetail'];
 export type SubjectEdit = S['SubjectEdit'];
 export type Example = S['ExampleOut'];
 export type Visit = S['VisitOut'];
+export type StayReport = S['StayReportOut'];
 export type Summary = S['SummaryOut'];
 export type EventDetail = S['EventDetail'];
 export type Watch = S['WatchOut'];

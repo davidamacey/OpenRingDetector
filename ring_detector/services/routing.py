@@ -21,6 +21,7 @@ AlertKind = Literal[
     "scene",
     "trouble",
     "digest",
+    "stay",
 ]
 KINDS: tuple[AlertKind, ...] = get_args(AlertKind)
 

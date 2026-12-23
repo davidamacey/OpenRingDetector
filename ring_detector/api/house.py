@@ -6,7 +6,7 @@ import contextlib
 from collections.abc import Iterator
 from dataclasses import asdict
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
@@ -18,8 +18,8 @@ from ring_detector.api.deps import Config, Db, Files, found, need_offsets
 from ring_detector.config import Settings
 from ring_detector.db import activity, alerts, people, summaries
 from ring_detector.db import events as ev
-from ring_detector.db.models import Subject
-from ring_detector.services import house, paylog, subjects, teach, visit_edits
+from ring_detector.db.models import Stay, Subject
+from ring_detector.services import house, paylog, stay_report, subjects, teach, visit_edits
 from ring_detector.services.days import day_bounds, day_start, now, week_start
 from ring_detector.services.pipeline import Pipeline
 
@@ -72,6 +72,21 @@ def set_house(edit: schemas.HouseEdit, db: Db, settings: Config, files: Files) -
     ended = Pipeline(settings, files).stay_ended
     house.set_by_hand(db, settings, edit.state, now(), ended)
     return _house(db, settings)
+
+
+@router.get("/stays", tags=["house"])
+def list_stays(
+    db: Db, cursor: UUID | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 10
+) -> schemas.StayReportPage:
+    """The end-of-stay reports, the last ended first."""
+    rows = summaries.stay_reports(db, cursor, limit + 1)
+    more = len(rows) > limit
+    rows = rows[:limit]
+    cleans = stay_report.turnovers(db, rows)
+    return schemas.StayReportPage(
+        items=[present.stay_report(r, cleans[r.id]) for r in rows],
+        next=cast("Stay", rows[-1].stay).uuid if more else None,
+    )
 
 
 def _house(db: Session, settings: Settings) -> schemas.HouseOut:

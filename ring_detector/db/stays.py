@@ -7,9 +7,9 @@ from itertools import groupby
 from typing import Any
 
 from sqlalchemy import Row, and_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, contains_eager, joinedload
 
-from ring_detector.db.models import Detection, Event, Frame, Stay
+from ring_detector.db.models import Detection, Event, Frame, Stay, Subject, Visit
 from ring_detector.services.stays import CarLook, Spot
 
 
@@ -26,6 +26,37 @@ def at(db: Session, moment: datetime) -> Stay | None:
 def open_stay(db: Session) -> Stay | None:
     """Locked, so the worker and the API do not both move it."""
     return db.scalar(select(Stay).where(Stay.ends_at.is_(None)).with_for_update())
+
+
+def upto(db: Session, moment: datetime, limit: int) -> list[Stay]:
+    """The rows begun by then, newest first. Uses ix_stays_starts_at_id."""
+    query = select(Stay).where(Stay.starts_at <= moment)
+    return list(db.scalars(query.order_by(Stay.starts_at.desc(), Stay.id.desc()).limit(limit)))
+
+
+def since(db: Session, moment: datetime, limit: int) -> list[Stay]:
+    """The rows begun at or after then, oldest first. Uses ix_stays_starts_at_id."""
+    query = select(Stay).where(Stay.starts_at >= moment)
+    return list(db.scalars(query.order_by(Stay.starts_at, Stay.id).limit(limit)))
+
+
+def paid_visits(db: Session, first: datetime, until: datetime, limit: int) -> list[Visit]:
+    """Visits of those paid for each visit that began in this time, oldest first."""
+    return list(
+        db.scalars(
+            select(Visit)
+            .join(Visit.subject)
+            .where(Visit.arrived_at >= first, Visit.arrived_at < until, Subject.pay_on_departure)
+            .options(
+                contains_eager(Visit.subject),
+                joinedload(Visit.camera),
+                joinedload(Visit.arrival_event),
+                joinedload(Visit.departure_event),
+            )
+            .order_by(Visit.arrived_at, Visit.id)
+            .limit(limit)
+        )
+    )
 
 
 def car_looks(db: Session, since: datetime, limit: int) -> dict[int, list[CarLook]]:

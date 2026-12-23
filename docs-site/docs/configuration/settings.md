@@ -49,6 +49,7 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | `EMAIL_TO` | empty | Where alerts are mailed. |
 | `EMAIL_FROM` | `SMTP_USER` | Sender address. |
 | `DIGEST_HOUR` | empty | Hour (0 to 23) the [daily brief](../guides/alerts.md#the-daily-brief) is sent: yesterday told, so pick a morning hour. Empty means none. |
+| `STAY_REPORT_HOURS` | 24 | How long the [end-of-stay report](../guides/house-state.md#end-of-stay-report) waits for the turnover clean, 0 to 168 hours. 0 sends it when the stay ends. |
 | `SNOW_PICTURE_HOUR` | 8 | Hour (0 to 23) of the morning picture while the snow alert sees snow. |
 | `PAYMENT_REMINDER_HOURS` | 24 | How often an unpaid visit is reminded about. |
 | `QUIET_ALERT_DAYS` | 7 | Alert when there has been no event for this many days. 0 turns it off. |
