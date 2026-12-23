@@ -9,6 +9,7 @@ import json
 import logging
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 MAX_HISTORY_DAYS = 180
+MAX_SAMPLE = 5000
 
 
 def main() -> None:
@@ -39,14 +41,22 @@ def main() -> None:
         type=datetime.fromisoformat,
         help="when they were recorded (default: each file's own date)",
     )
-    history = commands.add_parser(
-        "history", help="have the worker read Ring's history further back"
-    ).add_mutually_exclusive_group(required=True)
-    history.add_argument("--days", type=_days, help="how far back, 1 to 180")
+    past = commands.add_parser("history", help="have the worker read Ring's history further back")
+    history = past.add_mutually_exclusive_group(required=True)
+    history.add_argument(
+        "--days", type=_up_to(MAX_HISTORY_DAYS), help=f"how far back, 1 to {MAX_HISTORY_DAYS}"
+    )
     history.add_argument(
         "--resume",
         action="store_true",
         help="work on every waiting event now, with all its tries (after it was put off)",
+    )
+    past.add_argument(
+        "--sample",
+        type=_up_to(MAX_SAMPLE),
+        metavar="N",
+        help=f"with --resume: only N of them (1 to {MAX_SAMPLE}), picked at random, as evenly "
+        "over the calendar months as they go; the others stay put off",
     )
     visits = commands.add_parser("visits", help="work on the visits")
     visits.add_argument(
@@ -58,6 +68,8 @@ def main() -> None:
     commands.add_parser("healthcheck", help="fail when the worker has stopped")
     commands.add_parser("openapi", help="print the API contract")
     args = parser.parse_args()
+    if args.command == "history" and args.sample and not args.resume:
+        parser.error("--sample goes with --resume")
 
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -81,7 +93,7 @@ def main() -> None:
     elif args.command == "auth":
         asyncio.run(_auth())
     elif args.command == "history" and args.resume:
-        _resume()
+        _resume(args.sample)
     elif args.command == "history":
         _ask_history(args.days)
     elif args.command == "visits":
@@ -101,11 +113,14 @@ def main() -> None:
         sys.stdout.write("\n")
 
 
-def _days(value: str) -> int:
-    days = int(value)
-    if not 1 <= days <= MAX_HISTORY_DAYS:
-        raise argparse.ArgumentTypeError(f"from 1 to {MAX_HISTORY_DAYS}")
-    return days
+def _up_to(most: int) -> Callable[[str], int]:
+    def number(value: str) -> int:
+        n = int(value)
+        if not 1 <= n <= most:
+            raise argparse.ArgumentTypeError(f"from 1 to {most}")
+        return n
+
+    return number
 
 
 def _ask_history(days: int) -> None:
@@ -122,12 +137,18 @@ def _ask_history(days: int) -> None:
     )
 
 
-def _resume() -> None:
+def _resume(sample: int | None) -> None:
     from ring_detector.db import events as ev
     from ring_detector.db.session import session_scope
 
+    months = ""
     with session_scope() as db:
-        n = ev.release_parked(db, now())
+        if sample:
+            released = ev.release_sample(db, now(), sample, get_settings().timezone)
+            n = sum(released.values())
+            months = ", ".join(f"{month}: {count}" for month, count in released.items())
+        else:
+            n = ev.release_parked(db, now())
         since = _read_history_again(db)
     first = (
         f"The worker first reads Ring's history back to {since:%Y-%m-%d}, within "
@@ -135,8 +156,10 @@ def _resume() -> None:
         if since
         else ""
     )
+    by_month = f" ({months})" if months else ""
     sys.stdout.write(
-        f"{n} waiting event{'' if n == 1 else 's'} released. {first}It takes new motion first, "
+        f"{n} waiting event{'' if n == 1 else 's'} released{by_month}. {first}"
+        "It takes new motion first, "
         "then the old clips at the backfill's pace; the System page shows how far it is.\n"
     )
 

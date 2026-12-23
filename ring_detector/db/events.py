@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
@@ -12,6 +13,7 @@ from sqlalchemy import (
     ColumnElement,
     Select,
     and_,
+    any_,
     delete,
     exists,
     func,
@@ -175,15 +177,32 @@ def oldest_unlisted(db: Session) -> datetime | None:
     )
 
 
+def _parked(now: datetime) -> ColumnElement[bool]:
+    return and_(Event.status == "pending", Event.next_try_at > now)
+
+
 def release_parked(db: Session, now: datetime) -> int:
     """Makes every waiting event due now, with all its tries; says how many there were."""
+    released = update(Event).where(_parked(now)).values(next_try_at=now, attempts=0)
+    return len(db.scalars(released.returning(Event.id)).all())
+
+
+def release_sample(db: Session, now: datetime, size: int, tz: str) -> dict[str, int]:
+    """Releases `size` of the put-off events picked at random, as evenly over the calendar months
+    as they go, and says how many of each month (`YYYY-MM`)."""
+    month = func.to_char(func.timezone(tz, Event.occurred_at), "YYYY-MM")
+    turn = func.row_number().over(partition_by=month, order_by=func.random())
+    turns = select(Event.id, turn.label("turn")).where(_parked(now)).subquery()
+    # Every month's first, then every month's second, and so on: a small month gives all it has.
+    picked = select(turns.c.id).order_by(turns.c.turn, func.random()).limit(size)
     released = (
         update(Event)
-        .where(Event.status == "pending", Event.next_try_at > now)
+        # An array is picked once; `IN (SELECT ... LIMIT)` may be run again for each row.
+        .where(Event.id == any_(func.array(picked.scalar_subquery())))
         .values(next_try_at=now, attempts=0)
-        .returning(Event.id)
+        .returning(month)
     )
-    return len(db.scalars(released).all())
+    return dict(sorted(Counter(db.scalars(released)).items()))
 
 
 @dataclass(frozen=True)
