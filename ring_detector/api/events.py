@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -80,6 +80,21 @@ def retry_event(uuid: UUID, db: Db) -> schemas.EventOut:
     event.status, event.error, event.attempts = "pending", None, 0
     event.next_try_at = now()
     return present.events(db, [event])[0]
+
+
+@router.post(
+    "/events/describe",
+    status_code=202,
+    responses={409: {"model": schemas.Problem, "description": "No vision model is set up"}},
+)
+def describe_older(
+    asked: schemas.DescribeOlder, db: Db, settings: Config
+) -> schemas.DescribeQueued:
+    """Describes the clips of the last days that have no description."""
+    if not describers.ready(db, settings):
+        raise HTTPException(409, "No vision model is set up")
+    since = now() - timedelta(days=asked.days)
+    return schemas.DescribeQueued(queued=ev.queue_descriptions(db, since))
 
 
 @router.post("/events/{uuid}/describe", status_code=202)

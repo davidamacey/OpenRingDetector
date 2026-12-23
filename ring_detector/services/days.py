@@ -24,3 +24,8 @@ def week_start(day: date) -> date:
 def day_bounds(day: date, tz: ZoneInfo) -> tuple[datetime, datetime]:
     """When the day begins and, not included, when it ends."""
     return day_start(day, tz), day_start(day + timedelta(days=1), tz)
+
+
+def clock_time(at: datetime, tz: ZoneInfo) -> str:
+    """The time at the house as alerts and summaries say it: 9:05 AM."""
+    return at.astimezone(tz).strftime("%-I:%M %p")

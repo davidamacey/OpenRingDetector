@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import shutil
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -15,7 +15,7 @@ from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.services import describers, notify
-from ring_detector.services.days import now
+from ring_detector.services.days import clock_time, now
 from ring_detector.services.pipeline import span
 from ring_detector.vision import clip, detector, onnx
 
@@ -33,6 +33,7 @@ class Check:
 
 
 EXAMPLE_TOPIC = "ring_cam"  # what the first versions came with
+DESCRIBE_BACK = timedelta(days=14)  # older clips the Setup page offers to describe
 SHARED_NTFY = "homelab-ntfy"  # a shared server's name on its Docker network; it refuses strangers
 RING: dict[str, tuple[State, str]] = {
     "listening": ("ok", "Signed in, receiving events as they happen"),
@@ -232,8 +233,29 @@ def _vehicle(db: Session) -> Check:
     )
 
 
+def describer_state(db: Session, settings: Settings) -> Literal["off", "ok", "waiting"]:
+    """As the worker last found it: whether the describing model answers."""
+    if not describers.ready(db, settings):
+        return "off"
+    saved = alerts.get_state(db, "describer")
+    return "waiting" if saved and saved.value.get("state") == "waiting" else "ok"
+
+
+def _not_answering(db: Session, settings: Settings) -> str:
+    saved = alerts.get_state(db, "describer")
+    since = datetime.fromisoformat(saved.value["since"]) if saved else now()
+    at = since.astimezone(settings.tz)
+    day = "" if at.date() == now().astimezone(settings.tz).date() else f"{at:%a %-d %b}, "
+    waiting = ev.describe_waiting(db)
+    clips = "1 clip waits" if waiting == 1 else f"{waiting} clips wait"
+    return f"Not answering since {day}{clock_time(since, settings.tz)}; {clips}"
+
+
 def _descriptions(db: Session, settings: Settings) -> Check:
     names = [c.model for c in describers.ready(db, settings)]
+    if names and describer_state(db, settings) == "waiting":
+        detail = _not_answering(db, settings)
+        return Check("descriptions", "Descriptions and accidents", "error", detail)
     if names:
         return Check("descriptions", "Descriptions and accidents", "ok", " then ".join(names))
     return Check(

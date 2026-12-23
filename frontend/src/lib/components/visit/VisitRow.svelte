@@ -36,6 +36,9 @@
     {#if visit.notes_preview}
       <p class="mt-0.5 truncate text-meta text-fg-3">{visit.notes_preview}</p>
     {/if}
+    {#if visit.summary}
+      <p class="mt-0.5 line-clamp-3 text-meta text-fg-2">{visit.summary}</p>
+    {/if}
   </div>
   <div
     class="relative z-[1] flex flex-wrap items-center gap-2 empty:hidden max-sm:col-span-full max-sm:row-start-2"

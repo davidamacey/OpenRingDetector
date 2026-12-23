@@ -1,7 +1,8 @@
 # Summaries plan
 
-Status: planned, not built. Start after `lane/v3-review` and `lane/v3-design` are merged into `feat/v3-monitor`;
-where this plan and the merged code disagree on a name, the code wins. Background: [v3_plan.md](v3_plan.md).
+Status: lanes 1 to 6 are built, except "Updating the alert", which is part of the v3.1 alerts
+work. The measurement (lane 7) waits for the owner. Where this plan and the
+code disagree, the code wins. Background: [v3_plan.md](v3_plan.md).
 
 Goal: what Google Home and Ring sell for their cameras, on the owner's own server: each clip told in words, the day
 told in a few sentences, and a search that finds a clip from a description. Everything is stored, shown in the web

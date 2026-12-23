@@ -1,4 +1,4 @@
-"""What happened, by day."""
+"""What happened, by day: the clips, and the days told."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db
-from ring_detector.db import activity
+from ring_detector.db import activity, summaries
 from ring_detector.db import events as ev
 from ring_detector.services.days import day_bounds
 
@@ -40,6 +40,25 @@ def day_activity(day: Day, db: Db, settings: Config) -> schemas.DayActivity:
     )
 
 
+def _span(first: date, last: date) -> int:
+    """How many days, both ends included."""
+    days = (last - first).days + 1
+    if not 0 < days <= MAX_DAYS:
+        raise HTTPException(422, f"Ask for 1 to {MAX_DAYS} days")
+    return days
+
+
+@router.get("/summaries")
+def list_summaries(
+    db: Db,
+    first: Annotated[Day, Query(alias="from")],
+    last: Annotated[Day, Query(alias="to", description="Included")],
+) -> list[schemas.SummaryOut]:
+    """The days of the span that were told, newest first."""
+    _span(first, last)
+    return [present.summary(row) for row in summaries.days(db, first, last)]
+
+
 @router.get("/activity/days")
 def activity_days(
     db: Db,
@@ -48,9 +67,7 @@ def activity_days(
     last: Annotated[Day, Query(alias="to", description="Included")],
 ) -> list[schemas.DayCount]:
     """Every day of the span, oldest first, with its clips by category and the visits begun."""
-    days = (last - first).days + 1
-    if not 0 < days <= MAX_DAYS:
-        raise HTTPException(422, f"Ask for 1 to {MAX_DAYS} days")
+    days = _span(first, last)
     since, until = day_bounds(first, settings.tz)[0], day_bounds(last, settings.tz)[1]
     counts: dict[date, dict[str, int]] = {first + timedelta(days=n): {} for n in range(days)}
     for day, category, n in activity.counts_by_day(db, settings.timezone, since, until):

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db, Files, found, need_offsets
-from ring_detector.db import activity, alerts, people
+from ring_detector.db import activity, alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
 from ring_detector.services import subjects, teach, visit_edits
@@ -36,7 +36,9 @@ def overview(db: Db, settings: Config) -> schemas.Overview:
     today = at.astimezone(settings.tz).date()
     since, until = day_bounds(today, settings.tz)
     week = day_start(week_start(today), settings.tz)
+    told = summaries.latest_day(db)
     return schemas.Overview(
+        summary=present.summary(told) if told else None,
         cameras=[present.overview_camera(c, pictures.get(c.id)) for c in ev.cameras(db)],
         here_now=[present.visit(v) for v in people.open_visits(db)],
         to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],

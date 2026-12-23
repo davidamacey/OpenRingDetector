@@ -1757,6 +1757,76 @@
         }
       }
     },
+    "/api/events/describe": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Describe Older",
+        "description": "Describes the clips of the last days that have no description.",
+        "operationId": "describe_older",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeOlder"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribeQueued"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No vision model is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/events/{uuid}/describe": {
       "post": {
         "tags": [
@@ -2275,6 +2345,82 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DayActivity"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/summaries": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "List Summaries",
+        "description": "The days of the span that were told, newest first.",
+        "operationId": "list_summaries",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Included",
+              "title": "To"
+            },
+            "description": "Included"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SummaryOut"
+                  },
+                  "title": "Response List Summaries"
                 }
               }
             }
@@ -3553,6 +3699,36 @@
           "visits"
         ],
         "title": "DayCount"
+      },
+      "DescribeOlder": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "description": "How far back to look for clips"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days"
+        ],
+        "title": "DescribeOlder"
+      },
+      "DescribeQueued": {
+        "properties": {
+          "queued": {
+            "type": "integer",
+            "title": "Queued",
+            "description": "Clips now waiting for a description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queued"
+        ],
+        "title": "DescribeQueued"
       },
       "DetectionOut": {
         "properties": {
@@ -4919,6 +5095,17 @@
               }
             ],
             "title": "Last Event At"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest finished day, told"
           }
         },
         "type": "object",
@@ -4930,7 +5117,8 @@
           "today",
           "notable",
           "scenes",
-          "last_event_at"
+          "last_event_at",
+          "summary"
         ],
         "title": "Overview",
         "description": "What is going on at the house now."
@@ -5872,6 +6060,76 @@
         ],
         "title": "SubjectStats"
       },
+      "SummaryOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At",
+            "description": "Midnight at the house"
+          },
+          "facts": {
+            "type": "string",
+            "title": "Facts",
+            "description": "Counts, visits and alerts, written by code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "A few sentences by the model; null without one"
+          },
+          "written_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written By",
+            "description": "The model"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "done"
+            ],
+            "title": "Status",
+            "description": "`pending`: the text is still to come"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "day",
+          "starts_at",
+          "facts",
+          "text",
+          "written_by",
+          "status"
+        ],
+        "title": "SummaryOut",
+        "description": "A day at the house, told."
+      },
       "SystemOut": {
         "properties": {
           "version": {
@@ -5936,6 +6194,26 @@
             "type": "string",
             "title": "Describer"
           },
+          "describer_state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ok",
+              "waiting"
+            ],
+            "title": "Describer State",
+            "description": "`waiting`: the model is not answering, and clips wait for it"
+          },
+          "describe_waiting": {
+            "type": "integer",
+            "title": "Describe Waiting",
+            "description": "Clips that wait for a description"
+          },
+          "undescribed": {
+            "type": "integer",
+            "title": "Undescribed",
+            "description": "Clips of the last 14 days without a description that can still get one"
+          },
           "timezone": {
             "type": "string",
             "title": "Timezone"
@@ -5958,6 +6236,9 @@
           "keep_routine_days",
           "keep_important_days",
           "describer",
+          "describer_state",
+          "describe_waiting",
+          "undescribed",
           "timezone",
           "public_url"
         ],
@@ -6362,6 +6643,18 @@
             "title": "Notes Preview",
             "description": "The first 80 characters of the notes"
           },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "What happened in the visit, by the model"
+          },
           "notes": {
             "type": "string",
             "title": "Notes"
@@ -6451,6 +6744,7 @@
           "arrival_event",
           "departure_event",
           "notes_preview",
+          "summary",
           "notes",
           "arrival_frame",
           "departure_frame",
@@ -6651,6 +6945,18 @@
             "type": "string",
             "title": "Notes Preview",
             "description": "The first 80 characters of the notes"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "What happened in the visit, by the model"
           }
         },
         "type": "object",
@@ -6672,7 +6978,8 @@
           "from_history",
           "arrival_event",
           "departure_event",
-          "notes_preview"
+          "notes_preview",
+          "summary"
         ],
         "title": "VisitOut"
       },

@@ -19,6 +19,12 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 
 ### Added
 
+- A daily brief: each day and each visit told, facts by code and a few sentences by the vision model
+  from the clips' descriptions. `DIGEST_HOUR` now sends yesterday's (`GET /api/summaries`), shown on
+  Overview, Timeline and Visits and read by the Open WebUI tool.
+- A button on Setup that describes the clips of the last 14 days, and a Setup line that says when the
+  vision model is not answering. A clip is given up after 3 bad answers, and an accident found within
+  48 hours is still told.
 - Video analysis on the processor with ONNX Runtime; a graphics card is optional.
 - Known vehicles taught from a clip in the web app, with licence plate reading.
 - Visits with departure rules, payments and daily reminders.

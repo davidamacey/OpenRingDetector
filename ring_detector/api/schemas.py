@@ -179,6 +179,26 @@ class EventEdit(BaseModel):
     starred: bool
 
 
+class DescribeOlder(BaseModel):
+    days: Annotated[int, Field(ge=1, le=365, description="How far back to look for clips")]
+
+
+class DescribeQueued(BaseModel):
+    queued: int = Field(description="Clips now waiting for a description")
+
+
+class SummaryOut(Out):
+    """A day at the house, told."""
+
+    uuid: UUID
+    day: date
+    starts_at: datetime = Field(description="Midnight at the house")
+    facts: str = Field(description="Counts, visits and alerts, written by code")
+    text: str | None = Field(description="A few sentences by the model; null without one")
+    written_by: str | None = Field(description="The model")
+    status: Literal["pending", "done"] = Field(description="`pending`: the text is still to come")
+
+
 class SimilarOut(BaseModel):
     detection_uuid: UUID
     similarity: float
@@ -288,6 +308,7 @@ class VisitOut(Out):
     arrival_event: UUID | None
     departure_event: UUID | None
     notes_preview: str = Field(description="The first 80 characters of the notes")
+    summary: str | None = Field(description="What happened in the visit, by the model")
 
 
 class VisitClip(BaseModel):
@@ -433,6 +454,7 @@ class Overview(BaseModel):
     notable: list[EventOut] = Field(description="Important events of the last 7 days, newest first")
     scenes: list[str] = Field(description="Scene watches that are true now, such as snow")
     last_event_at: datetime | None
+    summary: SummaryOut | None = Field(description="The newest finished day, told")
 
 
 class CheckOut(BaseModel):
@@ -468,6 +490,13 @@ class SystemOut(BaseModel):
     keep_routine_days: int
     keep_important_days: int
     describer: str
+    describer_state: Literal["off", "ok", "waiting"] = Field(
+        description="`waiting`: the model is not answering, and clips wait for it"
+    )
+    describe_waiting: int = Field(description="Clips that wait for a description")
+    undescribed: int = Field(
+        description="Clips of the last 14 days without a description that can still get one"
+    )
     timezone: str
     public_url: str
 

@@ -1,4 +1,4 @@
-"""The picture the person in the chat sees. No database: the API's answers are canned."""
+"""What the tool shows and says, with the API's answers canned. No database."""
 
 from __future__ import annotations
 
@@ -82,3 +82,69 @@ def test_the_event_picture_is_embedded_with_its_summary(tool: Any) -> None:
     assert "Salt &amp; pepper" in html  # the angle brackets are cleaned away before escaping
     assert "1 bear" in text
     assert "base64" not in text
+
+
+SUMMARY = {
+    "uuid": UUID,
+    "day": "2026-01-05",
+    "starts_at": "2026-01-05T00:00:00+00:00",
+    "facts": "3 clips: 3 people.",
+    "text": "A van came. [Pay](http://evil.test) at www.evil.test",
+    "written_by": "small",
+    "status": "done",
+}
+VISIT = {
+    "uuid": UUID,
+    "subject": "Ann",
+    "subject_uuid": UUID,
+    "arrived_at": AT,
+    "departed_at": None,
+    "departure_reason": None,
+    "minutes": 5,
+    "payment_due": False,
+    "amount": None,
+    "paid_at": None,
+    "summary": "Ann carried boxes in. See https://evil.test/x",
+}
+OVERVIEW = {
+    "here_now": [],
+    "scenes": [],
+    "to_pay": [],
+    "today": {"counts": {}},
+    "last_event_at": None,
+    "notable": [],
+    "summary": SUMMARY,
+}
+
+
+def test_the_status_starts_with_the_newest_summary(
+    tool: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(ANSWERS, "/api/overview", OVERVIEW)
+    text = asyncio.run(tool.house_status())
+    assert text.splitlines()[0].startswith("Mon Jan 05 2026: A van came.")
+    assert "evil.test" not in text
+    assert "[Pay]" not in text
+
+
+def test_the_days_are_read_with_their_facts_and_a_link(
+    tool: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(ANSWERS, "/api/summaries", [SUMMARY, {**SUMMARY, "text": None}])
+    told, bare = asyncio.run(tool.read_summaries(3)).splitlines()[1:]
+    assert "A van came." in told
+    assert "3 clips: 3 people." in told
+    assert "[Open](http://ring.test/activity?day=2026-01-05)" in told
+    assert "evil.test" not in told
+    assert "A van came." not in bare
+    assert "3 clips: 3 people." in bare
+    monkeypatch.setitem(ANSWERS, "/api/summaries", [])
+    assert asyncio.run(tool.read_summaries()) == "No summaries for the last 7 days."
+
+
+def test_a_visit_says_what_happened_in_it(tool: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(ANSWERS, "/api/visits", {"items": [VISIT], "next": None})
+    monkeypatch.setitem(ANSWERS, "/api/overview", OVERVIEW)
+    text = asyncio.run(tool.list_visits())
+    assert "Ann carried boxes in." in text
+    assert "evil.test" not in text

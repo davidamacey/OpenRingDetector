@@ -16,7 +16,7 @@ from pydantic import SecretStr
 from ring_detector.api.app import create_app
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import actions as db_actions
-from ring_detector.db import alerts, people
+from ring_detector.db import alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.models import Camera, Event, Notification, Watch
 from ring_detector.services import actions, health, notify, wording
@@ -75,6 +75,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
         alerts, "by_keys", lambda _, keys, __: [r for r in store.rows if r.dedupe_key in keys]
     )
     monkeypatch.setattr(people, "visits_begun_in", lambda *_: [])
+    monkeypatch.setattr(summaries, "reopen", lambda *_: None)
     monkeypatch.setattr(ev, "cameras", lambda _: store.cameras)
     monkeypatch.setattr(ev, "newest_from_ring", lambda _: store.newest)
     monkeypatch.setattr(ev, "subject_names", lambda *_: {})
