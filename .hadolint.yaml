@@ -1,0 +1,6 @@
+# Hadolint configuration (https://github.com/hadolint/hadolint#configure), as in the sister projects.
+ignored:
+  # Debian package versions move under a fixed suite; the base images are pinned by digest and the Trivy
+  # gate (scripts/release/trivy_gate.sh) checks what the packages contain.
+  - DL3008
+failure-threshold: warning
