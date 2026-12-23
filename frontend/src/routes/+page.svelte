@@ -7,7 +7,7 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import VisitActions from '#lib/components/VisitActions.svelte';
-  import { CATEGORY } from '#lib/events.js';
+  import { CATEGORY, headline } from '#lib/events.js';
   import { ago, money, span } from '#lib/format.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
@@ -48,40 +48,47 @@
         class="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-accent-line bg-accent-soft p-3 text-body"
       >
         <Icon name="info" class="text-accent-text" />
-        <span class="flex-1">Next step: {todo[0].title}. {todo[0].detail}.</span>
+        <span class="flex-1">
+          <span class="font-medium">Next step: {todo[0].title}.</span>
+          {todo[0].detail}.
+        </span>
         <span class="font-medium text-accent-text">Open setup</span>
       </a>
     {/if}
 
-    <div class="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)]">
+    <div class="split-grid">
       <section
         aria-label="Cameras"
         class="grid content-start gap-4 {view.cameras.length > 1 ? 'md:grid-cols-2' : ''}"
       >
         {#each view.cameras as camera (camera.uuid)}
           <article class="surface overflow-hidden">
-            <div class="relative aspect-video bg-surface-2">
-              {#if camera.snapshot_at}
-                <img
-                  src={media.snapshot(camera.uuid, camera.snapshot_at)}
-                  alt="Last picture from {camera.name}"
-                  class="size-full object-cover"
-                />
-              {:else}
-                {const last = $derived(view.notable.find((e) => e.camera_uuid === camera.uuid))}
-                {#if last?.has_poster}
+            {#if camera.snapshot_at}
+              <img
+                src={media.snapshot(camera.uuid, camera.snapshot_at)}
+                alt="Last picture from {camera.name}"
+                fetchpriority="high"
+                class="aspect-video w-full bg-surface-2 object-cover"
+              />
+            {:else}
+              {const last = $derived(
+                view.notable.find((e) => e.camera_uuid === camera.uuid && e.has_poster)
+              )}
+              {#if last}
+                <a href="/events/{last.uuid}" class="block focus-visible:-outline-offset-2">
                   <img
-                    src={media.poster(last.uuid)}
-                    alt="Last notable event on {camera.name}"
-                    class="size-full object-cover"
+                    src={media.poster(last.uuid, 1280)}
+                    alt="{headline(last)}, the last notable event on {camera.name}"
+                    fetchpriority="high"
+                    class="aspect-video w-full bg-surface-2 object-cover"
                   />
-                {:else}
-                  <div class="grid size-full place-items-center text-fg-3">
-                    <Icon name="camera" size={32} />
-                  </div>
-                {/if}
+                </a>
+              {:else}
+                <div class="grid aspect-video place-items-center bg-surface-2 text-fg-3">
+                  <Icon name="camera" size={32} />
+                </div>
               {/if}
-            </div>
+            {/if}
             <div class="flex flex-wrap items-center gap-2 p-3">
               <div class="min-w-48 flex-1">
                 <h2 class="text-title font-semibold">{camera.name}</h2>
@@ -93,7 +100,7 @@
                   {:else if camera.snapshot_at}
                     Picture from {ago(camera.snapshot_at)}
                   {:else}
-                    Showing the last notable event
+                    No live picture yet. Look now takes one.
                   {/if}
                 </p>
               </div>
@@ -120,12 +127,17 @@
             icon="camera"
             title="No camera yet"
             description="Cameras appear here after you sign in to Ring."
-          />
+          >
+            {#snippet action()}<a class="btn btn-primary" href="/system">Open setup</a>{/snippet}
+          </EmptyState>
         {/each}
       </section>
 
-      <div class="grid content-start gap-4">
-        <section class="surface p-4" aria-labelledby="here">
+      <div class="grid content-start gap-4 sm:max-lg:grid-cols-2">
+        <section
+          class="surface p-4 {view.here_now.length ? 'border-success-line' : ''}"
+          aria-labelledby="here"
+        >
           <h2 id="here" class="mb-2 text-title font-semibold">At the house now</h2>
           {#each view.here_now as visit (visit.uuid)}
             <div
@@ -165,13 +177,16 @@
           </section>
         {/if}
 
-        <section class="surface p-4" aria-labelledby="day">
+        <section
+          class="surface p-4 {view.to_pay.length ? 'sm:max-lg:col-span-2' : ''}"
+          aria-labelledby="day"
+        >
           <h2 id="day" class="mb-2 text-title font-semibold">Last 24 hours</h2>
           <dl class="grid grid-cols-2 gap-x-6">
             {#each COUNTED as key (key)}
               <a
                 href="/timeline?category={key}"
-                class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text"
+                class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
               >
                 <Icon name={CATEGORY[key].icon} size={14} class="text-fg-3" />
                 <dt class="flex-1 text-fg-2">{CATEGORY[key].label}</dt>
@@ -189,7 +204,12 @@
     <section class="mt-6" aria-labelledby="notable">
       <div class="mb-3 flex items-center justify-between">
         <h2 id="notable" class="text-title font-semibold">Worth a look</h2>
-        <a href="/timeline" class="text-body text-accent-text">Whole timeline</a>
+        <a
+          href="/timeline"
+          class="flex items-center text-body text-accent-text hover:underline max-md:min-h-11 pointer-coarse:min-h-11"
+        >
+          Whole timeline
+        </a>
       </div>
       {#if view.notable.length}
         <div class="card-grid">
