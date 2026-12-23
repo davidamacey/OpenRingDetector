@@ -6,11 +6,24 @@
   import type { IconName } from '#lib/components/ui/iconRegistry.js';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
+  import RingSignIn from '#lib/components/RingSignIn.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { bytes } from '#lib/format.js';
   import { system } from '#lib/stores/house.svelte.js';
 
   let about = $state(false);
+  let ringTitle = $state<HTMLElement>();
+
+  const connecting = $derived(system.data?.ring === 'connecting');
+  $effect(() => {
+    if (connecting) return system.poll(2);
+  });
+
+  async function signedIn() {
+    await system.load();
+    // The form is gone, and the focus with it.
+    ringTitle?.focus();
+  }
 
   const STATE: Record<string, { icon: IconName; color: string; label: string }> = {
     ok: { icon: 'circle-check', color: 'text-success', label: 'Done' },
@@ -56,9 +69,22 @@
               <span class="sr-only">{state.label}</span>
             </span>
             <div class="min-w-0 flex-1">
-              <h2 class="text-body font-semibold">{check.title}</h2>
-              <p class="text-body text-fg-2 break-words">{check.detail}</p>
-              {#if check.help}
+              {#if check.key === 'ring'}
+                <h2 bind:this={ringTitle} tabindex="-1" class="w-fit text-body font-semibold">
+                  {check.title}
+                </h2>
+                <p class="text-body text-fg-2 break-words" role="status">{check.detail}</p>
+              {:else}
+                <h2 class="text-body font-semibold">{check.title}</h2>
+                <p class="text-body text-fg-2 break-words">{check.detail}</p>
+              {/if}
+              {#if check.key === 'ring' && (s.ring === 'sign_in' || s.ring === 'sign_in_again')}
+                <RingSignIn
+                  again={s.ring === 'sign_in_again'}
+                  command={check.help}
+                  onsignedin={signedIn}
+                />
+              {:else if check.help}
                 <pre
                   class="mt-2 rounded-control border border-line bg-surface-0 p-2 text-meta break-words whitespace-pre-wrap select-all">{check.help}</pre>
               {/if}
