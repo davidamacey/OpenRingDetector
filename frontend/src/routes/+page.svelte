@@ -2,6 +2,7 @@
   import { api, unwrap } from '#lib/api/client.js';
   import EventCard from '#lib/components/EventCard.svelte';
   import CameraTile from '#lib/components/overview/CameraTile.svelte';
+  import HouseState from '#lib/components/overview/HouseState.svelte';
   import TodayCard from '#lib/components/overview/TodayCard.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -93,6 +94,7 @@
           aria-labelledby="here"
         >
           <h2 id="here" class="mb-2 text-title font-semibold">At the house now</h2>
+          <HouseState house={view.house} onchange={overview.load} />
           {#each view.here_now as visit (visit.uuid)}
             <div class="flex flex-wrap items-center gap-2 border-b border-line py-2">
               <span class="size-2 rounded-full bg-success" aria-hidden="true"></span>

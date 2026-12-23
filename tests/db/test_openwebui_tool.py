@@ -22,6 +22,7 @@ from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
 from ring_detector.db.models import Event, Subject, Visit
 from ring_detector.db.session import session_scope
+from ring_detector.services import house
 from ring_detector.services.storage import Archive
 from tests.db.conftest import Words, clip, thing, vehicle
 
@@ -74,6 +75,13 @@ def day(happen: Happen) -> dict[str, str]:
         return {"bear": str(bear.uuid)}
 
 
+def test_status_says_who_has_the_house(tool: Any, day: dict[str, str], config: Settings) -> None:
+    with session_scope() as db:
+        house.set_by_hand(db, config, "guests", datetime.now(UTC), lambda *_: None)
+    text = asyncio.run(tool.house_status())
+    assert "Guests are at the house (set by hand, since " in text
+
+
 def test_status(tool: Any, day: dict[str, str]) -> None:
     said: list[dict[str, Any]] = []
 
@@ -82,6 +90,7 @@ def test_status(tool: Any, day: dict[str, str]) -> None:
 
     text = asyncio.run(tool.house_status(__event_emitter__=emit))
     assert "There now: nobody known" in text
+    assert "The house is empty." in text
     assert "Not paid yet: Housekeeper" in text
     assert f"http://ring.test/events/{day['bear']}" in text
     assert "[Click]" not in text

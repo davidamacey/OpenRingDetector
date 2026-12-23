@@ -43,6 +43,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/house": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set House
+         * @description Says who has the house. A state holds until a booking begins or ends.
+         */
+        put: operations["set_house"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cameras": {
         parameters: {
             query?: never;
@@ -1139,6 +1159,43 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HouseEdit */
+        HouseEdit: {
+            /**
+             * State
+             * @description auto: back to the calendar and the parked-car rule
+             */
+            state: ("empty" | "guests" | "owner") | "auto";
+        };
+        /**
+         * HouseOut
+         * @description Who has the house.
+         */
+        HouseOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "empty" | "guests" | "owner";
+            /**
+             * Source
+             * @description Set by hand, an unknown car parked over an hour, the calendar, or nothing
+             * @enum {string}
+             */
+            source: "manual" | "car" | "ical" | "none";
+            /** Since */
+            since: string | null;
+            /**
+             * Until
+             * @description The booking's check-out
+             */
+            until: string | null;
+            /**
+             * Calendar
+             * @description A booking calendar is set up (ICAL_URL)
+             */
+            calendar: boolean;
+        };
         /** KnownLately */
         KnownLately: {
             /** Subject */
@@ -1413,6 +1470,7 @@ export interface components {
          * @description What is going on at the house now.
          */
         Overview: {
+            house: components["schemas"]["HouseOut"];
             /** Cameras */
             cameras: components["schemas"]["OverviewCamera"][];
             /** Here Now */
@@ -2403,6 +2461,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_house: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HouseEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseOut"];
                 };
             };
             /** @description Validation Error */

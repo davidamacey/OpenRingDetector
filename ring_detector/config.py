@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     visit_timeout_hours: float = 6.0
     payment_reminder_hours: float = 24.0
 
+    # House state: a booking calendar's iCal link. It holds a secret of its own.
+    ical_url: SecretStr | None = None
+
     # Notifications
     ntfy_url: str = ""
     ntfy_token: SecretStr | None = None

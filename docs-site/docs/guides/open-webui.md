@@ -8,7 +8,7 @@ A read-only tool lets a model in Open WebUI answer questions such as "was the ho
 
 | Function | Answers |
 | --- | --- |
-| `house_status` | Who is there now, unpaid visits, snow, today's events. |
+| `house_status` | Whether the house is empty or has guests or the owner, who is there now, unpaid visits, snow, today's events. |
 | `find_events` | Clips by words, kind and period; pictures that only look like the words are listed apart. |
 | `show_event` | One clip, with its picture. |
 | `list_visits` | Arrivals, departures and payments; unpaid and current visits of any age. |

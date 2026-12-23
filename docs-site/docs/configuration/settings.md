@@ -29,6 +29,12 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | `BACKFILL_AHEAD` | 2 | Old clips downloaded ahead while one is analysed. |
 | `BACKFILL_DESCRIBE_QUIET` | false | Also describe old clips in which nothing was found. New clips are always described. |
 
+## House state
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `ICAL_URL` | empty | iCal (`.ics` or `webcal`) link of a booking calendar, read every 5 minutes. See [Empty, guests or owner](../guides/house-state.md). Treat it like a password. |
+
 ## Alerts
 
 | Setting | Default | Meaning |

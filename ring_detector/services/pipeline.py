@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
-from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
+from ring_detector.db.models import Detection, Event, Frame, Stay, Subject, Visit, Watch
 from ring_detector.services import describe as desc
 from ring_detector.services import describers, notify, past_visits
 from ring_detector.services.analysis import WILD, Analysis
@@ -316,6 +316,10 @@ class Pipeline:
                 action_label="Pay" if subject.pay_url else "",
                 action_url=subject.pay_url,
             )
+
+    def stay_ended(self, _db: Session, stay: Stay) -> None:
+        """Someone left and the house wants turning over. The turnover alert goes here."""
+        log.info("A stay is over: %s since %s", stay.state, stay.starts_at)
 
     # --- Watches ---
 

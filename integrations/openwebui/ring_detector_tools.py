@@ -67,8 +67,8 @@ class Tools:
 
     async def house_status(self, __event_emitter__=None) -> str:
         """
-        What is going on at the house right now: who is there, unpaid visits, snow, today's events and
-        the latest notable events.
+        What is going on at the house right now: whether it is empty or has guests or the owner, who is
+        there, unpaid visits, snow, today's events and the latest notable events.
         """
 
         async def work(api):
@@ -76,6 +76,7 @@ class Tools:
             lines = [f"It is {api.when(datetime.now(UTC))} at the house."]
             here = [f"{v['subject']} (since {api.when(v['arrived_at'])})" for v in view["here_now"]]
             lines.append("There now: " + (", ".join(here) or "nobody known") + ".")
+            lines.append(_house(api, view["house"]))
             if view["scenes"]:
                 lines.append("True now: " + ", ".join(view["scenes"]) + ".")
             for visit in view["to_pay"]:
@@ -335,6 +336,21 @@ def _uuid(value):
         raise _ToolError(
             "That is not an event id. Use find_events to get the id of an event."
         ) from err
+
+
+def _house(api, house):
+    said = {
+        "empty": "The house is empty",
+        "guests": "Guests are at the house",
+        "owner": "The owner is at the house",
+    }[house["state"]]
+    how = {"manual": "set by hand", "car": "a parked car", "ical": "the booking calendar"}
+    facts = [how[house["source"]]] if house["source"] in how else []
+    if house["since"]:
+        facts.append(f"since {api.when(house['since'])}")
+    if house["until"]:
+        facts.append(f"booked until {api.when(house['until'])}")
+    return said + (f" ({', '.join(facts)})" if facts else "") + "."
 
 
 def _clean(text, limit):

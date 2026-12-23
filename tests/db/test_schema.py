@@ -13,7 +13,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import activity, alerts, llm, people, summaries
+from ring_detector.db import activity, alerts, llm, people, stays, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Detection, Event, Visit, Watch
@@ -161,7 +161,7 @@ def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") ->
             run(db)
     finally:
         event.remove(engine, "before_cursor_execute", note)
-    tables = ("events", "frames", "visits", "summaries", "notifications")
+    tables = ("events", "frames", "visits", "summaries", "notifications", "stays")
     sql, args = next(
         s for s in seen if (match in s[0] if match else any(t in s[0] for t in tables))
     )
@@ -297,6 +297,12 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "visits by day": (
         lambda db: activity.visits_by_day(db, "America/New_York", NOW - timedelta(days=9), NOW),
         "ix_visits_arrived_at_id",
+    ),
+    "house state": (lambda db: stays.at(db, NOW), "ix_stays_starts_at_id"),
+    "open stay": (lambda db: stays.open_stay(db), "uq_stays_open"),
+    "recent clips for cars": (
+        lambda db: stays.car_looks(db, NOW - timedelta(days=7), 500),
+        "ix_events_occurred_at_id",
     ),
     "visits after one": (lambda db: people.visits(db, after=uuid4()), "ix_visits_arrived_at_id"),
     "alerts by key": (

@@ -6,8 +6,10 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
+from pydantic import SecretStr
 
-from ring_detector.services import bookings
+from ring_detector.config import Settings
+from ring_detector.services import bookings, house
 from ring_detector.services.stays import Booking
 
 HOUSE = ZoneInfo("America/New_York")
@@ -59,3 +61,21 @@ def test_an_error_answer_is_raised() -> None:
     gone = httpx.MockTransport(lambda _: httpx.Response(404))
     with client(gone) as c, pytest.raises(httpx.HTTPStatusError):
         bookings.fetch(c, "https://cal.example.com/a.ics")
+
+
+def test_no_link_means_no_calendar() -> None:
+    assert house.read_calendar(Settings(ical_url=None)) is None
+
+
+def test_an_unreadable_calendar_keeps_the_link_out_of_the_log(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    url = "https://cal.example.com/export.ics?key=private-part"
+
+    def fail(client: httpx.Client, asked: str) -> bytes:
+        raise httpx.ConnectError(f"cannot reach {asked}")
+
+    monkeypatch.setattr(bookings, "fetch", fail)
+    assert house.read_calendar(Settings(ical_url=SecretStr(url))) is None
+    assert "ConnectError" in caplog.text
+    assert "private-part" not in caplog.text

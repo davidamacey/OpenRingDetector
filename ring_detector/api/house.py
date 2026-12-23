@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
@@ -14,11 +15,13 @@ from sqlalchemy.orm import Session
 
 from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db, Files, found, need_offsets
+from ring_detector.config import Settings
 from ring_detector.db import activity, alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
-from ring_detector.services import paylog, subjects, teach, visit_edits
+from ring_detector.services import house, paylog, subjects, teach, visit_edits
 from ring_detector.services.days import day_bounds, day_start, now, week_start
+from ring_detector.services.pipeline import Pipeline
 
 router = APIRouter()
 
@@ -37,6 +40,7 @@ def overview(db: Db, settings: Config) -> schemas.Overview:
     since, until = day_bounds(today, settings.tz)
     week = day_start(week_start(today), settings.tz)
     return schemas.Overview(
+        house=_house(db, settings),
         cameras=[present.overview_camera(c, pictures.get(c.id)) for c in ev.cameras(db)],
         here_now=[present.visit(v) for v in people.open_visits(db)],
         to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],
@@ -58,6 +62,19 @@ def overview(db: Db, settings: Config) -> schemas.Overview:
         ],
         last_event_at=latest[0].occurred_at if latest else None,
     )
+
+
+@router.put("/house", tags=["house"])
+def set_house(edit: schemas.HouseEdit, db: Db, settings: Config, files: Files) -> schemas.HouseOut:
+    """Says who has the house. A state holds until a booking begins or ends."""
+    ended = Pipeline(settings, files).stay_ended
+    house.set_by_hand(db, settings, edit.state, now(), ended)
+    return _house(db, settings)
+
+
+def _house(db: Session, settings: Settings) -> schemas.HouseOut:
+    state = house.house_state(db, now())
+    return schemas.HouseOut(**asdict(state), calendar=settings.ical_url is not None)
 
 
 # --- Cameras ---
