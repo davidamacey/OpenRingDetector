@@ -2,17 +2,25 @@
 
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 
-OpenRingDetector watches a Ring camera and tells you only what matters. It was built for a house you
-rent out and do not live in.
+OpenRingDetector is a self-hosted companion to the Ring app. Ring records the clips; this app analyses
+them on your own computer and tells you only what matters. It was built for a house you rent out and
+do not live in.
 
-- The housekeeper arrived or left, so you know she came and what to pay.
-- A bear, snow on the ground, or anything else you describe in words.
-- An accident or damage (needs a vision model, see below).
-- The doorbell rang.
+- **Known visitors.** Name the housekeeper's car (or a person) once. You are told when they arrive and
+  leave, and a pay log shows which visits are still to pay.
+- **Wildlife, snow and more.** A bear, snow on the ground, the doorbell, or anything you describe in
+  words.
+- **Video timeline.** Search every clip, and see each day or week at a glance on the Activity page.
+- **Accidents and descriptions (optional).** A vision model of your choice: your own server, Claude or
+  OpenAI.
+- **Open WebUI tool (optional).** Ask "did the housekeeper come this week?".
 
-It keeps the useful footage, deletes the rest after a while, and lets you search it in a web app or
-ask about it in Open WebUI. The analysis runs on your own computer, on the processor. No graphics
-card is needed.
+It keeps the useful footage and deletes the rest after a while. The analysis runs on the processor.
+No graphics card is needed. It is not made or endorsed by Ring.
+
+More: [security model](docs/security.md), [design](docs/design/v3_plan.md),
+[research notes](docs/research/README.md), [changes](CHANGELOG.md),
+[contributing](CONTRIBUTING.md), [reporting a vulnerability](SECURITY.md).
 
 ## Read this first
 
@@ -22,7 +30,7 @@ card is needed.
 - **It is not a safety system.** It can miss things and it can be wrong. Alerts arrive after Ring has
   prepared the clip, usually a minute or two after the motion. The doorbell alert does not wait for
   the clip.
-- **It has not been tested against a live Ring account yet.** See [Status](#status).
+- **It is new.** It has had little use on a live Ring account. See [Status](#status).
 
 ## How it works
 
@@ -57,7 +65,23 @@ flowchart LR
 - Disk: clips are limited to 100 GB by default. Pictures and the database need some space besides.
 - A phone with the [ntfy](https://ntfy.sh) app, or an email account that can send mail.
 
-## Set up
+## Quick start
+
+No images are published yet, so build from source. `docker compose` builds them on the first start.
+
+### With the `./ring` helper
+
+```bash
+git clone https://github.com/davidamacey/OpenRingDetector.git
+cd OpenRingDetector
+./ring setup    # makes .env and stops: fill it in (step 2 below)
+./ring setup    # makes the folders, downloads the models, builds the images
+./ring start    # starts everything and prints the address
+./ring login    # signs in to Ring from the terminal (or use the Setup page)
+```
+
+`./ring help` lists the other commands: `stop`, `restart` (after changing `.env`), `update` (after new
+code), `status` and `logs`. The same steps by hand follow.
 
 ### 1. Get the code and make the folders
 
@@ -162,10 +186,11 @@ what is left to do.
 
 | Page | What it shows |
 |---|---|
-| Overview | Who is there now, what to pay, recent events. |
+| Overview | Who is there now, what to pay, and clips worth a look. |
+| Activity | One day or one week as a bar of clips and visits, and clips per day. |
+| Visits | Each stay by week: arrival, departure, notes and payment. |
 | Timeline | Every clip, with search. |
-| Visits | Arrivals, departures and payments. |
-| Known | The vehicles and people you named. |
+| Known | The vehicles and people you named, each with its history and pay log. |
 | Alerts | What you are told about, and what was sent. |
 | Setup | A checklist and storage use. |
 
@@ -173,19 +198,29 @@ what is left to do.
 
 1. Wait for a clip with her car in it. Open it from the **Timeline**.
 2. Select the box around the car.
-3. Press **Name this vehicle**.
+3. Press **A new vehicle**.
 4. Give a name, for example `Housekeeper`. Tick **leave and have to be paid** and set the amount.
    A payment link is optional.
 5. Press **Save and learn**.
 
-From the next clip on, you are told when she arrives and leaves. Visits are not created for past
-clips. A reminder comes every 24 hours until you press **Mark paid**.
+From the next clip on, you are told when she arrives and leaves. A reminder comes every 24 hours
+until you press **Mark paid**.
+
+Visits are also found in older clips that show her car. They are marked as found afterwards, send no
+alert, and are owed only if you mark them paid. To work all past visits out again from the stored
+clips, for example after changing a visit setting, run:
+
+```bash
+docker compose run --rm worker visits --rebuild
+```
+
+It is safe to run again. Recorded payments are kept.
 
 To help it learn:
 
 - **Add a night example.** The camera has no colour at night, so the car looks different. Open a
   night clip, select the car and press **This is Housekeeper**.
-- If it names the wrong car, select the box and press **Not Housekeeper**.
+- If it names the wrong car, select the box, press **Wrong?** and then **Not Housekeeper**.
 - A readable licence plate, if you enter one, settles the question.
 
 ### Try it without waiting for motion
@@ -197,8 +232,8 @@ docker compose run --rm -v "$PWD/clips:/in:ro" worker import /in/clip.mp4 --came
 ```
 
 `--at 2026-01-31T09:00` sets the recording time. Without it the file's date is used. All files in one
-command get the same `--at` time. An old date can open a visit that is closed again at once, with an
-alert, so name vehicles first only if you want that.
+command get the same `--at` time. A clip more than three hours old sends no arrival alert and can
+only add a past visit.
 
 ### Analyse older clips from Ring
 
@@ -209,7 +244,7 @@ docker compose run --rm worker history --resume    # work on events that were pu
 
 The worker reads the history within `HISTORY_MINUTES` and queues every event it did not have. It
 takes new motion first and the old clips one at a time, `BACKFILL_GAP_S` seconds apart, so that Ring
-is not flooded. The **System** page shows how many wait and about how long that takes.
+is not flooded. The **Setup** page shows how many wait and about how long that takes.
 
 ## Alerts
 
@@ -235,20 +270,24 @@ someone falling.
 An alert stays quiet for a set time after it fires. Arrival and new-event alerts older than three
 hours are not sent. Set `DIGEST_HOUR` (0 to 23) for a short daily summary.
 
-## Accidents and summaries (optional)
+## Descriptions and accidents (optional)
 
-These need a vision model. It is off unless you set one of these in `.env`:
+A vision model writes a sentence about each clip and checks it for an accident or damage. It is off
+unless you set up at least one of these in `.env`:
 
-- **Your own model:** an OpenAI-compatible server. Set `VLM_URL` (including `/v1`, for example
-  `http://host.docker.internal:8000/v1` for a server on the same computer), `VLM_MODEL`, and
-  `VLM_API_KEY` if it needs one. The model must accept pictures and JSON schema output.
-- **Claude:** set `ANTHROPIC_API_KEY`. `ANTHROPIC_MODEL` chooses the model.
+| Name | Settings | Where the pictures go |
+|---|---|---|
+| `local` | `VLM_URL` (including `/v1`, for example `http://host.docker.internal:8000/v1` for a server on the same computer), `VLM_MODEL`, and `VLM_API_KEY` if it needs one. An OpenAI-compatible server whose model accepts pictures and tool calling. | Your server |
+| `claude` | `ANTHROPIC_API_KEY`; `ANTHROPIC_MODEL` chooses the model. | Anthropic |
+| `openai` | `OPENAI_API_KEY`; `OPENAI_MODEL` chooses the model. | OpenAI |
 
-**With Claude, a contact sheet of each clip is sent to Anthropic**, with whoever is in it, and a short
-note listing what was detected, including the names you gave. Anthropic charges for it.
+`LLM_PROVIDER` names who is asked, in order, comma separated, for example `local,claude`. Left empty,
+every one that is set up is asked in the order `local`, `claude`, `openai`, until one answers.
 
-If both are set, your own server is asked first and Claude is asked when it fails. So pictures can
-still go to Anthropic. Leave `ANTHROPIC_API_KEY` empty if they must not.
+**With Claude or OpenAI, a contact sheet of the clip is sent to Anthropic or OpenAI**, with whoever is
+in it, and a short note listing what was detected, including the names you gave. They charge for it.
+A later provider in the list gets the pictures when an earlier one fails. To keep pictures at home,
+set `LLM_PROVIDER=local` or leave both keys empty.
 
 The model runs after the other alerts are sent, so a slow model delays nothing else.
 
@@ -319,41 +358,123 @@ graphics memory. The other models stay on the processor, so a whole clip gains l
 
 ## Settings
 
-`.env.example` lists the common settings with comments. These also work:
+`.env.example` lists these with comments. Only `DB_PASSWORD` is required.
+
+### App and access
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `APP_UID`, `APP_GID` | 1000 | User the app containers run as. |
-| `WEB_PORT` | 9554 | Web app. |
-| `API_PORT` | 9553 | API. Its documentation is at `/api/docs`. |
-| `NTFY_PORT` | 9552 | ntfy. |
-| `DB_HOST_PORT` | 9550 | Database, on this computer only. |
-| `DB_USER`, `DB_NAME` | `postgres`, `ring` | Database user and name. |
-| `TOKENS_DIR`, `MODELS_DIR` | `./tokens`, `./models` | Folders. For another `MODELS_DIR`, also set it in the shell when running the download script. |
-| `EMAIL_FROM` | `SMTP_USER` | Sender address. |
-| `MIN_VISIT_MINUTES` | 15 | See visit rules in [the design](docs/design/v3_plan.md). |
-| `DEPARTURE_MISSES` | 2 | Checks without the parked car before it counts as gone. |
-| `VISIT_TIMEOUT_HOURS` | 6 | A visit with no sighting for this long is closed. |
-| `SNAPSHOT_CHECK_MINUTES` | 15 | How often to look while someone is there. |
+| `DB_PASSWORD` | required | Database password. |
+| `TIMEZONE` | `America/New_York` | Time zone of the house. |
+| `PUBLIC_URL` | `http://localhost:9554` | The address you open the app at. |
+| `ALLOWED_HOSTS` | empty | More names the app answers to, comma separated, without a port. |
+| `BIND_ADDR` | `127.0.0.1` | `0.0.0.0` opens the app, API and ntfy to your network. |
+| `API_TOKEN` | empty | Sign-in token. |
+| `READ_TOKEN` | empty | A token that can only read, for Open WebUI. |
+
+### Ring
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `RING_CAMERA_NAME` | empty | Cameras to watch, comma separated. Empty means all. |
 | `HISTORY_MINUTES` | 5 | How often Ring history is read. |
 | `CLIP_WAIT_MINUTES` | 10 | How long to wait for Ring to make a clip before the event is marked "no recording". |
 | `BACKFILL_GAP_S` | 3 | Seconds between calls to Ring for old clips (`ringd history`). New motion never waits for it. |
 | `BACKFILL_AHEAD` | 2 | Old clips downloaded ahead while one is analysed. |
 | `BACKFILL_DESCRIBE_QUIET` | false | Also describe old clips in which nothing was found. New clips are always described. |
+
+### Alerts
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `NTFY_TOPIC` | empty | Topic on the bundled ntfy server. |
+| `NTFY_BASE_URL` | `http://localhost:9552` | The address your phone uses for ntfy. |
+| `NTFY_PUBLISH_URL` | empty | Another ntfy server: the address with the topic. |
+| `NTFY_TOKEN` | empty | Token for that server. |
+| `NTFY_UPSTREAM_BASE_URL` | `https://ntfy.sh` | Wakes iPhones. Empty turns it off. |
+| `SMTP_HOST`, `SMTP_PORT` | empty, 587 | Mail server. |
+| `SMTP_USER`, `SMTP_PASSWORD` | empty | Mail sign-in. |
+| `EMAIL_TO` | empty | Where alerts are mailed. |
+| `EMAIL_FROM` | `SMTP_USER` | Sender address. |
+| `DIGEST_HOUR` | empty | Hour (0 to 23) of a short daily summary. |
 | `PAYMENT_REMINDER_HOURS` | 24 | How often an unpaid visit is reminded about. |
+
+### Descriptions
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LLM_PROVIDER` | empty | Order of `local`, `claude`, `openai`. |
+| `VLM_URL`, `VLM_MODEL`, `VLM_API_KEY` | empty | Your own model server. |
+| `ANTHROPIC_API_KEY` | empty | Claude. |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Claude model. |
+| `OPENAI_API_KEY` | empty | OpenAI. |
+| `OPENAI_MODEL` | `gpt-6-luna` | OpenAI model. |
+
+### Storage
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `ARCHIVE_DIR` | `./archive` | Folder for clips and pictures. |
+| `KEEP_ROUTINE_DAYS` | 14 | See [Storage and retention](#storage-and-retention). |
+| `KEEP_IMPORTANT_DAYS` | 365 | As above. |
+| `ARCHIVE_MAX_GB` | 100 | Size limit for clips. |
+
+### This machine
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `APP_UID`, `APP_GID` | 1000 | User the app containers run as. |
+| `TOKENS_DIR`, `MODELS_DIR` | `./tokens`, `./models` | Folders. `./ring setup` downloads into `MODELS_DIR`; when you run the download script yourself, set it in the shell. |
+| `WEB_PORT` | 9554 | Web app. |
+| `API_PORT` | 9553 | API. Its documentation is at `/api/docs`. |
+| `NTFY_PORT` | 9552 | ntfy. |
+| `DB_HOST_PORT` | 9550 | Database, on this computer only. |
+| `DB_USER`, `DB_NAME` | `postgres`, `ring` | Database user and name. |
+
+### Recognition and visits
+
+| Setting | Default | Meaning |
+|---|---|---|
 | `READ_PLATES` | true | Read licence plates of vehicles. |
+| `FACE_RECOGNITION` | false | See [Face recognition](#face-recognition-optional). |
 | `MAX_FRAMES` | 12 | Frames of each clip that are looked at. |
 | `DETECTOR_THRESHOLD` | 0.4 | Lowest score of the object detector that counts. |
 | `VEHICLE_THRESHOLD` | 0.35 | Lowest similarity for a vehicle to match a named one. |
 | `VEHICLE_SURE` | 0.6 | One frame of the clip has to reach this for the match to count. |
 | `FACE_THRESHOLD` | 0.5 | Lowest similarity for a face to match a named person. |
 | `ONNX_THREADS` | 4 | Processor threads for each model. |
+| `MIN_VISIT_MINUTES` | 15 | See visit rules in [the design](docs/design/v3_plan.md). |
+| `DEPARTURE_MISSES` | 2 | Checks without the parked car before it counts as gone. |
+| `VISIT_TIMEOUT_HOURS` | 6 | A visit with no sighting for this long is closed. |
+| `SNAPSHOT_CHECK_MINUTES` | 15 | How often to look while someone is there. |
 
 Docker Compose sets these itself, so they matter only when you run the program outside it:
 `DB_HOST`, `DB_PORT`, `ARCHIVE_DIR` and `MODELS_DIR` (inside the containers), `RING_TOKEN_PATH`
 and `RING_FCM_CREDENTIALS_PATH` (default `tokens/token.cache` and `tokens/fcm_credentials.json`),
 `NTFY_URL` (made from `NTFY_PUBLISH_URL` or `NTFY_TOPIC`) and `ONNX_DEVICE` (`cuda` with
 `docker-compose.gpu.yml`, otherwise `cpu`).
+
+## Compose files
+
+`docker-compose.yml` runs these services:
+
+| Service | What it does | Port on the host |
+|---|---|---|
+| `db` | PostgreSQL 18 with pgvector and VectorChord | 9550 (this computer only) |
+| `migrate` | Creates or upgrades the database, then ends | none |
+| `worker` | Listens to Ring, analyses clips, sends alerts | none |
+| `api` | HTTP API | 9553 |
+| `web` | Web app | 9554 |
+| `ntfy` | Notification server | 9552 |
+
+`COMPOSE_FILE` in `.env` adds overlays, separated by `:`.
+
+| Use | `COMPOSE_FILE` |
+|---|---|
+| Default | `docker-compose.yml` |
+| NVIDIA graphics card | `docker-compose.yml:docker-compose.gpu.yml` |
+| Open WebUI tool | `docker-compose.yml:docker-compose.openwebui.yml` |
+| An ntfy server shared by several projects | `docker-compose.yml:docker-compose.ntfy-shared.yml` |
 
 ## Upgrade from version 2
 
@@ -422,7 +543,9 @@ review items, known names, and keeping footage by importance.
 
 ## Status
 
-Measured on a few local clips and public photos. Treat the numbers as a first indication.
+Sign-in, reading Ring history and downloading clips have been used with one live account (December
+2026). The numbers below are from a few local clips and public photos. Treat them as a first
+indication.
 
 - Speed, on the processor of a busy shared server: a 94 second clip took 7 to 22 s, a short one 2 to
   4 s. The worker used about 1.3 GB of memory and the API about 0.3 GB. No graphics memory is used by
@@ -437,7 +560,8 @@ Measured on a few local clips and public photos. Treat the numbers as a first in
 - Snow: 8 of 10 snow photos passed.
 - The bear, snow and accident test clips were made from public photos. They are not real Ring
   footage.
-- **Not tested yet:** a live Ring account, and real vision models (only a stand-in server).
+- **Not measured yet:** long-running use, how well vision models judge clips, and wildlife, snow and
+  accidents on real Ring footage.
 
 ## Models and licences
 
@@ -476,5 +600,6 @@ The database tests need the project's PostgreSQL with pgvector and VectorChord
 DB_HOST=localhost DB_PORT=9550 DB_PASSWORD=<password> .venv/bin/pytest
 ```
 
-Set `TEST_DB_NAME` to use another name, for example when two checkouts test at once. Without a
-reachable database those tests are skipped; with `CI=1` they fail instead. See [CLAUDE.md](CLAUDE.md) for more.
+Set `TEST_DB_NAME` to use another name, ending in `_pytest`, `_ci` or `_test`, for example when two
+checkouts test at once. Without a reachable database those tests are skipped; with `CI=1` they fail
+instead. See [CONTRIBUTING.md](CONTRIBUTING.md) and [CLAUDE.md](CLAUDE.md) for more.
