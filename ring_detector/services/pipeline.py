@@ -13,13 +13,13 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings
-from ring_detector.db import alerts, people
+from ring_detector.db import alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
 from ring_detector.services import describe as desc
-from ring_detector.services import describers, notify, past_visits
+from ring_detector.services import describers, notify, past_visits, summarize
 from ring_detector.services.analysis import WILD, Analysis
-from ring_detector.services.days import now
+from ring_detector.services.days import clock_time, now
 from ring_detector.services.storage import Archive
 from ring_detector.services.timing import rounded
 from ring_detector.services.visits import Decision, Look, OpenVisit, Rules, decide, timed_out
@@ -29,6 +29,7 @@ from ring_detector.vision.frames import contact_sheet, encode_jpeg
 log = logging.getLogger(__name__)
 
 IMPORTANT = {"incident", "wildlife", "known"}
+LATE_INCIDENT = timedelta(hours=48)  # an accident found this late is still told
 FRAME_WIDTH = 1280
 SCENE_CONTRAST = [
     "a photo of a porch and a driveway",
@@ -107,6 +108,7 @@ class Pipeline:
         )
         can_describe = worth and bool(describers.ready(db, self._settings))
         event.describe_status = "pending" if can_describe else "none"
+        summaries.reopen(db, event.occurred_at)
 
     def _store(self, db: Session, event: Event, analysis: Analysis) -> None:
         event.duration_s = analysis.duration_s
@@ -237,6 +239,8 @@ class Pipeline:
             visit.amount = subject.pay_amount
         visit.reminded_at = now()
         db.flush()
+        summarize.add_visit(db, visit)
+        summaries.reopen(db, visit.arrived_at)  # its day now knows when it ended
         if not subject.notify_departure and not owed:
             return
         guess = {"timeout": "probably left", "gone": "has left"}.get(reason, "left")
@@ -359,6 +363,7 @@ class Pipeline:
         body: str,
         priority: str | None = None,
         always: bool = False,
+        within: timedelta = ev.STALE,
     ) -> bool:
         last = watch.last_fired_at
         if (
@@ -369,7 +374,7 @@ class Pipeline:
             return False
         watch.last_fired_at = max(last or event.occurred_at, event.occurred_at)
         event.alerts = list(dict.fromkeys([*(event.alerts or []), watch.name]))
-        if not self._stale(event.occurred_at):
+        if now() - event.occurred_at <= within:
             self._queue(
                 db,
                 f"event:{event.uuid}:watch:{watch.uuid}",
@@ -418,12 +423,17 @@ class Pipeline:
             stages = {**done.get("stages_ms", {}), "describe": round(took_ms, 1)}
             event.processing = {**done, "stages_ms": stages}
         event.incident, event.describe_status = text.incident, "done"
+        summaries.reopen(db, event.occurred_at)
         if text.incident == "none":
             if event.category == "incident":
                 known = bool(ev.subject_names(db, [event.id]))
                 event.category = categorize(event.labels, known, False, None)
             return
         event.category, event.important = "incident", True
+        reason = text.incident_reason or text.summary
+        if self._stale(event.occurred_at):
+            day = event.occurred_at.astimezone(self._settings.tz)
+            reason = f"{day:%a %-d %b}, {self._clock(event.occurred_at)}: {reason}"
         for watch in alerts.watches(db, enabled_only=True):
             if watch.kind == "incident":
                 sure = text.incident == "likely"
@@ -432,9 +442,10 @@ class Pipeline:
                     watch,
                     event,
                     "Accident or damage" if sure else "Please check this clip",
-                    text.incident_reason or text.summary,
+                    reason,
                     None if sure else "high",
                     always=sure,  # a "possible" just before must not silence it
+                    within=LATE_INCIDENT,
                 )
 
     def trouble(self, db: Session, title: str, body: str) -> None:
@@ -453,26 +464,16 @@ class Pipeline:
     # --- Digest ---
 
     def digest(self, db: Session, now: datetime) -> None:
+        """The daily brief: yesterday told, today so far and what is owed."""
+        told = bool(describers.ready(db, self._settings))
+        body = summarize.digest(db, self._settings, now, told)
+        if body is None:
+            return  # the next upkeep tries again
         day = now.astimezone(self._settings.tz)
-        counts = ev.counts_since(db, now - timedelta(hours=24))
-        total = sum(counts.values())
-        named = {
-            "known": "known visitors",
-            "wildlife": "wildlife",
-            "incident": "to check",
-            "person": "people",
-            "vehicle": "vehicles",
-        }
-        parts = [f"{counts[k]} {label}" for k, label in named.items() if counts.get(k)]
-        detail = ": " + ", ".join(parts) if parts else ""
-        body = f"{total} clip{'' if total == 1 else 's'} in 24 hours{detail}."
-        unpaid = people.visits(db, unpaid=True, limit=20)
-        if unpaid:
-            body += f" {len(unpaid)} visit{'' if len(unpaid) == 1 else 's'} to pay."
         self._queue(
             db,
             f"digest:{day:%Y%m%d}",
-            title="Today at the house",
+            title="Yesterday at the house",
             body=body,
             tags="house",
             link=self._link(""),
@@ -508,7 +509,7 @@ class Pipeline:
         return f"{event.camera.name}, {self._clock(event.occurred_at)}"
 
     def _clock(self, at: datetime) -> str:
-        return at.astimezone(self._settings.tz).strftime("%-I:%M %p")
+        return clock_time(at, self._settings.tz)
 
     def _stale(self, at: datetime) -> bool:
         return now() - at > ev.STALE

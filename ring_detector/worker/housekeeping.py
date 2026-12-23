@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from ring_detector.db import events as ev
 from ring_detector.db import people
 from ring_detector.db.session import session_scope
+from ring_detector.services import summarize
 from ring_detector.services.visits import Look
 from ring_detector.vision import onnx
 from ring_detector.worker.ring_link import RingLink
@@ -62,6 +63,7 @@ class Housekeeping(RingLink):
         with session_scope() as db:
             waiting = self._behind or ev.pending_count(db) > 0
             self._pipeline.sweep(db, self._now(), complete=not waiting)
+            summarize.prepare(db, self._settings, self._now())
             local = self._now().astimezone(self._settings.tz)
             if self._settings.digest_hour is not None and local.hour == self._settings.digest_hour:
                 self._pipeline.digest(db, self._now())

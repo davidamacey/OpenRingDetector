@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings
+from ring_detector.db import summaries
 from ring_detector.db.models import Visit
 from ring_detector.services.days import now
 from ring_detector.services.pipeline import Pipeline
@@ -38,4 +39,5 @@ def edit(
 
 
 def delete(db: Session, visit: Visit) -> None:
-    db.delete(visit)
+    db.delete(visit)  # its summary goes with it
+    summaries.reopen(db, visit.arrived_at)
