@@ -105,7 +105,8 @@ def edit_visit(
         visit.amount = edit.amount
     if edit.paid is not None:
         visit.paid_at = datetime.now(UTC) if edit.paid else None
-        visit.payment_due = visit.payment_due or edit.paid
+        # A past visit is owed only while marked paid: it is a record, not a debt.
+        visit.payment_due = edit.paid or (visit.payment_due and not visit.from_history)
     return present.visit(visit)
 
 

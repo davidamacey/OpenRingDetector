@@ -3886,6 +3886,16 @@
             "type": "string",
             "title": "Pay Url"
           },
+          "pay_per_visit": {
+            "type": "boolean",
+            "title": "Pay Per Visit",
+            "description": "The subject is paid for each visit"
+          },
+          "from_history": {
+            "type": "boolean",
+            "title": "From History",
+            "description": "Found afterwards in old clips: never alerted, owed only once marked paid"
+          },
           "arrival_event": {
             "anyOf": [
               {
@@ -3926,6 +3936,8 @@
           "amount",
           "paid_at",
           "pay_url",
+          "pay_per_visit",
+          "from_history",
           "arrival_event",
           "departure_event"
         ],

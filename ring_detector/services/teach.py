@@ -9,7 +9,9 @@ from sqlalchemy.orm import Session
 from ring_detector.config import Settings
 from ring_detector.db import people
 from ring_detector.db.models import Detection, Frame, Subject, SubjectExample
+from ring_detector.services import past_visits
 from ring_detector.services.storage import Archive
+from ring_detector.services.visits import Rules
 from ring_detector.vision.frames import encode_jpeg
 from ring_detector.vision.subjects import features, score_with_plate
 
@@ -91,7 +93,7 @@ def cut(archive: Archive, d: Detection, frame: Frame) -> np.ndarray | None:
 
 
 def rescan(db: Session, settings: Settings, subject: Subject) -> int:
-    """Applies the new matcher to recent crops. Past visits and alerts are left alone."""
+    """Applies the new matcher to recent crops, and the past visits follow. Alerts are not sent."""
     known = people.load_known(db)
     if subject.kind == "vehicle":
         matcher = next((m for m in known.vehicles if m.subject_id == subject.id), None)
@@ -122,16 +124,20 @@ def rescan(db: Session, settings: Settings, subject: Subject) -> int:
         sure = {rows[i].event_id for i in best.values() if scores[i] >= settings.vehicle_sure}
         best = {frame: i for frame, i in best.items() if rows[i].event_id in sure}
     changes: list[dict[str, object]] = []
+    renamed = {subject.id}
     for i, d in enumerate(rows):
         is_subject = best.get(d.frame_id) == i
         taken = d.subject_id not in (None, subject.id) and (d.subject_score or 0) >= min(
             scores[i], 1.0
         )
         if is_subject and not taken:
+            if d.subject_id is not None:
+                renamed.add(d.subject_id)
             score = min(float(scores[i]), 1.0)
             changes.append({"id": d.id, "subject_id": subject.id, "subject_score": score})
         elif d.subject_id == subject.id:
             changes.append({"id": d.id, "subject_id": None, "subject_score": None})
     people.set_subjects(db, changes)
     people.refresh_known(db)
+    past_visits.rebuild(db, Rules.of(settings), renamed)
     return sum(1 for c in changes if c["subject_id"] is not None)

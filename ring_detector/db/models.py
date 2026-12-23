@@ -259,6 +259,8 @@ class Visit(Row):
     amount: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     paid_at: Mapped[datetime | None]
     reminded_at: Mapped[datetime | None]
+    # Put together afterwards from clips that were old when read: no alert, owed only if marked.
+    from_history: Mapped[bool] = mapped_column(server_default="false")
 
     subject: Mapped[Subject] = relationship()
     camera: Mapped[Camera] = relationship()

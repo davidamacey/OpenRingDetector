@@ -35,8 +35,8 @@
   >
     Has left
   </button>
-{:else if visit.payment_due && !visit.paid_at}
-  {#if visit.pay_url}
+{:else if (visit.payment_due || (visit.from_history && visit.pay_per_visit)) && !visit.paid_at}
+  {#if visit.pay_url && visit.payment_due}
     <a class="btn-sm" href={visit.pay_url} target="_blank" rel="noopener">
       <Icon name="external-link" size={14} /> Pay
     </a>

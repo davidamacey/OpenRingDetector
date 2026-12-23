@@ -55,7 +55,11 @@
   function when(visit: Visit): string {
     const from = house.clock.when(visit.arrived_at);
     if (!visit.departed_at) return `Since ${from}`;
-    const unseen = visit.departure_reason === 'gone' || visit.departure_reason === 'timeout';
+    if (visit.from_history && visit.departed_at === visit.arrived_at) return `Seen ${from}`;
+    const unseen =
+      visit.from_history ||
+      visit.departure_reason === 'gone' ||
+      visit.departure_reason === 'timeout';
     return `${from}${unseen ? ', last seen' : ' to'} ${house.clock.until(visit.arrived_at, visit.departed_at)}`;
   }
 </script>
@@ -65,7 +69,7 @@
 <PageShell title="Visits">
   <PageHeader
     title="Visits"
-    description="Each stay of a vehicle or person you named under Known: when it arrived, when it left, and whether you paid."
+    description="Each stay of a vehicle or person you named under Known: when it arrived, when it left, and whether you paid. Stays found in older clips say From history and are owed only once you mark them paid."
   >
     {#snippet actions()}
       <Segmented
@@ -91,7 +95,7 @@
       title={filter ? 'Everything is paid' : 'No visits yet'}
       description={filter
         ? 'A visit to pay for shows here after the vehicle or person leaves.'
-        : 'A visit starts when a known vehicle or person arrives on a new clip; old imported clips do not count.'}
+        : 'A visit shows here once a vehicle or person you named under Known is seen, on a new clip or an old one.'}
       action={filter ? undefined : nameOne}
     />
   {:else}
@@ -108,6 +112,11 @@
           <div class="min-w-0">
             <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body font-medium">
               {visit.subject}
+              {#if visit.from_history}
+                <span class="chip" title="Found afterwards in an old clip; no alert was sent">
+                  <Icon name="film" size={12} /> From history
+                </span>
+              {/if}
               {#if !visit.departed_at}
                 <span class="chip chip-success">There now</span>
               {:else if visit.paid_at}
@@ -116,7 +125,7 @@
                 </span>
               {:else if visit.payment_due}
                 <span class="chip chip-warn">To pay {money(visit.amount)}</span>
-              {:else if visit.departure_reason}
+              {:else if visit.departure_reason && !visit.from_history}
                 <span class="chip">{ENDED[visit.departure_reason]}</span>
               {/if}
             </p>

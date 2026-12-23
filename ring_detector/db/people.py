@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ring_detector.db.models import Detection, Event, Subject, SubjectExample, Visit
 from ring_detector.services.analysis import Known, KnownPerson
+from ring_detector.services.visits import Sighting
 from ring_detector.vision.subjects import VehicleMatcher, features
 
 
@@ -185,6 +186,22 @@ def has_payment(db: Session, visit: Visit, since: datetime, until: datetime) -> 
         Visit.arrived_at < until,
     )
     return db.scalar(other.limit(1)) is not None
+
+
+def sightings(db: Session, subject_id: int, before: datetime) -> list[Sighting]:
+    """The clips before this time that show the subject, oldest first."""
+    shows = exists().where(Detection.event_id == Event.id, Detection.subject_id == subject_id)
+    rows = db.execute(
+        select(Event.occurred_at, Event.id, Event.camera_id)
+        .where(Event.occurred_at < before, shows)
+        .order_by(Event.occurred_at, Event.id)
+    )
+    return [Sighting(at, event_id, camera_id) for at, event_id, camera_id in rows]
+
+
+def subject_visits(db: Session, subject_id: int) -> list[Visit]:
+    """In no order: a subject has few, and sorting them would cost the index."""
+    return list(db.scalars(select(Visit).where(Visit.subject_id == subject_id)))
 
 
 def last_departure(db: Session, subject_id: int) -> datetime | None:

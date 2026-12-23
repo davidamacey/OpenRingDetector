@@ -79,11 +79,17 @@ def pipeline(config: Settings, archive: Archive) -> Pipeline:
 
 @pytest.fixture
 def happen(pipeline: Pipeline) -> Callable[..., Event]:
-    """Stores an event `minutes` from an hour and a half ago with this analysis."""
+    """Stores an event `minutes` from an hour and a half ago, or from `at`, with this analysis."""
 
-    def _happen(db: Session, minutes: float, analysis: Analysis, days_ago: int = 0) -> Event:
+    def _happen(
+        db: Session,
+        minutes: float,
+        analysis: Analysis,
+        days_ago: int = 0,
+        at: datetime | None = None,
+    ) -> Event:
         camera = ev.upsert_camera(db, 1, "Porch")
-        start = datetime.now(UTC) - timedelta(minutes=170, days=days_ago)
+        start = at or datetime.now(UTC) - timedelta(minutes=170, days=days_ago)
         event = Event(camera=camera, kind="motion", occurred_at=start + timedelta(minutes=minutes))
         db.add(event)
         db.flush()
