@@ -233,6 +233,21 @@ def test_only_this_house_s_names_are_answered(client: TestClient) -> None:
         assert client.get("/api/health", headers={"Host": host}).status_code == 200, host
 
 
+def test_a_name_from_allowed_hosts_is_answered(
+    config: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list is read when the app is made."""
+    monkeypatch.setenv("ALLOWED_HOSTS", " 192.0.2.7, Box.lan,,")
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app(), base_url="http://ring.test") as c:
+            assert c.get("/api/health", headers={"Host": "192.0.2.7:9554"}).status_code == 200
+            assert c.get("/api/health", headers={"Host": "box.lan"}).status_code == 200
+            assert c.get("/api/health", headers={"Host": "192.0.2.8"}).status_code == 400
+    finally:
+        get_settings.cache_clear()
+
+
 def test_a_refused_alert_does_not_tell_the_topic(
     client: TestClient, config: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

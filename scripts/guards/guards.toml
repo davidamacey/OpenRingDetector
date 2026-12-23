@@ -4,4 +4,4 @@ exclude = ["^scripts/guards/", "^frontend/src/lib/api/types\\.ts$", "^(vendor|th
 
 [docs_vs_code]
 # Environment variable prefixes docs may name; each must be read by code. Example: ["APP_"]
-env_prefixes = ["DB_", "RING_", "NTFY_", "SMTP_", "EMAIL_", "VLM_", "ANTHROPIC_", "OPENAI_", "LLM_", "ONNX_", "VEHICLE_", "FACE_", "API_", "READ_", "WEB_", "APP_", "KEEP_", "ARCHIVE_", "MODELS_", "TOKENS_", "PUBLIC_", "BIND_", "CLIP_", "MAX_", "MIN_", "HISTORY_", "SNAPSHOT_", "VISIT_", "DEPARTURE_", "DETECTOR_", "PAYMENT_", "DIGEST_", "OPENWEBUI_", "GPU_", "TEST_DB_"]
+env_prefixes = ["DB_", "RING_", "ALLOWED_", "SHARED_", "NTFY_", "SMTP_", "EMAIL_", "VLM_", "ANTHROPIC_", "OPENAI_", "LLM_", "ONNX_", "VEHICLE_", "FACE_", "API_", "READ_", "WEB_", "APP_", "KEEP_", "ARCHIVE_", "MODELS_", "TOKENS_", "PUBLIC_", "BIND_", "CLIP_", "MAX_", "MIN_", "HISTORY_", "SNAPSHOT_", "VISIT_", "DEPARTURE_", "DETECTOR_", "PAYMENT_", "DIGEST_", "OPENWEBUI_", "GPU_", "TEST_DB_"]

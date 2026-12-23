@@ -45,12 +45,13 @@ It still sends its own name in `Host`. The API answers only these names and give
 other:
 
 - the host of `PUBLIC_URL` (the address you open the app at; the port does not matter);
+- the names and addresses in `ALLOWED_HOSTS` (comma separated, without a port);
 - `localhost` and `127.0.0.1` (this machine, the container health check);
 - `api` (the web container's proxy) and `ring-detector-api` (Open WebUI's alias on the shared
   Docker network, `http://ring-detector-api:8000`).
 
-If you open the app at a second name or address, that name is refused: set `PUBLIC_URL` to the
-one you use. The rule is Starlette's `TrustedHostMiddleware`.
+If you open the app at a second name or address, for example the LAN address once `PUBLIC_URL` is
+an https name, add it to `ALLOWED_HOSTS`. The rule is Starlette's `TrustedHostMiddleware`.
 
 ## The ntfy topic is a secret
 
