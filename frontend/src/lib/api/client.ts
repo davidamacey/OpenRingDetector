@@ -7,6 +7,7 @@ export type Category = S['EventOut']['category'];
 export type CabinEvent = S['EventOut'];
 export type Detection = S['DetectionOut'];
 export type Similar = S['SimilarOut'];
+export type ReviewItem = S['ReviewItem'];
 export type Subject = S['SubjectOut'];
 export type SubjectDetail = S['SubjectDetail'];
 export type SubjectEdit = S['SubjectEdit'];

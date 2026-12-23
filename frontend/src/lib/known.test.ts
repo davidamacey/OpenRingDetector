@@ -6,6 +6,7 @@ import {
   likelihood,
   panelFor,
   recognised,
+  reviewQuestion,
   rulesLine,
   statement,
   toName,
@@ -158,5 +159,11 @@ describe('what a subject does', () => {
     expect(
       rulesLine({ ...s, notify_arrival: false, notify_departure: false, pay_on_departure: false })
     ).toBe('Keeps its visits without telling you');
+  });
+});
+
+describe('a match the monitor is not sure of', () => {
+  it('is put as a question about the one it may be', () => {
+    expect(reviewQuestion('Housekeeper')).toBe('Is this Housekeeper?');
   });
 });

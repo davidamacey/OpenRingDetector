@@ -12,6 +12,11 @@ export function rulesLine(s: Subject): string {
   return `${line}; reminds you to pay${s.pay_amount ? ` ${money(s.pay_amount)}` : ''}`;
 }
 
+/** What the review queue asks about one crop. */
+export function reviewQuestion(subject: string): string {
+  return `Is this ${subject}?`;
+}
+
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /**

@@ -2,6 +2,7 @@
   import { api, unwrap, type Subject } from '#lib/api/client.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Modal from '#lib/components/Modal.svelte';
+  import ReviewQueue from '#lib/components/ReviewQueue.svelte';
   import SeenLately from '#lib/components/SeenLately.svelte';
   import SubjectCard from '#lib/components/SubjectCard.svelte';
   import SubjectForm from '#lib/components/SubjectForm.svelte';
@@ -49,6 +50,7 @@
     {#snippet actions()}{#if subjects.data?.length}{@render choose()}{/if}{/snippet}
   </PageHeader>
 
+  <ReviewQueue onanswered={subjects.load} />
   <SeenLately onnamed={subjects.load} />
   {#if subjects.error}
     <div class="mb-4"><ErrorState message={subjects.error} onretry={subjects.load} /></div>
