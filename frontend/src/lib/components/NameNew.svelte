@@ -9,7 +9,11 @@
     detection,
     onclose,
     onnamed,
-  }: { detection: Detection; onclose: () => void; onnamed: () => void } = $props();
+  }: {
+    detection: Pick<Detection, 'uuid' | 'teachable'>;
+    onclose: () => void;
+    onnamed: () => void;
+  } = $props();
   const thing = $derived(detection.teachable === 'person' ? 'person' : 'vehicle');
 
   async function named(subject: Subject) {
