@@ -123,6 +123,12 @@ class SubjectOut(Out):
     last_seen_at: datetime | None
 
 
+class SubjectDetail(SubjectOut):
+    visits_this_month: int = Field(description="Visits that began this month at the house")
+    unpaid_visits: int = Field(description="Ended visits with a payment still due")
+    unpaid_total: Decimal = Field(description="What those visits come to")
+
+
 class SubjectEdit(BaseModel):
     name: Name
     kind: Literal["vehicle", "person"] = "vehicle"

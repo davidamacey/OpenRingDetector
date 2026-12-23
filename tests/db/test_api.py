@@ -150,7 +150,7 @@ def test_subject_life(client: TestClient) -> None:
     assert client.get("/api/subjects").json() == []
 
 
-def test_paying(client: TestClient, happen: Happen) -> None:
+def test_paying(client: TestClient, happen: Happen, config: Settings) -> None:
     with session_scope() as db:
         her = Subject(name="Alfa", kind="vehicle", pay_on_departure=True, pay_amount=100)
         db.add(her)
@@ -160,6 +160,11 @@ def test_paying(client: TestClient, happen: Happen) -> None:
     assert visit["departed_at"] is None
     ended = client.patch(f"/api/visits/{visit['uuid']}", json={"departed": True}).json()
     assert (ended["departure_reason"], ended["amount"]) == ("manual", "100.00")
+    her_page = client.get(f"/api/subjects/{visit['subject_uuid']}").json()
+    month = datetime.now(config.tz).strftime("%Y-%m")
+    began = datetime.fromisoformat(visit["arrived_at"]).astimezone(config.tz).strftime("%Y-%m")
+    assert her_page["visits_this_month"] == (1 if began == month else 0)
+    assert (her_page["unpaid_visits"], her_page["unpaid_total"]) == (1, "100.00")
     assert len(client.get("/api/overview").json()["to_pay"]) == 1
     client.patch(f"/api/visits/{visit['uuid']}", json={"paid": True})
     assert client.get("/api/visits", params={"unpaid": True}).json()["items"] == []

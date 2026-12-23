@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import case, exists, func, or_, select, tuple_, update
+from sqlalchemy import and_, case, exists, func, or_, select, tuple_, update
 from sqlalchemy.orm import Session, joinedload
 
 from ring_detector.db.models import Detection, Event, Subject, SubjectExample, Visit
@@ -232,6 +233,19 @@ def visits(
             )
         )
     return list(db.scalars(query.order_by(Visit.arrived_at.desc(), Visit.id.desc()).limit(limit)))
+
+
+def visit_totals(db: Session, subject_id: int, since: datetime) -> tuple[int, int, Decimal]:
+    """Visits begun since then, and the ended visits still to pay with what they come to."""
+    unpaid = and_(Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None))
+    row = db.execute(
+        select(
+            func.count().filter(Visit.arrived_at >= since),
+            func.count().filter(unpaid),
+            func.coalesce(func.sum(Visit.amount).filter(unpaid), 0),
+        ).where(Visit.subject_id == subject_id)
+    ).one()
+    return row[0], row[1], Decimal(row[2])
 
 
 def visit_at(db: Session, subject_id: int, at: datetime) -> Visit | None:

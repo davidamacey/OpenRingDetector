@@ -144,7 +144,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Subject
+         * @description One subject, with its visits this month and what is still to pay.
+         */
+        get: operations["get_subject"];
         /** Edit Subject */
         put: operations["edit_subject"];
         post?: never;
@@ -942,6 +946,58 @@ export interface components {
             similarity: number;
             event: components["schemas"]["EventOut"];
         };
+        /** SubjectDetail */
+        SubjectDetail: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "vehicle" | "person";
+            /** Description */
+            description: string;
+            /** Plate */
+            plate: string;
+            /** Notify Arrival */
+            notify_arrival: boolean;
+            /** Notify Departure */
+            notify_departure: boolean;
+            /** Pay On Departure */
+            pay_on_departure: boolean;
+            /** Pay Amount */
+            pay_amount: string | null;
+            /** Pay Url */
+            pay_url: string;
+            /** Examples */
+            examples: number;
+            /** Counter Examples */
+            counter_examples: number;
+            /** Here Since */
+            here_since: string | null;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /**
+             * Visits This Month
+             * @description Visits that began this month at the house
+             */
+            visits_this_month: number;
+            /**
+             * Unpaid Visits
+             * @description Ended visits with a payment still due
+             */
+            unpaid_visits: number;
+            /**
+             * Unpaid Total
+             * @description What those visits come to
+             */
+            unpaid_total: string;
+        };
         /** SubjectEdit */
         SubjectEdit: {
             /** Name */
@@ -1629,6 +1685,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_subject: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectDetail"];
                 };
             };
             /** @description Validation Error */
