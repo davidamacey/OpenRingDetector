@@ -339,6 +339,6 @@ def run_arcface(session: ort.InferenceSession, aligned_bgr: np.ndarray) -> np.nd
         [N, 512] L2-normalized FP32 embeddings
     """
     face_batch = preprocess_for_arcface(aligned_bgr)
-    raw = session.run(None, {ARCFACE_INPUT_NAME: face_batch})[0]
-    norms = np.linalg.norm(raw, axis=1, keepdims=True)
-    return raw / np.maximum(norms, 1e-10)
+    raw = np.asarray(session.run(None, {ARCFACE_INPUT_NAME: face_batch})[0], np.float32)
+    raw /= np.maximum(np.linalg.norm(raw, axis=1, keepdims=True), 1e-10)
+    return raw

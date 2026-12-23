@@ -40,7 +40,7 @@ WILDLIFE = {
 
 
 def unit(v: np.ndarray) -> np.ndarray:
-    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
+    return np.asarray(v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9))
 
 
 def softmax_first(image: np.ndarray, texts: np.ndarray) -> float:

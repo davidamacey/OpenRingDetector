@@ -74,7 +74,7 @@ def ring_step(db: Session, settings: Settings) -> RingStep:
     if state == "signed_out":
         return "sign_in_again" if settings.ring_token_path.is_file() else "sign_in"
     if state in ("connecting", "offline"):
-        return state
+        return "offline" if state == "offline" else "connecting"
     return "connected"
 
 

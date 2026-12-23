@@ -32,4 +32,4 @@ class FaceReader:
         if sizes[best] < MIN_FACE:
             return None
         aligned = fu.align_faces_batch(person, landmarks[best : best + 1])
-        return np.asarray(fu.run_arcface(self._recognizer, aligned))[0]
+        return fu.run_arcface(self._recognizer, aligned).reshape(-1)

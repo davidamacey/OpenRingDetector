@@ -75,7 +75,8 @@ def save_private(path: Path, data: Any) -> None:
 
 def _saved(path: Path) -> dict[str, Any]:
     with contextlib.suppress(OSError, ValueError):
-        return json.loads(path.read_text())
+        data: dict[str, Any] = json.loads(path.read_text())
+        return data
     return {}
 
 
@@ -260,7 +261,8 @@ class RingAccount:
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         """A picture taken now. Battery cameras refuse while they record."""
-        return await self._device(ring_id).async_get_snapshot(retries=8, delay=2)
+        picture: bytes | None = await self._device(ring_id).async_get_snapshot(retries=8, delay=2)
+        return picture
 
 
 def _battery(value: Any) -> int | None:

@@ -39,7 +39,7 @@ class Found:
 
     def share_of(self, image: Image) -> float:
         b = self.box
-        return (b.x2 - b.x1) * (b.y2 - b.y1) / (image.shape[0] * image.shape[1])
+        return float((b.x2 - b.x1) * (b.y2 - b.y1) / (image.shape[0] * image.shape[1]))
 
 
 @dataclass
