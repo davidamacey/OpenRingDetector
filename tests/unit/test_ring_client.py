@@ -10,10 +10,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from ring_doorbell import Auth, Ring, RingError
+from ring_doorbell import Auth, Ring, RingError, RingEventListener
 
 from ring_detector.config import Settings
-from ring_detector.ring_client import RingAccount
+from ring_detector.ring_client import RingAccount, sign_in
 
 T0 = datetime(2026, 1, 10, 14, 0, tzinfo=UTC)
 
@@ -102,3 +102,101 @@ def test_a_full_disk_does_not_break_the_session(
     monkeypatch.setattr("ring_detector.ring_client.save_private", full)
     assert auth.token_updater
     auth.token_updater({"refresh_token": "b"})
+
+
+# --- Another sign-in takes over ---
+
+
+def _signs_in_as(token: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fetch(auth: Auth, *_: Any) -> None:
+        assert auth.token_updater
+        auth.token_updater({"refresh_token": token})
+
+    monkeypatch.setattr(Auth, "async_fetch_token", fetch)
+
+
+def test_a_new_sign_in_is_noticed_and_a_refresh_is_not(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = account._settings
+    assert not account.replaced()
+    _signs_in_as("a", monkeypatch)
+    asyncio.run(sign_in(settings, "me@example.com", "pw", None))
+    assert account.replaced()
+    auth = _connected(account, monkeypatch)
+    assert not account.replaced()
+    assert auth.token_updater
+    auth.token_updater({"refresh_token": "a2"})
+    assert not account.replaced()
+    _signs_in_as("b", monkeypatch)
+    asyncio.run(sign_in(settings, "me@example.com", "pw", None))
+    assert account.replaced()
+
+
+def test_the_old_session_does_not_overwrite_a_new_sign_in(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = account._settings.ring_token_path
+    path.write_text('{"refresh_token": "old"}')
+    auth = _connected(account, monkeypatch)
+    _signs_in_as("new", monkeypatch)
+    asyncio.run(sign_in(account._settings, "me@example.com", "pw", None))
+    assert auth.token_updater
+    auth.token_updater({"refresh_token": "old2"})
+    assert json.loads(path.read_text())["refresh_token"] == "new"
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert [p.name for p in path.parent.iterdir()] == [path.name]
+
+
+@pytest.mark.parametrize("stuck", ["starting", "maintaining"])
+def test_a_hanging_listener_is_not_handed_to_the_new_sign_in(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch, stuck: str
+) -> None:
+    hanging: asyncio.Event
+
+    async def hang(*_: Any) -> bool:
+        hanging.set()
+        await asyncio.Event().wait()
+        return True
+
+    async def fine(*_: Any) -> bool:
+        return True
+
+    async def go() -> None:
+        nonlocal hanging
+        hanging = asyncio.Event()
+        account._ring = Ring(Auth("test", {"refresh_token": "a"}))
+        monkeypatch.setattr(RingEventListener, "RECEIVER_CHECK_INTERVAL", 0)
+        monkeypatch.setattr(RingEventListener, "_maintain_receiver", hang)
+        start = hang if stuck == "starting" else fine
+        monkeypatch.setattr(RingEventListener, "_start_locked", start)
+        listening = asyncio.create_task(account.listen(lambda _: None))
+        await hanging.wait()
+        old = account._listener
+        assert old
+        async with asyncio.timeout(2):
+            await account.close()
+            await listening
+        assert account._listener is None
+        assert not old.started
+
+    asyncio.run(go())
+
+
+def test_a_listener_that_fails_to_stop_is_dropped(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(_: Any) -> None:
+        raise RuntimeError("socket")
+
+    async def go() -> None:
+        account._ring = ring = Ring(Auth("test", {"refresh_token": "a"}))
+        account._listener = RingEventListener(ring)
+        assert ring.auth.session
+        monkeypatch.setattr(RingEventListener, "stop", fail)
+        with pytest.raises(RuntimeError):
+            await account.close()
+        assert account._listener is None
+        assert ring.auth._local_session is None
+
+    asyncio.run(go())

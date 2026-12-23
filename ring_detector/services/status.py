@@ -29,6 +29,7 @@ class Check:
 RING: dict[str, tuple[State, str]] = {
     "listening": ("ok", "Signed in, receiving events as they happen"),
     "polling": ("ok", "Signed in. Push is down, so events arrive a few minutes late"),
+    "starting": ("ok", "Signed in. Turning on instant events"),
     "offline": ("error", "Ring cannot be reached; trying again every minute"),
     "signed_out": ("todo", "Not signed in to Ring"),
 }
