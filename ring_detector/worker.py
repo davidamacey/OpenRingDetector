@@ -277,9 +277,10 @@ class Worker:
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=5)
             if self._account.has_recordings(ring_id):
-                data = await self._account.clip(ring_id, ring_event)
-                if data:
-                    await asyncio.to_thread(self._save_clip, event, data)
+                path = self._archive.clip(event.camera.name, event.occurred_at, event.uuid)
+                size = await self._account.clip(ring_id, ring_event, self._archive.path(path))
+                if size:
+                    await asyncio.to_thread(self._clip_saved, event, path, size)
                     return True
             else:
                 give_up, why = now(), "no Ring subscription"
@@ -302,12 +303,10 @@ class Worker:
                 return False
         raise ClipError(f"no recording: {why}")
 
-    def _save_clip(self, event: Event, data: bytes) -> None:
-        path = self._archive.clip(event.camera.name, event.occurred_at, event.uuid)
-        self._archive.write(path, data)
+    def _clip_saved(self, event: Event, path: str, size: int) -> None:
         with session_scope() as db:
             for row in (event, db.get_one(Event, event.id)):
-                row.clip_path, row.clip_bytes = path, len(data)
+                row.clip_path, row.clip_bytes = path, size
                 row.attempts = 0  # from here they count analyses
 
     def _retry_later(self, event: Event) -> None:

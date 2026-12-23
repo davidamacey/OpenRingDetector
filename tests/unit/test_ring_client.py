@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,6 +15,7 @@ import httpx
 import pytest
 from ring_doorbell import Auth, Ring, RingError, RingEventListener
 
+from ring_detector import ring_client
 from ring_detector.config import Settings
 from ring_detector.ring_client import RingAccount, sign_in
 
@@ -60,33 +63,60 @@ def test_history_goes_back_as_far_as_asked(account: RingAccount) -> None:
 
 
 def test_a_recording_that_is_not_there_is_not_an_error(
-    account: RingAccount, device: Device
+    account: RingAccount, device: Device, tmp_path: Path
 ) -> None:
     class Missing(Exception):
         status = 404
 
     device.error = RingError("HTTP error with status code 404")
     device.error.__cause__ = Missing()
-    assert asyncio.run(account.clip(1, 5)) is None
+    assert asyncio.run(account.clip(1, 5, tmp_path / "5.mp4")) is None
     Missing.status = 503
     with pytest.raises(RingError):
-        asyncio.run(account.clip(1, 5))
+        asyncio.run(account.clip(1, 5, tmp_path / "5.mp4"))
+
+
+def _cdn(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[httpx.Request], httpx.Response]
+) -> None:
+    client = partial(httpx.AsyncClient, transport=httpx.MockTransport(answer))
+    monkeypatch.setattr(httpx, "AsyncClient", client)
 
 
 def test_a_recording_comes_by_its_share_link_when_the_old_address_fails(
-    account: RingAccount, monkeypatch: pytest.MonkeyPatch
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def get(url: str, **_: Any) -> httpx.Response:
-        request = httpx.Request("GET", url)
-        return httpx.Response(200, content=b"mp4 " + url.encode(), request=request)
+    _cdn(
+        monkeypatch,
+        lambda request: httpx.Response(200, content=b"mp4 " + str(request.url).encode()),
+    )
+    target = tmp_path / "7.mp4"
+    assert asyncio.run(account.clip(1, 7, target)) == len(b"mp4 https://cdn.test/7.mp4")
+    assert target.read_bytes() == b"mp4 https://cdn.test/7.mp4"
+    assert asyncio.run(account.clip(1, 8, tmp_path / "8.mp4")) is None
 
-    monkeypatch.setattr(httpx.AsyncClient, "get", lambda self, url, **kw: _ready(get(url)))
-    assert asyncio.run(account.clip(1, 7)) == b"mp4 https://cdn.test/7.mp4"
-    assert asyncio.run(account.clip(1, 8)) is None
+
+def test_a_dropped_download_is_a_ring_error(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("cdn down", request=request)
+
+    _cdn(monkeypatch, refuse)
+    with pytest.raises(RingError) as err:
+        asyncio.run(account.clip(1, 7, tmp_path / "7.mp4"))
+    assert "cdn.test" not in str(err.value)  # the link is signed
+    assert list(tmp_path.iterdir()) == []
 
 
-async def _ready(value: Any) -> Any:
-    return value
+def test_a_clip_over_the_size_limit_is_not_kept(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(ring_client, "MAX_CLIP_BYTES", 10)
+    _cdn(monkeypatch, lambda _: httpx.Response(200, content=b"x" * 11))
+    with pytest.raises(RingError):
+        asyncio.run(account.clip(1, 7, tmp_path / "7.mp4"))
+    assert list(tmp_path.iterdir()) == []
 
 
 def _connected(account: RingAccount, monkeypatch: pytest.MonkeyPatch) -> Auth:

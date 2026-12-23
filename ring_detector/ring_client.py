@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 USER_AGENT = f"OpenRingDetector/{__version__}"
 KINDS = {"motion", "ding"}
 SIGN_IN_TIMEOUT_S = 30
+MAX_CLIP_BYTES = 500 * 2**20
 
 
 class NotSignedIn(Exception):
@@ -229,8 +230,8 @@ class RingAccount:
     def has_recordings(self, ring_id: int) -> bool:
         return bool(self._device(ring_id).has_subscription)
 
-    async def clip(self, ring_id: int, event_id: int) -> bytes | None:
-        """The recording, or None when Ring has none (yet)."""
+    async def clip(self, ring_id: int, event_id: int, target: Path) -> int | None:
+        """Saves the recording to `target` and says its size, or None when Ring has none (yet)."""
         device = self._device(ring_id)
         try:
             found = await device.async_recording_download(event_id, timeout=60)
@@ -238,11 +239,14 @@ class RingAccount:
             if getattr(err.__cause__, "status", None) != 404:
                 raise
             found = None
+        if found:
+            _replace(target, found)
+            return len(found)
         # In December 2026 Ring answered 404 at that address for clips it had, and served them
         # by the share link that its app uses.
-        return found or await self._shared_clip(device, event_id)
+        return await self._shared_clip(device, event_id, target)
 
-    async def _shared_clip(self, device: Any, event_id: int) -> bytes | None:
+    async def _shared_clip(self, device: Any, event_id: int, target: Path) -> int | None:
         try:
             url = await device.async_recording_url(event_id)
         except RingError as err:
@@ -251,18 +255,44 @@ class RingAccount:
             raise
         if not url:
             return None
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client:
-            response = await client.get(url, follow_redirects=True)
-        if response.status_code == 404:
-            return None
-        if response.is_error:
-            raise RingError(f"clip download answered {response.status_code}")
-        return response.content
+        part = target.with_name(target.name + ".part")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            async with (
+                httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client,
+                client.stream("GET", url, follow_redirects=True) as response,
+            ):
+                if response.status_code == 404:
+                    return None
+                if response.is_error:
+                    raise RingError(f"clip download answered {response.status_code}")
+                size = 0
+                with part.open("wb") as f:
+                    async for chunk in response.aiter_bytes():
+                        size += len(chunk)
+                        if size > MAX_CLIP_BYTES:
+                            raise RingError(f"clip is over {MAX_CLIP_BYTES // 2**20} MB")
+                        f.write(chunk)
+            part.replace(target)
+            return size
+        except httpx.HTTPError as err:
+            # Not the error's text: it holds the signed link.
+            raise RingError(f"clip download: {type(err).__name__}") from err
+        finally:
+            part.unlink(missing_ok=True)
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         """A picture taken now. Battery cameras refuse while they record."""
         picture: bytes | None = await self._device(ring_id).async_get_snapshot(retries=8, delay=2)
         return picture
+
+
+def _replace(target: Path, data: bytes) -> None:
+    """Readers see the old file or the new one, never half of one."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    part.write_bytes(data)
+    part.replace(target)
 
 
 def _battery(value: Any) -> int | None:

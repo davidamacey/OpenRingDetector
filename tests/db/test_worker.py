@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -95,9 +96,11 @@ class Ring:
     def has_recordings(self, ring_id: int) -> bool:
         return True
 
-    async def clip(self, ring_id: int, event_id: int) -> bytes:
+    async def clip(self, ring_id: int, event_id: int, target: Path) -> int:
         self._ask()
-        return b"video"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"video")
+        return 5
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         self._ask()
