@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ring_detector import worker as module
 from ring_detector.config import Settings
 from ring_detector.db import alerts, people, summaries
 from ring_detector.db.models import Event, Notification, Subject, Summary, Visit
@@ -53,7 +54,8 @@ class Writer:
 
 
 @pytest.fixture
-def worker(config: Settings) -> Worker:
+def worker(monkeypatch: pytest.MonkeyPatch, config: Settings) -> Worker:
+    monkeypatch.setattr(module, "Analyzer", lambda settings: None)  # no model is needed here
     return Worker(config)
 
 
