@@ -1,8 +1,7 @@
-<!-- Who it is, what it looks like, and what happens when it comes and goes. -->
+<!-- Who it is, what it looks like, and in one line what happens when it comes and goes. -->
 <script lang="ts">
   import { media, type Example, type SubjectDetail } from '#lib/api/client.js';
-  import { money } from '#lib/format.js';
-  import { onArrival, onDeparture } from '#lib/known.js';
+  import { rulesLine } from '#lib/known.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import Thumb from '../Thumb.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -40,16 +39,7 @@
         <span class="chip chip-success">There since {house.clock.time(subject.here_since)}</span>
       {/if}
     </div>
-    <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-meta">
-      <dt class="text-fg-3">Arrives</dt>
-      <dd>{onArrival(subject)}</dd>
-      <dt class="text-fg-3">Leaves</dt>
-      <dd>{onDeparture(subject)}</dd>
-      {#if subject.pay_on_departure}
-        <dt class="text-fg-3">Pay</dt>
-        <dd>{subject.pay_amount ? `${money(subject.pay_amount)} a visit` : 'Amount not set'}</dd>
-      {/if}
-    </dl>
+    <p class="text-meta text-fg-2">{rulesLine(subject)}</p>
     <div class="mt-auto flex flex-wrap items-center gap-2">
       <button type="button" class="btn-sm" onclick={onedit}>
         <Icon name="pencil" size={14} /> Edit

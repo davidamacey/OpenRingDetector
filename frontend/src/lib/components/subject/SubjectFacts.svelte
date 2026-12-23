@@ -1,4 +1,4 @@
-<!-- The figures at a glance: last seen, visits this month, what is still to pay. -->
+<!-- The figures at a glance: last seen, visits this week and month, what is still to pay. -->
 <script lang="ts">
   import type { SubjectDetail } from '#lib/api/client.js';
   import { ago, money } from '#lib/format.js';
@@ -10,7 +10,7 @@
   const owed = $derived(Number(subject.unpaid_total));
 </script>
 
-<dl class="grid grid-cols-3 gap-2 sm:gap-3">
+<dl class="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
   <div class="surface min-w-0 p-3 sm:p-4">
     <dt class="text-meta text-fg-2">Last seen</dt>
     {#if subject.last_seen_at}
@@ -23,6 +23,10 @@
     {:else}
       <dd class="text-h1 font-semibold">Not yet</dd>
     {/if}
+  </div>
+  <div class="surface min-w-0 p-3 sm:p-4">
+    <dt class="text-meta text-fg-2">Visits this week</dt>
+    <dd class="text-h1 font-semibold tabular-nums">{subject.visits_this_week}</dd>
   </div>
   <div class="surface min-w-0 p-3 sm:p-4">
     <dt class="text-meta text-fg-2">Visits this month</dt>

@@ -8,7 +8,9 @@
   import SubjectExamples from '#lib/components/subject/SubjectExamples.svelte';
   import SubjectFacts from '#lib/components/subject/SubjectFacts.svelte';
   import SubjectHeader from '#lib/components/subject/SubjectHeader.svelte';
-  import SubjectVisits from '#lib/components/subject/SubjectVisits.svelte';
+  import SubjectHistory from '#lib/components/subject/SubjectHistory.svelte';
+  import SubjectPatterns from '#lib/components/subject/SubjectPatterns.svelte';
+  import PayLog from '#lib/components/subject/PayLog.svelte';
   import SubjectForm from '#lib/components/SubjectForm.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -16,7 +18,9 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { Resource } from '#lib/resource.svelte.js';
+  import { house } from '#lib/stores/clock.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import { historyFrom, loadSubjectVisits } from '#lib/visitData.js';
 
   const uuid = $derived(page.params.uuid ?? '');
   const one = $derived.by(() => {
@@ -24,12 +28,21 @@
     return {
       subject: new Resource(() => unwrap(api.GET('/api/subjects/{uuid}', { params }))),
       examples: new Resource(() => unwrap(api.GET('/api/subjects/{uuid}/examples', { params }))),
+      // Six months of visits draw the history strip.
+      visits: new Resource(() => loadSubjectVisits(uuid, historyFrom(house.clock))),
+      stats: new Resource(() =>
+        unwrap(
+          api.GET('/api/subjects/{uuid}/stats', { params: { ...params, query: { weeks: 12 } } })
+        )
+      ),
     };
   });
   const s = $derived(one.subject.data);
   $effect(() => {
     void one.subject.load();
     void one.examples.load();
+    void one.visits.load();
+    void one.stats.load();
   });
   const picture = $derived(one.examples.data?.find((e) => e.positive && e.has_crop));
 
@@ -74,7 +87,15 @@
         onremove={() => (removing = true)}
       />
       <SubjectFacts subject={s} />
-      <SubjectVisits subject={s.uuid} onchange={one.subject.load} />
+      <SubjectHistory
+        name={s.name}
+        last={s.last_seen_at}
+        visits={one.visits.data}
+        error={one.visits.error}
+        onretry={one.visits.load}
+      />
+      <SubjectPatterns stats={one.stats.data} error={one.stats.error} onretry={one.stats.load} />
+      <PayLog subject={s.uuid} name={s.name} totals={one.stats.data?.per_month ?? []} />
       <SubjectClips subject={s.uuid} />
       {#if one.examples.data}
         <SubjectExamples

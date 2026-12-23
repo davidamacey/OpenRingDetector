@@ -1,7 +1,6 @@
 <!-- A vehicle or person the monitor knows, shown by its newest example. -->
 <script lang="ts">
   import { api, media, unwrap, type Subject } from '#lib/api/client.js';
-  import { onArrival, onDeparture } from '#lib/known.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import Thumb from './Thumb.svelte';
@@ -57,10 +56,6 @@
       </p>
     </div>
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-meta">
-      <dt class="text-fg-3">Arrives</dt>
-      <dd>{onArrival(subject)}</dd>
-      <dt class="text-fg-3">Leaves</dt>
-      <dd>{onDeparture(subject)}</dd>
       <dt class="text-fg-3">Last visit</dt>
       <dd>{subject.last_seen_at ? house.clock.when(subject.last_seen_at) : 'None yet'}</dd>
       {#if subject.plate}
