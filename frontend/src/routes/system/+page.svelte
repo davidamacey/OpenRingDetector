@@ -1,6 +1,7 @@
 <script lang="ts">
   import AboutDialog from '#lib/components/shell/AboutDialog.svelte';
   import CopyBlock from '#lib/components/CopyBlock.svelte';
+  import DescriberSettings from '#lib/components/system/DescriberSettings.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { IconName } from '#lib/components/ui/iconRegistry.js';
@@ -95,6 +96,7 @@
       </section>
 
       <div class="grid content-start gap-4">
+        <DescriberSettings />
         <section class="surface p-4" aria-labelledby="storage">
           <h2 id="storage" class="mb-2 text-title font-semibold">Storage</h2>
           <progress
