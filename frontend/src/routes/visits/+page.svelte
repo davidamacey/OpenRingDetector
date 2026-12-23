@@ -63,7 +63,10 @@
 {#snippet nameOne()}<a class="btn" href="/known">See who is known</a>{/snippet}
 
 <PageShell title="Visits">
-  <PageHeader title="Visits" description="When the vehicles and people you know came and went.">
+  <PageHeader
+    title="Visits"
+    description="Each stay of a vehicle or person you named under Known: when it arrived, when it left, and whether you paid."
+  >
     {#snippet actions()}
       <Segmented
         label="Show"
@@ -87,8 +90,8 @@
       icon="wallet"
       title={filter ? 'Everything is paid' : 'No visits yet'}
       description={filter
-        ? undefined
-        : 'A visit starts when a vehicle or person you named shows up in a clip.'}
+        ? 'A visit to pay for shows here after the vehicle or person leaves.'
+        : 'A visit starts when a known vehicle or person arrives on a new clip; old imported clips do not count.'}
       action={filter ? undefined : nameOne}
     />
   {:else}

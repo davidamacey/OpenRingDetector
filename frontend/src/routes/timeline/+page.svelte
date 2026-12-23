@@ -111,7 +111,10 @@
 {#snippet clear()}<a class="btn" href="/timeline">Show all clips</a>{/snippet}
 
 <PageShell title="Timeline" wide>
-  <PageHeader title="Timeline" description="Every clip, newest first." />
+  <PageHeader
+    title="Timeline"
+    description="Every clip from the camera, newest first. Search by what is in it, or open one to see what was found and to name a car or person."
+  />
 
   <div class="mb-5 flex flex-wrap items-center gap-2 md:gap-3">
     <form
