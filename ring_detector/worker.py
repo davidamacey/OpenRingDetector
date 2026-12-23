@@ -13,7 +13,7 @@ import signal
 import threading
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ring_doorbell import RingError
@@ -30,7 +30,7 @@ from ring_detector.services.analysis import Analysis, Analyzer, Known
 from ring_detector.services.pipeline import Pipeline, apply_retention
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Look
-from ring_detector.vision.frames import ClipError
+from ring_detector.vision.frames import ClipError, ClipFrames
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +72,8 @@ class Worker:
         self._wakes = {"events": self._new_event, "ring": self._new_sign_in, "backfill": self._room}
         self._models = threading.Lock()  # one analysis at a time
         self._last_old_done: datetime | None = None
+        # Old clips decoded while the models work on another; at most BACKFILL_AHEAD of them.
+        self._decoded: dict[int, ClipFrames] = {}
         self._old_clip_s: float | None = None  # seconds per old clip, lately
         self._tasks: set[asyncio.Task[Any]] = set()
         self._busy: dict[str, float] = {}  # when each running step began, on the loop's clock
@@ -374,6 +376,8 @@ class Worker:
                 target = self._archive.path(path)
                 size = await self._account.clip(ring_id, ring_event, target, backfill=backfill)
                 if size:
+                    if backfill:  # before the events loop can take it
+                        await asyncio.to_thread(self._decode_ahead, event, target)
                     await asyncio.to_thread(self._clip_saved, event, path, size)
                     return True
                 wait = timedelta(minutes=self._settings.clip_wait_minutes)
@@ -494,7 +498,16 @@ class Worker:
                 log.log(level, "Event %s: %s; trying again later", event.uuid, why)
             row.error, row.next_try_at = why[:500], now() + after
 
+    def _decode_ahead(self, event: Event, clip: Path) -> None:
+        """Decoding takes about half of an old clip's time, and needs no model."""
+        try:
+            frames = self._analyzer.decode(clip)
+        except ClipError:
+            return  # its analysis says so, and ends the event
+        self._decoded[event.id] = frames
+
     def _fail(self, event: Event, why: str) -> None:
+        self._decoded.pop(event.id, None)
         log.warning("Event %s: %s", event.uuid, why)
         with session_scope() as db:
             row = db.get_one(Event, event.id)
@@ -504,8 +517,11 @@ class Worker:
         started = now()
         with session_scope() as db:
             known = people.load_known(db)
+        frames = self._decoded.pop(event.id, None)
+        if frames is None:
+            frames = self._analyzer.decode(self._archive.path(event.clip_path or ""))
         with self._models:
-            analysis = self._analyzer.clip(self._archive.path(event.clip_path or ""), known)
+            analysis = self._analyzer.clip(frames, known)
         self._record(event, analysis)
         log.info("%s: %s in %.1f s", event.uuid, analysis.labels, (now() - started).total_seconds())
         if event.occurred_at < started - ev.STALE:

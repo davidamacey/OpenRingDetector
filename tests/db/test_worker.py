@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import cv2
 import numpy as np
@@ -47,8 +47,14 @@ class Models:
     """Stands in for the Analyzer."""
 
     text = Words()
+    decoded: ClassVar[list[Path]] = []
 
-    def __init__(self, settings: Settings) -> None: ...
+    def __init__(self, settings: Settings) -> None:
+        Models.decoded = []
+
+    def decode(self, path: Path) -> Path:
+        Models.decoded.append(path)
+        return path
 
     def clip(self, *_: Any) -> Analysis:
         return clip([thing("person")], [thing("person")])
@@ -816,11 +822,13 @@ def test_old_clips_are_fetched_ahead_while_one_is_analysed(
 
     asyncio.run(ahead())
     assert ring.fetched == [(0, True), (1, True)]  # newest first; new motion is not theirs
+    assert len(Models.decoded) == 2  # decoded ahead too, while the models work on another
     asyncio.run(worker._next_event())
     assert ring.fetched[-1] == (99, False)  # new motion first
     asyncio.run(ahead())
     assert len(ring.fetched) == 3  # no room yet
     asyncio.run(worker._next_event())
+    assert len(Models.decoded) == 3  # new motion's own; the old clip's was ready
     asyncio.run(ahead())
     assert ring.fetched[-1] == (2, True)
     with session_scope() as db:

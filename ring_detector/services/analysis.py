@@ -136,8 +136,12 @@ class Analyzer:
 
         return FaceReader(self._settings)
 
-    def clip(self, path: Path, known: Known) -> Analysis:
-        return self._analyze(read_clip(path, self._settings.max_frames), known)
+    def decode(self, path: Path) -> ClipFrames:
+        """The frames of a clip worth looking at. No model: it can run while one works."""
+        return read_clip(path, self._settings.max_frames)
+
+    def clip(self, frames: ClipFrames, known: Known) -> Analysis:
+        return self._analyze(frames, known)
 
     def snapshot(self, path: Path, known: Known) -> Analysis:
         image = cv2.imread(str(path))
