@@ -107,7 +107,9 @@
     {/snippet}
   </PageHeader>
 
-  {#if watches.error}<ErrorState message={watches.error} onretry={watches.load} />{/if}
+  {#if watches.error}
+    <div class="mb-4"><ErrorState message={watches.error} onretry={watches.load} /></div>
+  {/if}
   {#if !watches.data}
     {#if !watches.error}<Skeleton shape="rows" count={6} />{/if}
   {:else}
