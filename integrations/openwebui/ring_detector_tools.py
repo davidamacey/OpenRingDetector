@@ -18,6 +18,8 @@ import httpx
 from pydantic import BaseModel, Field
 
 CATEGORIES = ("incident", "wildlife", "known", "person", "vehicle", "animal", "quiet")
+# The same words the app's search takes as one label.
+SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "bus"}
 
 
 class _ToolError(Exception):
@@ -86,15 +88,19 @@ class Tools:
                 "from": (datetime.now(UTC) - timedelta(days=back)).isoformat(),
                 "limit": min(max(int(limit), 1), 30),
             }
-            if query.strip():
-                params["q"] = query.strip()[:200]
+            words = query.strip()[:200]
+            if words:
+                params["q"] = words
             if category:
                 params["category"] = category
             events = (await api.json("/api/events", params))["items"]
             if not events:
                 return f"No matching events in the last {back} days."
-            order = "best match first" if query.strip() else "newest first"
-            return "\n".join([f"{len(events)} events, {order}:", *(_event(api, e) for e in events)])
+            if not words:
+                return "\n".join(
+                    [f"{len(events)} events, newest first:", *(_event(api, e) for e in events)]
+                )
+            return "\n".join(_found(api, events, words))
 
         return await self._run("Searching the camera events", work, __event_emitter__)
 
@@ -266,6 +272,34 @@ def _event(api, event):
     if event["summary"]:
         line += f" {_clean(event['summary'], 300)}"
     return f"{line} [Open]({event['url']}) (id {event['uuid']})"
+
+
+def _found(api, events, words):
+    """The search also returns pictures that merely look like the words: say which those are."""
+    said = f'"{_clean(words, 60)}"'
+    sure = [e for e in events if _says(e, words)]
+    alike = [e for e in events if e not in sure]
+    lines = []
+    if sure:
+        lines.append(f"{len(sure)} events labelled, named or described as {said}:")
+        lines += [_event(api, e) for e in sure]
+    if alike:
+        start = (
+            f"{len(alike)} more"
+            if sure
+            else f"No event is labelled, named or described as {said}. {len(alike)}"
+        )
+        lines.append(f"{start} only look similar in the pictures. Do not count them as {said}:")
+        lines += [_event(api, e) for e in alike]
+    return lines
+
+
+def _says(event, words):
+    word = words.lower()
+    if {word, SINGULAR.get(word, word.removesuffix("s"))} & set(event["labels"]):
+        return True
+    texts = [*event["subjects"], *event["alerts"], event["summary"] or ""]
+    return any(word in text.lower() for text in texts)
 
 
 def _visit(api, visit):

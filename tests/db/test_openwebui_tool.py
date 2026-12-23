@@ -124,3 +124,26 @@ def test_mistakes_are_one_sentence(tool: Any, day: dict[str, str]) -> None:
     assert "Look now" in asyncio.run(tool.show_camera())
     tool.valves.api_key = "wrong"
     assert "refused the token" in asyncio.run(tool.house_status())
+
+
+def test_a_look_alike_is_not_counted_as_a_match(tool: Any, happen: Happen) -> None:
+    looks = "a photo of bear"  # what the search compares pictures with
+    with session_scope() as db:
+        bear = happen(db, 0, clip([thing("bear")]))
+        deer = happen(db, 1, clip([thing("deer")], scene=looks))
+        truck = happen(db, 2, clip([thing("truck")], scene=looks))
+        told = happen(db, 3, clip([thing("person")]))
+        told.summary = "A person photographs a Bear."
+        ids = [str(e.uuid) for e in (bear, told, deer, truck)]
+    sure, doubtful = asyncio.run(tool.find_events("bear")).split("only look similar")
+    assert [i in sure for i in ids] == [True, True, False, False]
+    assert [i in doubtful for i in ids] == [False, False, True, True]
+    assert '"bear"' in sure.splitlines()[0]
+
+
+def test_look_alikes_alone_are_not_a_find(tool: Any, happen: Happen) -> None:
+    with session_scope() as db:
+        happen(db, 0, clip([thing("deer")], scene="a photo of ladder"))
+    text = asyncio.run(tool.find_events("ladder"))
+    assert text.startswith('No event is labelled, named or described as "ladder".')
+    assert "only look similar" in text
