@@ -20,7 +20,9 @@ export type Processing = S['ProcessingOut'];
 export type LlmProvider = S['LlmProviderOut'];
 export type LlmProvidersEdit = S['LlmProvidersEdit'];
 export type CameraOut = S['CameraOut'];
+export type Frame = S['FrameOut'];
 export type ZoneEdit = S['ZoneEdit'];
+export type BoxTeach = S['BoxTeachIn'];
 
 const signedOut: Middleware = {
   onResponse({ response, schemaPath }) {
