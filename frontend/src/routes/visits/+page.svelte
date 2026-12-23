@@ -11,29 +11,26 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import VisitActions from '#lib/components/VisitActions.svelte';
   import { money, span } from '#lib/format.js';
+  import { Pager } from '#lib/pager.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
 
   let filter = $state('');
-  let items = $state.raw<Visit[]>();
-  let next = $state<string | null>(null);
-  let error = $state('');
   let removing = $state<Visit>();
 
-  async function load(cursor?: string) {
-    try {
-      const query = { unpaid: filter === 'unpaid', cursor, limit: 40 };
-      const result = await unwrap(api.GET('/api/visits', { params: { query } }));
-      items = cursor ? [...(items ?? []), ...result.items] : result.items;
-      next = result.next;
-      error = '';
-    } catch (err) {
-      error = (err as Error).message;
-    }
-  }
+  const list = new Pager<Visit>(
+    (cursor, limit) =>
+      unwrap(
+        api.GET('/api/visits', {
+          params: { query: { unpaid: filter === 'unpaid', cursor, limit } },
+        })
+      ),
+    40
+  );
+  const items = $derived(list.items);
   $effect(() => {
     void filter;
-    void load();
+    void list.load();
   });
 
   async function remove(visit: Visit) {
@@ -42,7 +39,7 @@
       const params = { path: { uuid: visit.uuid } };
       await unwrap(api.DELETE('/api/visits/{uuid}', { params }));
       toast.success('Visit deleted');
-      await load();
+      list.remove(visit);
     } catch (err) {
       toast.error((err as Error).message);
     }
@@ -66,7 +63,10 @@
 {#snippet nameOne()}<a class="btn" href="/known">See who is known</a>{/snippet}
 
 <PageShell title="Visits">
-  <PageHeader title="Visits" description="When the vehicles and people you know came and went.">
+  <PageHeader
+    title="Visits"
+    description="Each stay of a vehicle or person you named under Known: when it arrived, when it left, and whether you paid."
+  >
     {#snippet actions()}
       <Segmented
         label="Show"
@@ -80,16 +80,18 @@
     {/snippet}
   </PageHeader>
 
-  {#if error}<div class="mb-4"><ErrorState message={error} onretry={() => load()} /></div>{/if}
+  {#if list.error}<div class="mb-4">
+      <ErrorState message={list.error} onretry={list.retry} />
+    </div>{/if}
   {#if !items}
-    {#if !error}<Skeleton shape="rows" />{/if}
+    {#if !list.error}<Skeleton shape="rows" />{/if}
   {:else if !items.length}
     <EmptyState
       icon="wallet"
       title={filter ? 'Everything is paid' : 'No visits yet'}
       description={filter
-        ? undefined
-        : 'A visit starts when a vehicle or person you named shows up in a clip.'}
+        ? 'A visit to pay for shows here after the vehicle or person leaves.'
+        : 'A visit starts when a known vehicle or person arrives on a new clip; old imported clips do not count.'}
       action={filter ? undefined : nameOne}
     />
   {:else}
@@ -130,7 +132,7 @@
             {#if visit.departure_event}
               <a class="btn-sm" href="/events/{visit.departure_event}">Departure</a>
             {/if}
-            <VisitActions {visit} onchange={() => load()} />
+            <VisitActions {visit} onchange={(v) => list.replace(v)} />
           </div>
           <button
             type="button"
@@ -144,9 +146,9 @@
         </li>
       {/each}
     </ul>
-    {#if next}
+    {#if list.next}
       <div class="py-4 text-center">
-        <button type="button" class="btn" onclick={() => load(next ?? undefined)}>
+        <button type="button" class="btn" disabled={list.more} onclick={list.loadMore}>
           Older visits
         </button>
       </div>

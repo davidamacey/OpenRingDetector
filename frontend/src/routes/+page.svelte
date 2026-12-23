@@ -4,6 +4,7 @@
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
+  import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import VisitActions from '#lib/components/VisitActions.svelte';
@@ -35,7 +36,10 @@
 </script>
 
 <PageShell title="Overview" wide>
-  <h1 class="sr-only">Overview</h1>
+  <PageHeader
+    title="Overview"
+    description="The camera now, who you named is at the house, and the clips worth a look."
+  />
   {#if overview.error}
     <div class="mb-4"><ErrorState message={overview.error} onretry={overview.load} /></div>
   {/if}
@@ -153,7 +157,10 @@
               <div class="flex gap-2"><VisitActions {visit} onchange={overview.load} /></div>
             </div>
           {:else}
-            <p class="text-body text-fg-2">Nobody you know.</p>
+            <p class="text-body text-fg-2">
+              Nobody you named is here. A visit starts when one of them arrives.
+              <a href="/known" class="text-accent-text hover:underline">See who is known</a>
+            </p>
           {/each}
         </section>
 
@@ -182,18 +189,20 @@
           aria-labelledby="day"
         >
           <h2 id="day" class="mb-2 text-title font-semibold">Last 24 hours</h2>
-          <dl class="grid grid-cols-2 gap-x-6">
+          <ul class="grid grid-cols-2 gap-x-6">
             {#each COUNTED as key (key)}
-              <a
-                href="/timeline?category={key}"
-                class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
-              >
-                <Icon name={CATEGORY[key].icon} size={14} class="text-fg-3" />
-                <dt class="flex-1 text-fg-2">{CATEGORY[key].label}</dt>
-                <dd class="font-medium tabular-nums">{view.last_24_hours[key] ?? 0}</dd>
-              </a>
+              <li>
+                <a
+                  href="/timeline?category={key}"
+                  class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
+                >
+                  <Icon name={CATEGORY[key].icon} size={14} class="text-fg-3" />
+                  <span class="flex-1 text-fg-2">{CATEGORY[key].label}</span>
+                  <span class="font-medium tabular-nums">{view.last_24_hours[key] ?? 0}</span>
+                </a>
+              </li>
             {/each}
-          </dl>
+          </ul>
           {#if view.last_event_at}
             <p class="mt-2 text-meta text-fg-3">Last motion {ago(view.last_event_at)}</p>
           {/if}

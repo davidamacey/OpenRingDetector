@@ -31,7 +31,9 @@
       (s) => s.kind === detection.teachable && s.uuid !== detection.subject_uuid
     )
   );
+  // Read again for each box, so a vehicle or person named on another box is offered.
   $effect(() => {
+    void detection.uuid;
     void subjects.load();
   });
 
@@ -49,7 +51,7 @@
       );
       toast.success(
         positive
-          ? `Learned ${subject.name}. Found in ${matches} picture${matches === 1 ? '' : 's'} so far.`
+          ? `Learned ${subject.name}. Found in ${matches} picture${matches === 1 ? '' : 's'} so far; visits start from its next arrival.`
           : `Learned that this is not ${subject.name}.`
       );
       onchange();
@@ -73,6 +75,7 @@
   async function named(subject: Subject) {
     await teach(subject, true);
     naming = false;
+    await subjects.load();
   }
 </script>
 
@@ -102,6 +105,11 @@
     </button>
   </div>
 
+  {#if subjects.error}
+    <p class="mt-3 text-meta text-danger-text" role="alert">
+      The known list cannot be read: {subjects.error}
+    </p>
+  {/if}
   <div class="mt-3 flex flex-wrap gap-2">
     {#if detection.subject_uuid && detection.subject}
       <button
@@ -134,7 +142,7 @@
         onclick={() => (naming = true)}
       >
         <Icon name="plus" size={14} />
-        {detection.subject ? `Another ${thing}` : `Name this ${thing}`}
+        {thing === 'person' ? 'Someone new' : 'A new vehicle'}
       </button>
     {/if}
     <button type="button" class="btn-sm" disabled={busy} onclick={findSimilar}>

@@ -10,6 +10,7 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import { system } from '#lib/stores/house.svelte.js';
   import { session } from '#lib/stores/session.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
 
   let { children }: { children: Snippet } = $props();
 
@@ -39,7 +40,7 @@
         class="flex flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2 md:px-6"
       >
         <span class="mr-auto flex items-center gap-2 text-title font-semibold md:hidden">
-          <img src="/favicon.svg" alt="" class="size-6 rounded-chip" /> Ring Detector
+          <img src="/favicon.svg" alt="" class="size-6 rounded-chip" /> OpenRingDetector
         </span>
         <StatusChips />
         {#if session.required}
@@ -48,7 +49,10 @@
             class="btn-sm btn-ghost btn-icon"
             aria-label="Sign out"
             title="Sign out"
-            onclick={() => session.signOut()}
+            onclick={async () => {
+              const failed = await session.signOut();
+              if (failed) toast.error(`Not signed out: ${failed}`);
+            }}
           >
             <Icon name="log-out" size={14} />
           </button>

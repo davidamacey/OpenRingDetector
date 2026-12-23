@@ -8,7 +8,6 @@
   export interface SegmentOption {
     value: string;
     label: string;
-    disabled?: boolean;
   }
 
   let {
@@ -30,17 +29,16 @@
   $effect(() => centre(box?.querySelector<HTMLElement>(`[data-value="${value}"]`)));
 
   function onkeydown(e: KeyboardEvent) {
-    const enabled = options.filter((o) => !o.disabled);
-    const at = enabled.findIndex((o) => o.value === value);
+    const at = options.findIndex((o) => o.value === value);
     const next = {
-      ArrowRight: (at + 1) % enabled.length,
-      ArrowLeft: (at - 1 + enabled.length) % enabled.length,
+      ArrowRight: (at + 1) % options.length,
+      ArrowLeft: (at - 1 + options.length) % options.length,
       Home: 0,
-      End: enabled.length - 1,
+      End: options.length - 1,
     }[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    const target = enabled[next].value;
+    const target = options[next].value;
     onchange(target);
     const host = e.currentTarget as HTMLElement;
     queueMicrotask(() => host.querySelector<HTMLElement>(`[data-value="${target}"]`)?.focus());
@@ -67,8 +65,7 @@
         data-value={o.value}
         aria-checked={o.value === value}
         tabindex={o.value === value ? 0 : -1}
-        disabled={o.disabled}
-        class="inline-flex h-7 shrink-0 items-center justify-center rounded-chip px-2.5 text-control whitespace-nowrap disabled:opacity-50 focus-visible:-outline-offset-2 max-md:h-11 max-md:min-w-11 pointer-coarse:h-11 pointer-coarse:min-w-11 {o.value ===
+        class="inline-flex h-7 shrink-0 items-center justify-center rounded-chip px-2.5 text-control whitespace-nowrap focus-visible:-outline-offset-2 max-md:h-11 max-md:min-w-11 pointer-coarse:h-11 pointer-coarse:min-w-11 {o.value ===
         value
           ? 'bg-accent-soft text-accent-text shadow-[inset_0_0_0_1px_var(--color-accent-line)]'
           : 'text-fg-2 hover:bg-surface-3 hover:text-fg-1'}"

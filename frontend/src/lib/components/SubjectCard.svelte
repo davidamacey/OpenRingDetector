@@ -28,6 +28,20 @@
   const face = $derived(
     subject.examples ? examples.data?.find((e) => e.positive && e.has_crop) : undefined
   );
+
+  // What happens on each new clip it is recognised in, as the owner set it.
+  const arrives = $derived(
+    subject.notify_arrival ? 'A visit starts and you are told' : 'A visit starts, no message'
+  );
+  const leaves = $derived(
+    [
+      subject.notify_departure ? 'The visit ends and you are told' : 'The visit ends, no message',
+      subject.pay_on_departure &&
+        `then a reminder to pay${subject.pay_amount ? ` ${money(subject.pay_amount)}` : ''}`,
+    ]
+      .filter(Boolean)
+      .join(', ')
+  );
 </script>
 
 <article class="surface flex flex-col overflow-hidden">
@@ -56,18 +70,12 @@
       </p>
     </div>
     <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-meta">
-      <dt class="text-fg-3">Last seen</dt>
-      <dd>{subject.last_seen_at ? house.clock.when(subject.last_seen_at) : 'Never'}</dd>
-      <dt class="text-fg-3">Alerts</dt>
-      <dd>
-        {[subject.notify_arrival && 'Arrival', subject.notify_departure && 'Departure']
-          .filter(Boolean)
-          .join(', ') || 'None'}
-      </dd>
-      {#if subject.pay_on_departure}
-        <dt class="text-fg-3">Pay</dt>
-        <dd>{money(subject.pay_amount) || 'Yes'} after each visit</dd>
-      {/if}
+      <dt class="text-fg-3">Arrives</dt>
+      <dd>{arrives}</dd>
+      <dt class="text-fg-3">Leaves</dt>
+      <dd>{leaves}</dd>
+      <dt class="text-fg-3">Last visit</dt>
+      <dd>{subject.last_seen_at ? house.clock.when(subject.last_seen_at) : 'None yet'}</dd>
       {#if subject.plate}
         <dt class="text-fg-3">Plate</dt>
         <dd class="font-mono">{subject.plate}</dd>

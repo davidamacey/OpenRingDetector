@@ -46,6 +46,9 @@
   const detection = $derived(frame?.detections.find((d) => d.uuid === selected));
   // Small boxes go on top, or a large one would cover them.
   const boxes = $derived([...(frame?.detections ?? [])].sort((a, b) => b.w * b.h - a.w * a.h));
+  // The cars and people in this picture, which can be named.
+  const nameable = $derived((frame?.detections ?? []).filter((d) => d.teachable));
+  const anyNameable = $derived(e?.frames.some((f) => f.detections.some((d) => d.teachable)));
   const stored = $derived((e?.frames ?? []).flatMap((f, i) => (f.available ? [i] : [])));
   const place = $derived(stored.indexOf(at));
   // Doorbells record square or tall pictures, cameras wide ones.
@@ -275,7 +278,7 @@
             {/if}
             {#if boxes.length && !playing}
               <p class="text-meta text-fg-2 max-sm:w-full sm:ml-auto">
-                Select a box to name it or find it in other clips.
+                Select a box to say who it is or find it in other clips.
               </p>
             {/if}
           </div>
@@ -331,6 +334,28 @@
               onchange={() => void event.load()}
             />
           </div>
+        {/if}
+
+        {#if !detection && !playing && anyNameable}
+          <section class="surface p-4 sm:max-lg:col-span-2" aria-labelledby="who">
+            <h2 id="who" class="mb-1 text-title font-semibold">Who is this?</h2>
+            <p class="mb-3 text-meta text-fg-2">
+              Select a car or person to say it is one of the known, or to name someone new. A
+              vehicle named here is watched for from the next clip on.
+            </p>
+            {#if nameable.length}
+              <div class="flex flex-wrap gap-2">
+                {#each nameable as d (d.uuid)}
+                  <button type="button" class="btn-sm" onclick={() => (selected = d.uuid)}>
+                    <Icon name={d.teachable === 'person' ? 'user' : 'car'} size={14} />
+                    {d.subject ?? d.label.charAt(0).toUpperCase() + d.label.slice(1)}
+                  </button>
+                {/each}
+              </div>
+            {:else}
+              <p class="text-meta text-fg-2">No car or person in this picture; try another one.</p>
+            {/if}
+          </section>
         {/if}
 
         <section class="surface p-4" aria-labelledby="what">

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, unwrap, type Watch } from '#lib/api/client.js';
+  import { api, unwrap, type Subject, type Watch } from '#lib/api/client.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Modal from '#lib/components/Modal.svelte';
   import WatchForm from '#lib/components/WatchForm.svelte';
@@ -18,8 +18,10 @@
 
   const watches = new Resource(() => unwrap(api.GET('/api/watches')));
   const sent = new Resource(() => unwrap(api.GET('/api/notifications')));
+  const subjects = new Resource(() => unwrap(api.GET('/api/subjects')));
   $effect(() => {
     void watches.load();
+    void subjects.load();
     return sent.poll(20);
   });
 
@@ -44,6 +46,13 @@
     if (w.kind === 'ding') return 'Someone presses the button';
     const what = w.prompt ? w.prompt.replace(/^a photo of /, '') : w.label;
     return `${what.charAt(0).toUpperCase()}${what.slice(1)}, at least ${Math.round(w.threshold * 100)}% sure`;
+  }
+
+  function comings(subject: Subject): string {
+    const told = [subject.notify_arrival && 'arrives', subject.notify_departure && 'leaves'];
+    const when = told.filter(Boolean).join(' and ');
+    const pay = subject.pay_on_departure ? ', with a reminder to pay' : '';
+    return when ? `You are told when it ${when}${pay}` : `No message${pay}`;
   }
 
   async function toggle(w: Watch) {
@@ -95,7 +104,7 @@
 <PageShell title="Alerts">
   <PageHeader
     title="Alerts"
-    description="What to be told about. Arrivals and departures are set per vehicle or person, under Known."
+    description="What to be told about on any new clip: a bear, snow, an accident, the doorbell. Arrivals and departures of the vehicles and people you named are set under Known."
   >
     {#snippet actions()}
       <button type="button" class="btn" disabled={testing} onclick={test}>
@@ -180,7 +189,37 @@
     </ul>
   {/if}
 
-  <h2 class="mt-8 mb-3 text-title font-semibold">Sent</h2>
+  {#if subjects.data?.length}
+    <section class="mt-8" aria-labelledby="comings">
+      <h2 id="comings" class="text-title font-semibold">Arrivals and departures</h2>
+      <p class="mb-3 text-meta text-fg-2">Set for each vehicle or person under Known.</p>
+      <ul class="surface divide-y divide-line">
+        {#each subjects.data as subject (subject.uuid)}
+          <li>
+            <a href="/known" class="flex items-center gap-3 p-3 hover:bg-surface-2">
+              <Icon
+                name={subject.kind === 'vehicle' ? 'car' : 'user'}
+                size={18}
+                class="mr-2 {subject.notify_arrival || subject.notify_departure
+                  ? 'text-accent-text'
+                  : 'text-fg-3'}"
+              />
+              <span class="min-w-0 flex-1">
+                <span class="block text-body font-medium">{subject.name}</span>
+                <span class="block text-meta text-fg-2">{comings(subject)}</span>
+              </span>
+              <Icon name="chevron-right" size={14} class="text-fg-3" />
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  <h2 class="mt-8 text-title font-semibold">Sent</h2>
+  <p class="mb-3 text-meta text-fg-2">
+    Every message to your phone or email. Only new clips send one; imported old clips never do.
+  </p>
   {#if sent.data?.length}
     <ul class="surface divide-y divide-line">
       {#each sent.data as n (n.uuid)}
@@ -210,7 +249,7 @@
     <EmptyState
       icon="send"
       title="Nothing sent yet"
-      description="Every message to your phone or by email is listed here. Send a test to see one arrive."
+      description="Send a test to see one arrive on your phone."
     />
   {:else if sent.error}
     <ErrorState message={sent.error} onretry={sent.load} />

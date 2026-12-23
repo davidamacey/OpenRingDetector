@@ -1,6 +1,6 @@
 {
   "name": "OpenRingDetector",
-  "short_name": "Ring",
+  "short_name": "OpenRingDetector",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#09090b",

@@ -66,7 +66,7 @@
 <PageShell title="Known vehicles and people">
   <PageHeader
     title="Known vehicles and people"
-    description="To add one, open a clip it is in, select its box and name it. One example is enough to start; correct mistakes the same way."
+    description="The vehicles and people you named. When one arrives on a new clip a visit starts, and you are told as you chose here. To add one, open a clip it is in and select it."
   >
     {#snippet actions()}{#if subjects.data?.length}{@render choose()}{/if}{/snippet}
   </PageHeader>
@@ -79,8 +79,8 @@
   {:else if !subjects.data.length}
     <EmptyState
       icon="car"
-      title="Nobody yet"
-      description="Name the housekeeper's car once and you are told every time it arrives and leaves."
+      title="Nobody named yet"
+      description="Open a clip with the housekeeper's car, select the car and choose A new vehicle. From then on you are told each time it arrives and leaves."
       action={choose}
     />
   {:else}
