@@ -16,7 +16,7 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
-  import { FILTERS } from '#lib/events.js';
+  import { dayHref, FILTERS, foldQuiet, isQuiet, quietRun } from '#lib/events.js';
   import { Pager } from '#lib/pager.svelte.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
@@ -96,6 +96,9 @@
     return () => watcher.disconnect();
   }
 
+  // Runs of quiet clips opened by the reader, by their first clip.
+  let unfolded = $state<string[]>([]);
+
   const days = $derived.by(() => {
     const groups: { key: string; title: string; items: CabinEvent[] }[] = [];
     for (const e of items ?? []) {
@@ -153,7 +156,7 @@
       <Icon name="star" size={14} /> Kept
     </button>
     <label class="flex items-center gap-2 text-meta text-fg-2">
-      Up to
+      Go to day
       <input
         class="input w-auto"
         type="date"
@@ -199,14 +202,42 @@
   {:else}
     {#each days as group (group.key)}
       <section class="mb-6 {list.busy ? 'opacity-60' : ''}" aria-labelledby="day-{group.key}">
-        <h2
-          id="day-{group.key}"
-          class="sticky top-0 z-10 -mx-1 mb-2 bg-surface-0/95 px-1 py-2 text-title font-semibold"
+        <div
+          class="sticky top-0 z-10 -mx-1 mb-2 flex items-center justify-between gap-3 bg-surface-0/95 px-1 py-2"
         >
-          {group.title}
-        </h2>
+          <h2 id="day-{group.key}" class="text-title font-semibold">{group.title}</h2>
+          <a
+            href={dayHref(group.key)}
+            class="flex items-center gap-0.5 text-body text-accent-text hover:underline max-md:min-h-11 pointer-coarse:min-h-11"
+          >
+            Open the day <Icon name="chevron-right" size={14} />
+          </a>
+        </div>
         <div class="card-grid">
-          {#each group.items as event (event.uuid)}<EventCard {event} />{/each}
+          {#each foldQuiet(group.items, isQuiet) as row (row.kind === 'clip' ? row.event.uuid : `q-${row.events[0].uuid}`)}
+            {#if row.kind === 'clip'}
+              <EventCard event={row.event} />
+            {:else if unfolded.includes(row.events[0].uuid)}
+              {#each row.events as event (event.uuid)}<EventCard {event} />{/each}
+            {:else}
+              <button
+                type="button"
+                class="col-span-full flex items-center gap-3 rounded-card border border-dashed border-line-strong px-3 py-2.5 text-left text-body text-fg-2 hover:bg-surface-1 max-md:min-h-11"
+                aria-expanded="false"
+                onclick={() => (unfolded = [...unfolded, row.events[0].uuid])}
+              >
+                <Icon name="minus" size={16} class="text-fg-3" />
+                <span class="flex-1">
+                  {quietRun(
+                    row.events.length,
+                    house.clock.time(row.events.at(-1)!.occurred_at),
+                    house.clock.time(row.events[0].occurred_at)
+                  )}
+                </span>
+                <span class="text-meta text-accent-text">Show</span>
+              </button>
+            {/if}
+          {/each}
         </div>
       </section>
     {/each}
