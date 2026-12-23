@@ -22,7 +22,7 @@ depends_on = None
 def upgrade() -> None:
     # events.latest_pictures. Built in the upgrade's transaction: the app is not serving then.
     op.create_index(
-        "ix_events_camera_pictured",
+        op.f("ix_events_camera_pictured"),
         "events",
         ["camera_id", sa.text("occurred_at DESC"), sa.text("id DESC")],
         postgresql_where=sa.text("poster_frame_id IS NOT NULL"),

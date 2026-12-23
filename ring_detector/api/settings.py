@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
+from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
-import numpy as np
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from sqlalchemy.exc import IntegrityError
 
 from ring_detector import __version__
 from ring_detector.api import present, schemas
@@ -16,15 +16,11 @@ from ring_detector.api.auth import COOKIE, session_value, signed_in
 from ring_detector.api.deps import Config, Db, SignInLimit, Text, found
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
-from ring_detector.db.models import Watch
-from ring_detector.services import describe, notify, pipeline, ring_sign_in, status
+from ring_detector.services import describe, notify, ring_sign_in, status, watches
 
 log = logging.getLogger(__name__)
 router = APIRouter()
 open_router = APIRouter(tags=["session"])
-
-TRY_FRAMES = 3000
-SCENE_QUESTION = ("kind", "prompt", "contrast", "threshold")
 
 
 @open_router.get("/session")
@@ -65,58 +61,40 @@ def list_watches(db: Db) -> list[schemas.WatchOut]:
 
 @router.post("/watches", status_code=201, tags=["alerts"])
 def add_watch(new: schemas.WatchEdit, db: Db) -> schemas.WatchOut:
-    _check(new)
-    return _save(db, Watch(**new.model_dump()))
+    with _refusals():
+        watch = watches.add(db, new.model_dump())
+    return schemas.WatchOut.model_validate(watch)
 
 
 @router.put("/watches/{uuid}", tags=["alerts"])
 def edit_watch(uuid: UUID, edit: schemas.WatchEdit, db: Db) -> schemas.WatchOut:
-    _check(edit)
     watch = found(alerts.get_watch(db, uuid), "alert", uuid)
-    values = edit.model_dump()
-    # "True now" belongs to the old question; the new one starts from false.
-    if any(values[k] != getattr(watch, k) for k in SCENE_QUESTION):
-        watch.scene_on = False
-    for key, value in values.items():
-        setattr(watch, key, value)
-    return _save(db, watch)
+    with _refusals():
+        watch = watches.edit(db, watch, edit.model_dump())
+    return schemas.WatchOut.model_validate(watch)
 
 
 @router.delete("/watches/{uuid}", status_code=204, tags=["alerts"])
 def delete_watch(uuid: UUID, db: Db) -> None:
-    db.delete(found(alerts.get_watch(db, uuid), "alert", uuid))
+    watches.delete(db, found(alerts.get_watch(db, uuid), "alert", uuid))
 
 
 @router.post("/watches/try", tags=["alerts"])
 def try_watch(given: schemas.WatchTry, db: Db, text: Text) -> list[schemas.WatchTryHit]:
     """How the words score on recent clips, best first, to choose a threshold before saving."""
-    texts = pipeline.watch_texts(Watch(**given.model_dump()), text())
-    frames: dict[int, list[np.ndarray]] = {}
-    for event_id, vector in ev.recent_vectors(db, TRY_FRAMES, crops=given.kind == "object"):
-        frames.setdefault(event_id, []).append(vector)
-    score = pipeline.scene_score if given.kind == "scene" else pipeline.thing_score
-    scored = [(score(np.stack(v), texts), event_id) for event_id, v in frames.items()]
-    best = sorted(scored, reverse=True)[:12]
-    rows = ev.events_by_id(db, [i for _, i in best])
-    shown = present.events(db, [rows[i] for _, i in best])
-    return [schemas.WatchTryHit(score=s, event=e) for (s, _), e in zip(best, shown, strict=True)]
+    hits = watches.try_words(db, given.model_dump(), text())
+    shown = present.events(db, [e for _, e in hits])
+    return [schemas.WatchTryHit(score=s, event=e) for (s, _), e in zip(hits, shown, strict=True)]
 
 
-def _check(watch: schemas.WatchEdit) -> None:
-    if watch.kind == "scene" and not watch.prompt:
-        raise HTTPException(422, "Describe what the picture should show")
-    if watch.kind == "object" and not (watch.label or watch.prompt):
-        raise HTTPException(422, "Say what to look for")
-
-
-def _save(db: Db, watch: Watch) -> schemas.WatchOut:
-    db.add(watch)
+@contextlib.contextmanager
+def _refusals() -> Iterator[None]:
     try:
-        db.flush()
-    except IntegrityError as err:
-        raise HTTPException(409, f"There is already an alert called {watch.name}") from err
-    db.refresh(watch)
-    return schemas.WatchOut.model_validate(watch)
+        yield
+    except watches.Incomplete as err:
+        raise HTTPException(422, str(err)) from err
+    except watches.NameTaken as err:
+        raise HTTPException(409, str(err)) from err
 
 
 # --- Channels ---

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import shutil
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -15,8 +15,9 @@ from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.services import describe, notify
+from ring_detector.services.days import now
 from ring_detector.services.pipeline import span
-from ring_detector.vision import clip, detector
+from ring_detector.vision import clip, detector, onnx
 
 State = Literal["ok", "todo", "off", "error"]
 RingStep = Literal["sign_in", "sign_in_again", "connecting", "connected", "offline"]
@@ -56,7 +57,7 @@ def checks(db: Session, settings: Settings) -> list[Check]:
         _worker(db),
         _ring(db, settings),
         *_backlog_line(db),
-        _models(settings),
+        _models(db, settings),
         _notifications(settings),
         _vehicle(db),
         _descriptions(settings),
@@ -66,7 +67,7 @@ def checks(db: Session, settings: Settings) -> list[Check]:
 
 def worker_alive(db: Session) -> bool:
     beat = alerts.get_state(db, "heartbeat")
-    return bool(beat and (datetime.now(UTC) - beat.updated_at).total_seconds() < 90)
+    return bool(beat and (now() - beat.updated_at).total_seconds() < 90)
 
 
 def _worker(db: Session) -> Check:
@@ -79,7 +80,7 @@ def _worker(db: Session) -> Check:
 
 def backlog(db: Session) -> Backlog | None:
     """The old events from Ring's history (`ringd history`), while any of them waits."""
-    counts = ev.backlog(db, datetime.now(UTC))
+    counts = ev.backlog(db, now())
     if counts is None:
         return None
     pace = alerts.get_state(db, "backfill")
@@ -125,7 +126,7 @@ def _ring(db: Session, settings: Settings) -> Check:
     return Check("ring", "Ring account", state, detail, help_text)
 
 
-def _models(settings: Settings) -> Check:
+def _models(db: Session, settings: Settings) -> Check:
     names = [detector.MODEL, clip.VISION_MODEL, clip.TEXT_MODEL, clip.TOKENIZER]
     missing = [n for n in names if not (settings.models_dir / n).is_file()]
     if missing:
@@ -136,8 +137,28 @@ def _models(settings: Settings) -> Check:
             "Missing: " + ", ".join(missing),
             "bash scripts/download_models.sh",
         )
-    where = "graphics card" if settings.onnx_device == "cuda" else "processor, no graphics memory"
-    return Check("models", "Vision models", "ok", f"Loaded on the {where}")
+    return _where_models_run(db)
+
+
+def _where_models_run(db: Session) -> Check:
+    """As the worker reported: the API opens none of them and has no ONNX_DEVICE of its own."""
+    saved = alerts.get_state(db, "models")
+    if saved is None:
+        detail = "The monitor has not reported yet where they run"
+        return Check("models", "Vision models", "todo", detail)
+    if saved.value["device"] != "cuda":
+        return Check("models", "Vision models", "ok", "Loaded on the processor, no graphics memory")
+    got: dict[str, str] = saved.value["models"]
+    fell_back = [name for name, provider in got.items() if provider != onnx.CUDA]
+    if fell_back:
+        return Check(
+            "models",
+            "Vision models",
+            "error",
+            "On the processor, not the graphics card: " + ", ".join(fell_back),
+            "docker compose logs worker",
+        )
+    return Check("models", "Vision models", "ok", "Loaded on the graphics card")
 
 
 def _phone_address(settings: Settings) -> str:
@@ -158,7 +179,7 @@ def _ntfy_problem(settings: Settings) -> tuple[str, str] | None:
     if settings.ntfy_url.rstrip("/").endswith("/" + EXAMPLE_TOPIC):
         return (
             f"The ntfy topic is {EXAMPLE_TOPIC}, which anyone can guess and then read your alerts",
-            "Set NTFY_TOPIC in .env to a name of your own: openssl rand -hex 8",
+            "Set NTFY_TOPIC in .env to a name of your own: openssl rand -hex 16",
         )
     if urlsplit(settings.ntfy_url).hostname == SHARED_NTFY and not settings.ntfy_token:
         return (

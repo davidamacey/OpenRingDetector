@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from ring_detector.config import get_settings
@@ -28,3 +28,8 @@ def session_scope() -> Iterator[Session]:
     """Commits on success, rolls back on error."""
     with sessionmaker(get_engine(), expire_on_commit=False).begin() as session:
         yield session
+
+
+def ping(db: Session) -> None:
+    """Raises when the database does not answer."""
+    db.execute(text("SELECT 1"))

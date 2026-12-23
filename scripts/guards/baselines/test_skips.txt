@@ -1,4 +1,4 @@
 # key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
-tests/conftest.py	1	adopted: existed when the guard landed; fix and run --tighten
-tests/test_models.py	1	adopted: existed when the guard landed; fix and run --tighten
-tests/unit/test_setup.py	1	adopted: existed when the guard landed; fix and run --tighten
+tests/conftest.py	1	database tests skip on a machine without PostgreSQL; with CI=1 they fail instead
+tests/test_models.py	1	the models tier needs the downloaded ONNX files, which CI does not fetch
+tests/unit/test_setup.py	1	a read-only folder cannot be tested as root, which can write anywhere

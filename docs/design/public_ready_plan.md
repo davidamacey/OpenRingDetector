@@ -168,6 +168,8 @@ Merge order: G, P, T (without T1), D, then C. T1 and C3 come after the other lan
 - **C4.** Check whether `docs/design/summaries_plan.md` uses `worth_telling`, `visits_between` and
   `by_keys`. If it does, leave them and say so in the plan. If not, delete each with its tests and
   add parity-ledger rows.
+  Checked: all three stay. The unbuilt lanes of the summaries plan use them: `by_keys` for the alert
+  update, `worth_telling` for the 120 clips of a day, `visits_between` for the day's visits.
 - **C5.** In `[tool.mypy]`, set `ignore_missing_imports` per module (`ring_doorbell.*`,
   `onnxruntime.*`, `fast_alpr.*`, `pgvector.*`) and remove the `arg-type` override for
   `api.present` by narrowing the Literals.

@@ -56,7 +56,7 @@ an https name, add it to `ALLOWED_HOSTS`. The rule is Starlette's `TrustedHostMi
 ## The ntfy topic is a secret
 
 Anyone who knows `NTFY_TOPIC` and can reach the server can read every alert and its picture. Choose
-a long random topic (`openssl rand -hex 8`). The app never writes the topic into the notifications
+a long random topic (`openssl rand -hex 16`). The app never writes the topic into the notifications
 list, the logs or an API answer: a refused send is reported as "ntfy answered 403", an unreachable
 server as "ntfy cannot be reached (ConnectError)".
 

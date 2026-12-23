@@ -18,6 +18,13 @@ from pydantic import (
 )
 
 Category = Literal["incident", "wildlife", "known", "person", "vehicle", "animal", "quiet"]
+# The stored values of text columns; Pydantic checks them when it builds a response.
+EventKind = Literal["motion", "ding"]
+EventStatus = Literal["pending", "done", "failed"]
+DescribeStatus = Literal["none", "pending", "done", "failed"]
+Incident = Literal["none", "possible", "likely"]
+SubjectKind = Literal["vehicle", "person"]
+DepartureReason = Literal["seen_leaving", "gone", "timeout", "manual"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
 Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
@@ -43,15 +50,15 @@ class EventOut(Out):
     uuid: UUID
     camera: str
     camera_uuid: UUID
-    kind: Literal["motion", "ding"]
+    kind: EventKind
     occurred_at: datetime
-    status: Literal["pending", "done", "failed"]
+    status: EventStatus
     category: Category
     labels: dict[str, int]
     subjects: list[str]
     alerts: list[str] = Field(description="Alerts it set off")
     summary: str | None = Field(description="From the vision model, else Ring's own description")
-    incident: Literal["none", "possible", "likely"] | None
+    incident: Incident | None
     important: bool
     starred: bool
     has_clip: bool
@@ -117,7 +124,7 @@ class EventDetail(EventOut):
     error: str | None
     ring_description: str | None
     described_by: str | None
-    describe_status: Literal["none", "pending", "done", "failed"]
+    describe_status: DescribeStatus
     frames: list[FrameOut]
     visits: list[VisitSpan] = Field(
         description="Visits of those seen in the clip that were going on at its time"
@@ -147,7 +154,7 @@ class UnnamedSighting(BaseModel):
 class SubjectOut(Out):
     uuid: UUID
     name: str
-    kind: Literal["vehicle", "person"]
+    kind: SubjectKind
     description: str
     plate: str
     notify_arrival: bool
@@ -192,7 +199,7 @@ class SubjectStats(BaseModel):
 
 class SubjectEdit(BaseModel):
     name: Name
-    kind: Literal["vehicle", "person"] = "vehicle"
+    kind: SubjectKind = "vehicle"
     description: Label = ""
     plate: Annotated[str, StringConstraints(strip_whitespace=True, max_length=12)] = ""
     notify_arrival: bool = True
@@ -226,7 +233,7 @@ class VisitOut(Out):
     arrived_at: datetime
     last_seen_at: datetime
     departed_at: datetime | None
-    departure_reason: Literal["seen_leaving", "gone", "timeout", "manual"] | None
+    departure_reason: DepartureReason | None
     minutes: int
     payment_due: bool
     amount: Decimal | None
