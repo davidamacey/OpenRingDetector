@@ -17,6 +17,7 @@
   import Segmented from '#lib/components/ui/Segmented.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { FILTERS } from '#lib/events.js';
+  import { Pager } from '#lib/pager.svelte.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
 
@@ -35,13 +36,8 @@
   });
   const who = $derived(subjects.data?.find((s) => s.uuid === subject)?.name ?? 'one of the known');
 
-  let typed = $state('');
-  let items = $state.raw<CabinEvent[]>();
-  let next = $state<string | null>(null);
-  let error = $state('');
-  let more = $state(false);
-  let busy = $state(false);
-  let turn = 0;
+  // What is typed follows the address, and can be changed before it is searched for.
+  let typed = $derived(words);
 
   function set(changes: Record<string, string>) {
     const url = new URL(page.url.href);
@@ -52,69 +48,48 @@
     void goto(url, { reset: false });
   }
 
-  function query(cursor?: string) {
-    const until = day ? house.clock.endOfDay(day) : undefined;
-    return {
-      category: (category || undefined) as Category | undefined,
-      q: words || undefined,
-      to: until,
-      starred: starred || undefined,
-      subject: subject || undefined,
-      cursor,
-      limit: 36,
-    };
-  }
+  const list = new Pager<CabinEvent>(
+    (cursor, limit) =>
+      unwrap(
+        api.GET('/api/events', {
+          params: {
+            query: {
+              category: (category || undefined) as Category | undefined,
+              q: words || undefined,
+              to: day ? house.clock.endOfDay(day) : undefined,
+              starred: starred || undefined,
+              subject: subject || undefined,
+              cursor,
+              limit,
+            },
+          },
+        })
+      ),
+    36
+  );
+  const items = $derived(list.items);
 
-  async function load() {
-    const mine = ++turn;
-    busy = true;
-    try {
-      const result = await unwrap(api.GET('/api/events', { params: { query: query() } }));
-      if (mine !== turn) return;
-      ({ items, next } = result);
-      error = '';
-    } catch (err) {
-      if (mine === turn) error = (err as Error).message;
-    }
-    if (mine === turn) busy = false;
-  }
-
-  async function loadMore() {
-    if (!next || more) return;
-    more = true;
-    const mine = turn;
-    try {
-      const result = await unwrap(api.GET('/api/events', { params: { query: query(next) } }));
-      if (mine === turn) {
-        items = [...(items ?? []), ...result.items];
-        next = result.next;
-      }
-    } catch (err) {
-      error = (err as Error).message;
-    }
-    more = false;
-  }
-
+  // Runs again only when a filter in the address changes.
   $effect(() => {
-    typed = words;
-    void load();
+    void [category, words, day, starred, subject, house.clock];
+    void list.load();
   });
 
-  // Coming back from a clip puts the reader where they were, older clips included.
+  // Coming back from a clip puts the reader where they were, older clips included, then reads
+  // the list again so a clip starred or named meanwhile shows it.
   beforeNavigate(() => {
-    if (items) left = { href: page.url.href, items, next, y: scrollY };
+    if (list.items) left = { href: page.url.href, items: list.items, next: list.next, y: scrollY };
   });
   afterNavigate(async ({ type }) => {
     if (type !== 'popstate' || left?.href !== page.url.href) return;
-    turn++;
-    busy = false;
-    ({ items, next } = left);
+    list.restore(left);
     await tick();
     scrollTo(0, left.y);
+    void list.refresh();
   });
 
   function whenVisible(node: HTMLElement) {
-    const watcher = new IntersectionObserver((e) => e[0].isIntersecting && void loadMore(), {
+    const watcher = new IntersectionObserver((e) => e[0].isIntersecting && void list.loadMore(), {
       rootMargin: '600px',
     });
     watcher.observe(node);
@@ -197,9 +172,11 @@
     {/if}
   </div>
 
-  {#if error}<div class="mb-4"><ErrorState message={error} onretry={load} /></div>{/if}
+  {#if list.error}<div class="mb-4">
+      <ErrorState message={list.error} onretry={list.retry} />
+    </div>{/if}
   {#if !items}
-    {#if !error}<Skeleton shape="cards" count={12} />{/if}
+    {#if !list.error}<Skeleton shape="cards" count={12} />{/if}
   {:else if !items.length}
     <EmptyState
       icon="film"
@@ -213,12 +190,12 @@
     />
   {:else if words}
     <p class="mb-3 text-meta text-fg-2">Best match first</p>
-    <div class="card-grid {busy ? 'opacity-60' : ''}" aria-busy={busy}>
+    <div class="card-grid {list.busy ? 'opacity-60' : ''}" aria-busy={list.busy}>
       {#each items as event (event.uuid)}<EventCard {event} withDay />{/each}
     </div>
   {:else}
     {#each days as group (group.key)}
-      <section class="mb-6 {busy ? 'opacity-60' : ''}" aria-labelledby="day-{group.key}">
+      <section class="mb-6 {list.busy ? 'opacity-60' : ''}" aria-labelledby="day-{group.key}">
         <h2
           id="day-{group.key}"
           class="sticky top-0 z-10 -mx-1 mb-2 bg-surface-0/95 px-1 py-2 text-title font-semibold"
@@ -230,9 +207,11 @@
         </div>
       </section>
     {/each}
-    {#if next}
+    {#if list.next}
       <div class="py-4 text-center" {@attach whenVisible}>
-        <button type="button" class="btn" disabled={more} onclick={loadMore}>Older clips</button>
+        <button type="button" class="btn" disabled={list.more} onclick={list.loadMore}>
+          Older clips
+        </button>
       </div>
     {/if}
   {/if}

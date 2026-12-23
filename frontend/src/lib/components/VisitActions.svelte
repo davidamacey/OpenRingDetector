@@ -4,21 +4,21 @@
   import { toast } from '#lib/stores/toast.svelte.js';
   import Icon from './ui/Icon.svelte';
 
-  let { visit, onchange }: { visit: Visit; onchange: () => void } = $props();
+  let { visit, onchange }: { visit: Visit; onchange: (visit: Visit) => void } = $props();
   let busy = $state(false);
 
   async function change(body: { paid?: boolean; departed?: true }, done: string) {
     busy = true;
     const path = { uuid: visit.uuid };
     try {
-      await unwrap(api.PATCH('/api/visits/{uuid}', { params: { path }, body }));
+      const changed = await unwrap(api.PATCH('/api/visits/{uuid}', { params: { path }, body }));
       toast.success(
         done,
         body.paid
           ? { label: 'Undo', run: () => void change({ paid: false }, 'Not paid') }
           : undefined
       );
-      onchange();
+      onchange(changed);
     } catch (err) {
       toast.error((err as Error).message);
     }
