@@ -9,6 +9,7 @@ export type CabinEvent = S['EventOut'];
 export type Detection = S['DetectionOut'];
 export type Similar = S['SimilarOut'];
 export type Subject = S['SubjectOut'];
+export type SubjectDetail = S['SubjectDetail'];
 export type SubjectEdit = S['SubjectEdit'];
 export type Example = S['ExampleOut'];
 export type Visit = S['VisitOut'];
