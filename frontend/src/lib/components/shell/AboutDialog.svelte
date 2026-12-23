@@ -26,6 +26,9 @@
     {/each}
   </dl>
   <div class="mt-4 flex flex-wrap gap-2">
+    <a class="btn" href="/system/how" onclick={onclose}>
+      <Icon name="scan-search" size={14} /> How it works
+    </a>
     <a
       class="btn"
       href="https://github.com/davidamacey/OpenRingDetector"

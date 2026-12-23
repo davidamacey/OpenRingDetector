@@ -12,6 +12,7 @@ import numpy as np
 Image = np.ndarray
 
 SHEET_CELL = (480, 270)
+SAMPLE_EVERY_S = 1
 
 
 class ClipError(Exception):
@@ -22,6 +23,7 @@ class ClipError(Exception):
 class ClipFrames:
     duration_s: float
     frames: list[tuple[float, Image]]  # (seconds, BGR), in time order
+    decode_ms: float = 0.0
 
 
 def pick_times(motion: list[float], max_frames: int) -> list[int]:
@@ -45,13 +47,13 @@ def pick_times(motion: list[float], max_frames: int) -> list[int]:
 
 
 def read_clip(path: Path, max_frames: int) -> ClipFrames:
-    """Looks at one frame a second and keeps `max_frames` of them."""
+    """Looks at one frame every `SAMPLE_EVERY_S` and keeps `max_frames` of them."""
     cap = cv2.VideoCapture(str(path))
     try:
         fps = cap.get(cv2.CAP_PROP_FPS) or 0
         if not cap.isOpened() or fps <= 0:
             raise ClipError(f"cannot read {path.name}")
-        step = max(1, round(fps))
+        step = max(1, round(fps * SAMPLE_EVERY_S))
         small: list[Image] = []
         jpegs: list[tuple[float, Image]] = []
         index = 0

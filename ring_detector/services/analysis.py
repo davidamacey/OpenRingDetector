@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 
 from ring_detector.config import Settings
+from ring_detector.services.timing import Stopwatch
 from ring_detector.vision import subjects as sub
 from ring_detector.vision.clip import NO_ANIMAL, WILDLIFE, ImageEncoder, TextEncoder, name_animal
 from ring_detector.vision.detector import VEHICLES, Box, Detector, iou
@@ -30,6 +31,7 @@ WILD = ANIMALS - {"dog", "cat", "bird", "squirrel"}
 COMERS = {"person", "bicycle", "motorcycle", *VEHICLES, *ANIMALS}
 # What makes a frame the best picture of an event.
 INTEREST = {"bear": 5.0, "person": 2.0, **dict.fromkeys(VEHICLES, 1.0)}
+PLATE_CROPS = 3  # the largest vehicle crops of a clip that a plate is looked for on
 
 
 @dataclass
@@ -61,6 +63,12 @@ class Seen:
 class Analysis:
     duration_s: float
     frames: list[Seen]
+    stages_ms: dict[str, float] = field(default_factory=dict)
+    plates_tried: int = 0
+
+    @property
+    def plates_read(self) -> int:
+        return sum(f.plate is not None for s in self.frames for f in s.found)
 
     @property
     def labels(self) -> dict[str, int]:
@@ -143,19 +151,42 @@ class Analyzer:
 
     def decode(self, path: Path) -> ClipFrames:
         """The frames of a clip worth looking at. No model: it can run while one works."""
-        return read_clip(path, self._settings.max_frames)
+        watch = Stopwatch()
+        with watch.stage("decode"):
+            frames = read_clip(path, self._settings.max_frames)
+        frames.decode_ms = watch.ms["decode"]
+        return frames
 
     def clip(self, frames: ClipFrames, known: Known) -> Analysis:
         return self._analyze(frames, known)
 
     def snapshot(self, path: Path, known: Known) -> Analysis:
-        image = cv2.imread(str(path))
+        watch = Stopwatch()
+        with watch.stage("decode"):
+            image = cv2.imread(str(path))
         if image is None:
             raise ClipError(f"cannot read {path.name}")
-        return self._analyze(ClipFrames(0.0, [(0.0, image)]), known)
+        return self._analyze(ClipFrames(0.0, [(0.0, image)], watch.ms["decode"]), known)
 
     def _analyze(self, clip: ClipFrames, known: Known) -> Analysis:
-        boxes = [self._detector.detect(image) for _, image in clip.frames]
+        watch = Stopwatch()
+        watch.ms["decode"] = clip.decode_ms
+        with watch.stage("detect"):
+            boxes = [self._detector.detect(image) for _, image in clip.frames]
+        with watch.stage("embed"):
+            frames = self._embed(clip, boxes)
+        if self._settings.face_recognition:
+            with watch.stage("faces"):
+                self._embed_faces(frames)
+        tried = 0
+        if self._settings.read_plates:
+            with watch.stage("plates"):
+                tried = self._read_plates(frames)
+        with watch.stage("match"):
+            self._recognize(frames, known)
+        return Analysis(clip.duration_s, frames, watch.ms, tried)
+
+    def _embed(self, clip: ClipFrames, boxes: list[list[Box]]) -> list[Seen]:
         # One batch: whole frames first, then every crop.
         pictures = [image for _, image in clip.frames]
         crops = [b.crop(i) for i, bs in zip(pictures, boxes, strict=True) for b in bs]
@@ -170,9 +201,7 @@ class Analyzer:
                 if found:
                     seen.found.append(found)
             frames.append(seen)
-        self._read_plates(frames)
-        self._recognize(frames, known)
-        return Analysis(clip.duration_s, frames)
+        return frames
 
     def _name(self, box: Box, crop: Image, vector: np.ndarray) -> Found | None:
         if box.label == "animal":
@@ -181,19 +210,23 @@ class Analyzer:
         found = Found(box, box.label, box.score, vector)
         if box.label in VEHICLES:
             found.color = sub.color_histogram(crop)
-        elif box.label == "person" and self._settings.face_recognition:
-            found.face = self._faces.embed(crop)
         return found
 
-    def _read_plates(self, frames: list[Seen]) -> None:
-        """Only the three largest vehicle crops: a small one cannot be read."""
-        if not self._settings.read_plates:
-            return
+    def _embed_faces(self, frames: list[Seen]) -> None:
+        for seen in frames:
+            for found in seen.found:
+                if found.label == "person":
+                    found.face = self._faces.embed(found.box.crop(seen.image))
+
+    def _read_plates(self, frames: list[Seen]) -> int:
+        """Only the largest vehicle crops: a small one cannot be read. Answers how many."""
         vehicles = [
             (f.share_of(s.image), s, f) for s in frames for f in s.found if f.color is not None
         ]
-        for _, seen, found in sorted(vehicles, key=lambda v: v[0], reverse=True)[:3]:
+        largest = sorted(vehicles, key=lambda v: v[0], reverse=True)[:PLATE_CROPS]
+        for _, seen, found in largest:
             found.plate = self._plates.read(found.box.crop(seen.image))
+        return len(largest)
 
     def _recognize(self, frames: list[Seen], known: Known) -> None:
         for seen in frames:

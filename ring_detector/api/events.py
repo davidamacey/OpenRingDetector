@@ -60,7 +60,7 @@ def list_events(
 @router.get("/events/{uuid}")
 def get_event(uuid: UUID, db: Db, settings: Config) -> schemas.EventDetail:
     event = found(ev.get_event(db, uuid, full=True), "event", uuid)
-    return present.event_detail(db, event, settings.tz)
+    return present.event_detail(db, event, settings)
 
 
 @router.patch("/events/{uuid}")

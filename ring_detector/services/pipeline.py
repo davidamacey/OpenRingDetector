@@ -21,6 +21,7 @@ from ring_detector.services import notify, past_visits
 from ring_detector.services.analysis import WILD, Analysis
 from ring_detector.services.days import now
 from ring_detector.services.storage import Archive
+from ring_detector.services.timing import rounded
 from ring_detector.services.visits import Decision, Look, OpenVisit, Rules, decide, timed_out
 from ring_detector.vision.clip import TextEncoder, softmax_first
 from ring_detector.vision.frames import contact_sheet, encode_jpeg
@@ -109,6 +110,17 @@ class Pipeline:
 
     def _store(self, db: Session, event: Event, analysis: Analysis) -> None:
         event.duration_s = analysis.duration_s
+        s = self._settings
+        event.processing = {
+            "stages_ms": rounded(analysis.stages_ms),
+            "plates_tried": analysis.plates_tried,
+            "thresholds": {
+                "detector": s.detector_threshold,
+                "vehicle": s.vehicle_threshold,
+                "vehicle_sure": s.vehicle_sure,
+                "face": s.face_threshold,
+            },
+        }
         event.labels = dict(analysis.labels)
         event.category = categorize(
             analysis.labels, bool(analysis.subject_ids()), analysis.vehicle_moved, None
@@ -392,8 +404,19 @@ class Pipeline:
         parts = [f"{n} {label}" for label, n in event.labels.items()] or ["nothing detected"]
         return ", ".join([*parts, *(f"known: {n}" for n in names)])
 
-    def described(self, db: Session, event: Event, text: desc.Description, by: str) -> None:
+    def described(
+        self,
+        db: Session,
+        event: Event,
+        text: desc.Description,
+        by: str,
+        took_ms: float | None = None,
+    ) -> None:
         event.summary, event.described_by = text.summary.strip(), by
+        if took_ms is not None:
+            done = event.processing or {}
+            stages = {**done.get("stages_ms", {}), "describe": round(took_ms, 1)}
+            event.processing = {**done, "stages_ms": stages}
         event.incident, event.describe_status = text.incident, "done"
         if text.incident == "none":
             if event.category == "incident":

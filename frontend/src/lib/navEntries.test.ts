@@ -13,6 +13,7 @@ describe('the nav entry', () => {
     expect(currentEntry('/visits/v1')).toBe('/visits');
     expect(currentEntry('/known/s1')).toBe('/known');
     expect(currentEntry('/activity')).toBe('/activity');
+    expect(currentEntry('/system/how')).toBe('/system');
     expect(currentEntry('/')).toBe('/');
   });
 

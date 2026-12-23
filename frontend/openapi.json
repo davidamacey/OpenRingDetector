@@ -2873,6 +2873,56 @@
         }
       }
     },
+    "/api/pipeline": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Pipeline",
+        "description": "Each stage a clip goes through, in order, with where it runs and how long it takes.",
+        "operationId": "pipeline",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PipelineOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -3576,6 +3626,9 @@
               }
             ],
             "title": "Next"
+          },
+          "processing": {
+            "$ref": "#/components/schemas/ProcessingOut"
           }
         },
         "type": "object",
@@ -3606,7 +3659,8 @@
           "frames",
           "visits",
           "previous",
-          "next"
+          "next",
+          "processing"
         ],
         "title": "EventDetail"
       },
@@ -3856,6 +3910,31 @@
         ],
         "title": "ExampleOut"
       },
+      "FoundOut": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "boxes": {
+            "type": "integer",
+            "title": "Boxes",
+            "description": "Boxes over all the frames"
+          },
+          "best_score": {
+            "type": "number",
+            "title": "Best Score",
+            "description": "The detector's highest confidence, 0 to 1"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "boxes",
+          "best_score"
+        ],
+        "title": "FoundOut"
+      },
       "FrameOut": {
         "properties": {
           "uuid": {
@@ -3936,6 +4015,24 @@
         ],
         "title": "KnownLately"
       },
+      "LimitOut": {
+        "properties": {
+          "can": {
+            "type": "boolean",
+            "title": "Can"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "can",
+          "text"
+        ],
+        "title": "LimitOut"
+      },
       "Mark": {
         "properties": {
           "uuid": {
@@ -4007,6 +4104,115 @@
         ],
         "title": "Mark",
         "description": "A clip on a day's bar."
+      },
+      "MatchOut": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "vehicle",
+              "person"
+            ],
+            "title": "Kind"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score",
+            "description": "The best frame's score"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold",
+            "description": "A frame matches from this score"
+          },
+          "sure": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sure",
+            "description": "Vehicles: one frame of the clip must reach this"
+          },
+          "by_plate": {
+            "type": "boolean",
+            "title": "By Plate",
+            "description": "Named by its licence plate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "kind",
+          "score",
+          "threshold",
+          "sure",
+          "by_plate"
+        ],
+        "title": "MatchOut"
+      },
+      "ModelOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes",
+            "description": "On disk; null when not in the models folder"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device",
+            "description": "Where it runs, as the monitor reported; null until then"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "role",
+          "file",
+          "size_bytes",
+          "device"
+        ],
+        "title": "ModelOut"
       },
       "MonthTotal": {
         "properties": {
@@ -4292,6 +4498,63 @@
         ],
         "title": "OverviewCamera"
       },
+      "PipelineOut": {
+        "properties": {
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageOut"
+            },
+            "type": "array",
+            "title": "Stages"
+          },
+          "limits": {
+            "items": {
+              "$ref": "#/components/schemas/LimitOut"
+            },
+            "type": "array",
+            "title": "Limits"
+          },
+          "window": {
+            "type": "integer",
+            "title": "Window",
+            "description": "The timings cover at most this many of the last clips"
+          },
+          "timings_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timings At"
+          },
+          "devices_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Devices At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stages",
+          "limits",
+          "window",
+          "timings_at",
+          "devices_at"
+        ],
+        "title": "PipelineOut",
+        "description": "What the monitor does to each clip, from the code, the settings and its reports."
+      },
       "Problem": {
         "properties": {
           "detail": {
@@ -4304,6 +4567,97 @@
           "detail"
         ],
         "title": "Problem"
+      },
+      "ProcessingOut": {
+        "properties": {
+          "frames": {
+            "type": "integer",
+            "title": "Frames"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/StageTimeOut"
+            },
+            "type": "array",
+            "title": "Stages",
+            "description": "Milliseconds per stage, in order; empty for clips analysed before they were timed"
+          },
+          "found": {
+            "items": {
+              "$ref": "#/components/schemas/FoundOut"
+            },
+            "type": "array",
+            "title": "Found"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/MatchOut"
+            },
+            "type": "array",
+            "title": "Matches"
+          },
+          "people": {
+            "type": "integer",
+            "title": "People",
+            "description": "Person boxes"
+          },
+          "faces": {
+            "type": "integer",
+            "title": "Faces",
+            "description": "Person boxes in which a face was found"
+          },
+          "plates_tried": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plates Tried",
+            "description": "Vehicle boxes searched for a plate"
+          },
+          "plates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Plates"
+          },
+          "written_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written By",
+            "description": "Where the description was written, and by what"
+          },
+          "thresholds_then": {
+            "type": "boolean",
+            "title": "Thresholds Then",
+            "description": "True: the thresholds when the clip was analysed; false: today's"
+          }
+        },
+        "type": "object",
+        "required": [
+          "frames",
+          "stages",
+          "found",
+          "matches",
+          "people",
+          "faces",
+          "plates_tried",
+          "plates",
+          "written_by",
+          "thresholds_then"
+        ],
+        "title": "ProcessingOut",
+        "description": "How this clip was analysed."
       },
       "RingSignInIn": {
         "properties": {
@@ -4417,6 +4771,30 @@
         ],
         "title": "SessionOut"
       },
+      "SettingOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "The setting in .env"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "value"
+        ],
+        "title": "SettingOut"
+      },
       "SimilarOut": {
         "properties": {
           "detection_uuid": {
@@ -4439,6 +4817,93 @@
           "event"
         ],
         "title": "SimilarOut"
+      },
+      "StageOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "does": {
+            "type": "string",
+            "title": "Does"
+          },
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelOut"
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "settings": {
+            "items": {
+              "$ref": "#/components/schemas/SettingOut"
+            },
+            "type": "array",
+            "title": "Settings"
+          },
+          "facts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Facts"
+          },
+          "timing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimingOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Over the last clips; null when not timed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "does",
+          "on",
+          "models",
+          "settings",
+          "facts",
+          "timing"
+        ],
+        "title": "StageOut"
+      },
+      "StageTimeOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "ms": {
+            "type": "number",
+            "title": "Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "title",
+          "ms"
+        ],
+        "title": "StageTimeOut"
       },
       "SubjectDetail": {
         "properties": {
@@ -4942,6 +5407,29 @@
           "matches"
         ],
         "title": "TeachOut"
+      },
+      "TimingOut": {
+        "properties": {
+          "median_ms": {
+            "type": "number",
+            "title": "Median Ms"
+          },
+          "p90_ms": {
+            "type": "number",
+            "title": "P90 Ms"
+          },
+          "clips": {
+            "type": "integer",
+            "title": "Clips"
+          }
+        },
+        "type": "object",
+        "required": [
+          "median_ms",
+          "p90_ms",
+          "clips"
+        ],
+        "title": "TimingOut"
       },
       "Today": {
         "properties": {
