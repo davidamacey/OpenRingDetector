@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, media, unwrap } from '#lib/api/client.js';
   import DetectionPanel from '#lib/components/DetectionPanel.svelte';
+  import ClipProcessing from '#lib/components/how/ClipProcessing.svelte';
   import KnownMatch from '#lib/components/KnownMatch.svelte';
   import Thumb from '#lib/components/Thumb.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -516,6 +517,8 @@
             {/if}
           </dl>
         </section>
+
+        <div class="sm:max-lg:col-span-2"><ClipProcessing processing={e.processing} /></div>
       </aside>
     </div>
   {/if}

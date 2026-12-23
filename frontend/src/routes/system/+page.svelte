@@ -47,6 +47,7 @@
 <PageShell title="Setup">
   <PageHeader title="Setup" description="What works, and what is left to do.">
     {#snippet actions()}
+      <a class="btn" href="/system/how"><Icon name="scan-search" size={14} /> How it works</a>
       <button type="button" class="btn" aria-haspopup="dialog" onclick={() => (about = true)}>
         <Icon name="info" size={14} /> About
       </button>
