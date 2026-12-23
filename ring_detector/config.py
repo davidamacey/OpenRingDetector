@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     # Notifications
     ntfy_url: str = ""
     ntfy_token: SecretStr | None = None
+    ntfy_base_url: str = ""  # the address the phone uses
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""

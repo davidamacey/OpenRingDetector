@@ -286,6 +286,8 @@ def test_system_checklist(client: TestClient, config: Settings) -> None:
 
     assert checks()["worker"]["state"] == "error"
     assert checks()["ring"]["state"] == "todo"
+    assert checks()["notifications"]["state"] == "todo"  # no https address for the phone
+    config.ntfy_base_url = "https://ntfy.example"
     assert checks()["notifications"]["state"] == "ok"
     # PUBLIC_URL is another machine's address, so the network can reach an app with no sign-in.
     assert checks()["access"]["state"] == "error"
