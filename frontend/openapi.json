@@ -83,7 +83,7 @@
           "house"
         ],
         "summary": "Overview",
-        "description": "Who is there now, what needs paying, and what mattered lately.",
+        "description": "Who is there now, what needs paying, what today brought and what mattered lately.",
         "operationId": "overview",
         "parameters": [
           {
@@ -336,6 +336,25 @@
             }
           },
           {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Arrived before this",
+              "title": "To"
+            },
+            "description": "Arrived before this"
+          },
+          {
             "name": "unpaid",
             "in": "query",
             "required": false,
@@ -344,6 +363,24 @@
               "default": false,
               "title": "Unpaid"
             }
+          },
+          {
+            "name": "paid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only paid, or only not paid",
+              "title": "Paid"
+            },
+            "description": "Only paid, or only not paid"
           },
           {
             "name": "cursor",
@@ -416,6 +453,64 @@
       }
     },
     "/api/visits/{uuid}": {
+      "get": {
+        "tags": [
+          "visits"
+        ],
+        "summary": "Get Visit",
+        "description": "One stay: its clips, its pictures, and the visits before and after.",
+        "operationId": "get_visit",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "visits"
@@ -651,7 +746,7 @@
           "subjects"
         ],
         "summary": "Get Subject",
-        "description": "One subject, with its visits this month and what is still to pay.",
+        "description": "One subject, with its visits this week and month and what is still to pay.",
         "operationId": "get_subject",
         "parameters": [
           {
@@ -809,6 +904,78 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/subjects/{uuid}/stats": {
+      "get": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Subject Stats",
+        "description": "When it usually comes and how long it stays, over the last weeks.",
+        "operationId": "subject_stats",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "weeks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 52,
+              "minimum": 1,
+              "default": 12,
+              "title": "Weeks"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectStats"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -1792,6 +1959,86 @@
         }
       }
     },
+    "/api/detections/unnamed": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Unnamed Sightings",
+        "description": "Vehicles or people seen lately that nobody has named, the most often seen first.",
+        "operationId": "unnamed_sightings",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "vehicle",
+                "person"
+              ],
+              "type": "string",
+              "default": "vehicle",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 12,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnnamedSighting"
+                  },
+                  "title": "Response Unnamed Sightings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/detections/{uuid}/crop": {
       "get": {
         "tags": [
@@ -1906,6 +2153,142 @@
                     "$ref": "#/components/schemas/SimilarOut"
                   },
                   "title": "Response Similar"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activity": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Day Activity",
+        "description": "One day at the house: its clips as marks, its visits and counts.",
+        "operationId": "day_activity",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayActivity"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activity/days": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Activity Days",
+        "description": "Every day of the span, oldest first, with its clips by category and the visits begun.",
+        "operationId": "activity_days",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Included",
+              "title": "To"
+            },
+            "description": "Included"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DayCount"
+                  },
+                  "title": "Response Activity Days"
                 }
               }
             }
@@ -2560,6 +2943,19 @@
             "type": "boolean",
             "title": "Snapshot Pending"
           },
+          "snapshot_requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Requested At",
+            "description": "Since when it is being taken"
+          },
           "snapshot_error": {
             "anyOf": [
               {
@@ -2570,6 +2966,19 @@
               }
             ],
             "title": "Snapshot Error"
+          },
+          "last_motion_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Motion At",
+            "description": "The newest clip with a stored picture"
           }
         },
         "type": "object",
@@ -2580,7 +2989,9 @@
           "battery",
           "snapshot_at",
           "snapshot_pending",
-          "snapshot_error"
+          "snapshot_requested_at",
+          "snapshot_error",
+          "last_motion_at"
         ],
         "title": "CameraOut"
       },
@@ -2650,6 +3061,143 @@
           "help"
         ],
         "title": "CheckOut"
+      },
+      "DayActivity": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At",
+            "description": "Midnight at the house"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At",
+            "description": "The next midnight; 23 or 25 hours on when clocks change"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/Mark"
+            },
+            "type": "array",
+            "title": "Marks",
+            "description": "The day's clips, oldest first"
+          },
+          "marks_more": {
+            "type": "boolean",
+            "title": "Marks More",
+            "description": "Only the newest 500 are listed"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/VisitSpan"
+            },
+            "type": "array",
+            "title": "Visits",
+            "description": "Visits going on at some point of the day"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "incident",
+                "wildlife",
+                "known",
+                "person",
+                "vehicle",
+                "animal",
+                "quiet"
+              ]
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "previous_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Day",
+            "description": "The last day before this one that has clips"
+          },
+          "next_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "starts_at",
+          "ends_at",
+          "marks",
+          "marks_more",
+          "visits",
+          "counts",
+          "previous_day",
+          "next_day"
+        ],
+        "title": "DayActivity"
+      },
+      "DayCount": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "incident",
+                "wildlife",
+                "known",
+                "person",
+                "vehicle",
+                "animal",
+                "quiet"
+              ]
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits",
+            "description": "Visits that began this day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "counts",
+          "visits"
+        ],
+        "title": "DayCount"
       },
       "DetectionOut": {
         "properties": {
@@ -2958,6 +3506,39 @@
             },
             "type": "array",
             "title": "Frames"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/VisitSpan"
+            },
+            "type": "array",
+            "title": "Visits",
+            "description": "Visits of those seen in the clip that were going on at its time"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous",
+            "description": "The clip before this one on the same day"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
           }
         },
         "type": "object",
@@ -2985,7 +3566,10 @@
           "ring_description",
           "described_by",
           "describe_status",
-          "frames"
+          "frames",
+          "visits",
+          "previous",
+          "next"
         ],
         "title": "EventDetail"
       },
@@ -3280,6 +3864,144 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "KnownLately": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "last_visit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisitSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visits_this_week": {
+            "type": "integer",
+            "title": "Visits This Week"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "subject_uuid",
+          "last_visit",
+          "visits_this_week"
+        ],
+        "title": "KnownLately"
+      },
+      "Mark": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "incident",
+              "wildlife",
+              "known",
+              "person",
+              "vehicle",
+              "animal",
+              "quiet"
+            ],
+            "title": "Category"
+          },
+          "alert": {
+            "type": "boolean",
+            "title": "Alert",
+            "description": "It set off an alert"
+          },
+          "headline": {
+            "type": "string",
+            "title": "Headline",
+            "description": "What to call it"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Subjects"
+          },
+          "has_poster": {
+            "type": "boolean",
+            "title": "Has Poster"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "at",
+          "category",
+          "alert",
+          "headline",
+          "subjects",
+          "has_poster",
+          "duration_s"
+        ],
+        "title": "Mark",
+        "description": "A clip on a day's bar."
+      },
+      "MonthTotal": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month",
+            "description": "Its first day"
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits"
+          },
+          "paid_total": {
+            "type": "string",
+            "title": "Paid Total"
+          },
+          "unpaid_total": {
+            "type": "string",
+            "title": "Unpaid Total",
+            "description": "Still to pay for the ended visits of the month"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "visits",
+          "paid_total",
+          "unpaid_total"
+        ],
+        "title": "MonthTotal"
+      },
       "NotificationOut": {
         "properties": {
           "uuid": {
@@ -3373,12 +4095,16 @@
             "type": "array",
             "title": "To Pay"
           },
-          "last_24_hours": {
-            "additionalProperties": {
-              "type": "integer"
+          "known_lately": {
+            "items": {
+              "$ref": "#/components/schemas/KnownLately"
             },
-            "type": "object",
-            "title": "Last 24 Hours"
+            "type": "array",
+            "title": "Known Lately",
+            "description": "Latest visitor first, then the rest"
+          },
+          "today": {
+            "$ref": "#/components/schemas/Today"
           },
           "notable": {
             "items": {
@@ -3386,7 +4112,7 @@
             },
             "type": "array",
             "title": "Notable",
-            "description": "Latest important events, newest first"
+            "description": "Important events of the last 7 days, newest first"
           },
           "scenes": {
             "items": {
@@ -3414,7 +4140,8 @@
           "cameras",
           "here_now",
           "to_pay",
-          "last_24_hours",
+          "known_lately",
+          "today",
           "notable",
           "scenes",
           "last_event_at"
@@ -3464,6 +4191,19 @@
             "type": "boolean",
             "title": "Snapshot Pending"
           },
+          "snapshot_requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Requested At",
+            "description": "Since when it is being taken"
+          },
           "snapshot_error": {
             "anyOf": [
               {
@@ -3474,6 +4214,19 @@
               }
             ],
             "title": "Snapshot Error"
+          },
+          "last_motion_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Motion At",
+            "description": "The newest clip with a stored picture"
           },
           "picture": {
             "anyOf": [
@@ -3495,7 +4248,9 @@
           "battery",
           "snapshot_at",
           "snapshot_pending",
+          "snapshot_requested_at",
           "snapshot_error",
+          "last_motion_at",
           "picture"
         ],
         "title": "OverviewCamera"
@@ -3739,6 +4494,11 @@
             "title": "Visits This Month",
             "description": "Visits that began this month at the house"
           },
+          "visits_this_week": {
+            "type": "integer",
+            "title": "Visits This Week",
+            "description": "Visits that began since Monday at the house"
+          },
           "unpaid_visits": {
             "type": "integer",
             "title": "Unpaid Visits",
@@ -3767,6 +4527,7 @@
           "here_since",
           "last_seen_at",
           "visits_this_month",
+          "visits_this_week",
           "unpaid_visits",
           "unpaid_total"
         ],
@@ -3961,6 +4722,67 @@
         ],
         "title": "SubjectOut"
       },
+      "SubjectStats": {
+        "properties": {
+          "per_week": {
+            "items": {
+              "$ref": "#/components/schemas/WeekCount"
+            },
+            "type": "array",
+            "title": "Per Week",
+            "description": "Every week asked for, oldest first"
+          },
+          "usual_weekdays": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Usual Weekdays",
+            "description": "0 is Monday. Empty under 3 visits, or when no day stands out"
+          },
+          "usual_arrival": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual Arrival",
+            "description": "HH:MM at the house; null under 3 visits"
+          },
+          "median_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Minutes",
+            "description": "Of the visits seen to end; null under 3 visits"
+          },
+          "per_month": {
+            "items": {
+              "$ref": "#/components/schemas/MonthTotal"
+            },
+            "type": "array",
+            "title": "Per Month",
+            "description": "The months with visits, whole, oldest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "per_week",
+          "usual_weekdays",
+          "usual_arrival",
+          "median_minutes",
+          "per_month"
+        ],
+        "title": "SubjectStats"
+      },
       "SystemOut": {
         "properties": {
           "version": {
@@ -4072,6 +4894,102 @@
         ],
         "title": "TeachOut"
       },
+      "Today": {
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At",
+            "description": "Midnight at the house"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "incident",
+                "wildlife",
+                "known",
+                "person",
+                "vehicle",
+                "animal",
+                "quiet"
+              ]
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/Mark"
+            },
+            "type": "array",
+            "title": "Marks",
+            "description": "The newest 200 clips of today, oldest first"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/VisitSpan"
+            },
+            "type": "array",
+            "title": "Visits",
+            "description": "Visits going on at some point of today"
+          }
+        },
+        "type": "object",
+        "required": [
+          "starts_at",
+          "ends_at",
+          "counts",
+          "marks",
+          "visits"
+        ],
+        "title": "Today"
+      },
+      "UnnamedSighting": {
+        "properties": {
+          "detection": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Detection",
+            "description": "Its newest crop"
+          },
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "times_seen": {
+            "type": "integer",
+            "title": "Times Seen",
+            "description": "Clips of the last 30 days with something that looks alike"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detection",
+          "event",
+          "at",
+          "label",
+          "times_seen"
+        ],
+        "title": "UnnamedSighting"
+      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -4111,6 +5029,312 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VisitClip": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "incident",
+              "wildlife",
+              "known",
+              "person",
+              "vehicle",
+              "animal",
+              "quiet"
+            ],
+            "title": "Category"
+          },
+          "headline_labels": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Headline Labels",
+            "description": "What was seen, most at once"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Subjects"
+          },
+          "has_poster": {
+            "type": "boolean",
+            "title": "Has Poster"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "shows_subject": {
+            "type": "boolean",
+            "title": "Shows Subject",
+            "description": "The visit's vehicle or person is in it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "occurred_at",
+          "category",
+          "headline_labels",
+          "subjects",
+          "has_poster",
+          "duration_s",
+          "shows_subject"
+        ],
+        "title": "VisitClip"
+      },
+      "VisitDetail": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "camera": {
+            "type": "string",
+            "title": "Camera"
+          },
+          "arrived_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Arrived At"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At"
+          },
+          "departed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departed At"
+          },
+          "departure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "seen_leaving",
+                  "gone",
+                  "timeout",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Reason"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          },
+          "payment_due": {
+            "type": "boolean",
+            "title": "Payment Due"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "pay_url": {
+            "type": "string",
+            "title": "Pay Url"
+          },
+          "pay_per_visit": {
+            "type": "boolean",
+            "title": "Pay Per Visit",
+            "description": "The subject is paid for each visit"
+          },
+          "from_history": {
+            "type": "boolean",
+            "title": "From History",
+            "description": "Found afterwards in old clips: never alerted, owed only once marked paid"
+          },
+          "arrival_event": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Event"
+          },
+          "departure_event": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Event"
+          },
+          "notes_preview": {
+            "type": "string",
+            "title": "Notes Preview",
+            "description": "The first 80 characters of the notes"
+          },
+          "notes": {
+            "type": "string",
+            "title": "Notes"
+          },
+          "arrival_frame": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Frame",
+            "description": "The picture of the arrival, if still stored"
+          },
+          "departure_frame": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Frame",
+            "description": "The picture of the departure, if seen"
+          },
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/VisitClip"
+            },
+            "type": "array",
+            "title": "Clips",
+            "description": "The camera's clips from 5 minutes before to 5 minutes after, oldest first"
+          },
+          "clips_more": {
+            "type": "boolean",
+            "title": "Clips More",
+            "description": "There are more clips than the 200 listed"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous",
+            "description": "The subject's visit before this one"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "subject",
+          "subject_uuid",
+          "camera",
+          "arrived_at",
+          "last_seen_at",
+          "departed_at",
+          "departure_reason",
+          "minutes",
+          "payment_due",
+          "amount",
+          "paid_at",
+          "pay_url",
+          "pay_per_visit",
+          "from_history",
+          "arrival_event",
+          "departure_event",
+          "notes_preview",
+          "notes",
+          "arrival_frame",
+          "departure_frame",
+          "clips",
+          "clips_more",
+          "previous",
+          "next"
+        ],
+        "title": "VisitDetail"
       },
       "VisitEdit": {
         "properties": {
@@ -4153,6 +5377,18 @@
             ],
             "title": "Departed",
             "description": "End an open visit now"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
           }
         },
         "type": "object",
@@ -4285,6 +5521,11 @@
               }
             ],
             "title": "Departure Event"
+          },
+          "notes_preview": {
+            "type": "string",
+            "title": "Notes Preview",
+            "description": "The first 80 characters of the notes"
           }
         },
         "type": "object",
@@ -4305,7 +5546,8 @@
           "pay_per_visit",
           "from_history",
           "arrival_event",
-          "departure_event"
+          "departure_event",
+          "notes_preview"
         ],
         "title": "VisitOut"
       },
@@ -4337,6 +5579,55 @@
           "next"
         ],
         "title": "VisitPage"
+      },
+      "VisitSpan": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "arrived_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Arrived At"
+          },
+          "departed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departed At"
+          },
+          "paid": {
+            "type": "boolean",
+            "title": "Paid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "subject",
+          "subject_uuid",
+          "arrived_at",
+          "departed_at",
+          "paid"
+        ],
+        "title": "VisitSpan"
       },
       "WatchEdit": {
         "properties": {
@@ -4583,6 +5874,26 @@
           "event"
         ],
         "title": "WatchTryHit"
+      },
+      "WeekCount": {
+        "properties": {
+          "week_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Week Start",
+            "description": "A Monday at the house"
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "week_start",
+          "visits"
+        ],
+        "title": "WeekCount"
       }
     }
   }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import cv2
@@ -12,11 +12,10 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
 from ring_detector.api import present, schemas
-from ring_detector.api.deps import Config, Db, Files, Text, found
+from ring_detector.api.deps import Config, Db, Files, Text, found, need_offsets
 from ring_detector.db import events as ev
-from ring_detector.services import describe
+from ring_detector.services import describe, teach
 from ring_detector.services.storage import Archive
-from ring_detector.services.teach import cut
 from ring_detector.vision.frames import encode_jpeg
 
 router = APIRouter(tags=["events"])
@@ -43,9 +42,7 @@ def list_events(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> schemas.EventPage:
     """Newest first. With `q`, best match first and one page only."""
-    for at in (since, until):
-        if at and at.tzinfo is None:
-            raise HTTPException(422, "Times need a UTC offset, such as 2026-01-31T09:00:00-05:00")
+    need_offsets(since, until)
     where = ev.EventFilter(since, until, camera, category, subject, starred)
     if q.strip():
         vector = text().encode([f"a photo of {q.strip()}"])[0]
@@ -60,8 +57,9 @@ def list_events(
 
 
 @router.get("/events/{uuid}")
-def get_event(uuid: UUID, db: Db) -> schemas.EventDetail:
-    return present.event_detail(db, found(ev.get_event(db, uuid, full=True), "event", uuid))
+def get_event(uuid: UUID, db: Db, settings: Config) -> schemas.EventDetail:
+    event = found(ev.get_event(db, uuid, full=True), "event", uuid)
+    return present.event_detail(db, event, settings.tz)
 
 
 @router.patch("/events/{uuid}")
@@ -115,10 +113,30 @@ def frame(uuid: UUID, db: Db, files: Files, w: Width = None) -> Response:
     return _picture(files, found(ev.get_frame(db, uuid), "frame", uuid).path, w)
 
 
+@router.get("/detections/unnamed")
+def unnamed_sightings(
+    db: Db,
+    settings: Config,
+    kind: Literal["vehicle", "person"] = "vehicle",
+    limit: Annotated[int, Query(ge=1, le=50)] = 12,
+) -> list[schemas.UnnamedSighting]:
+    """Vehicles or people seen lately that nobody has named, the most often seen first."""
+    return [
+        schemas.UnnamedSighting(
+            detection=g.detection.uuid,
+            event=g.event,
+            at=g.at,
+            label=g.detection.label,
+            times_seen=len(g.events),
+        )
+        for g in teach.unnamed(db, settings, kind)[:limit]
+    ]
+
+
 @router.get("/detections/{uuid}/crop", response_class=Response, responses=JPEG)
 def crop(uuid: UUID, db: Db, files: Files) -> Response:
     detection, frame = found(ev.get_detection(db, uuid), "detection", uuid)
-    image = cut(files, detection, frame)
+    image = teach.cut(files, detection, frame)
     if image is None:
         raise HTTPException(404, "The picture is no longer stored")
     return Response(encode_jpeg(image, 85, 480), media_type="image/jpeg", headers=CACHE)

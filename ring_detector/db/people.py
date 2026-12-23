@@ -2,15 +2,30 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import and_, case, exists, func, or_, select, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Row,
+    Time,
+    and_,
+    case,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    true,
+    tuple_,
+    update,
+)
 from sqlalchemy.orm import Session, joinedload
 
-from ring_detector.db.models import Detection, Event, Subject, SubjectExample, Visit
+from ring_detector.db.models import Detection, Event, Frame, Subject, SubjectExample, Visit
 from ring_detector.services.analysis import Known, KnownPerson
 from ring_detector.services.visits import Sighting
 from ring_detector.vision.subjects import VehicleMatcher, features
@@ -114,6 +129,27 @@ def recent_faces(db: Session, limit: int) -> list[Detection]:
             .limit(limit)
         )
     )
+
+
+def unnamed(
+    db: Session, kind: str, since: datetime, limit: int
+) -> list[tuple[Detection, UUID, datetime]]:
+    """Vehicles, or faces, that are nobody known and still have their picture, newest first."""
+    seen = Detection.color if kind == "vehicle" else Detection.face
+    rows = db.execute(
+        select(Detection, Event.uuid, Event.occurred_at)
+        .join(Event, Event.id == Detection.event_id)
+        .join(Frame, Frame.id == Detection.frame_id)
+        .where(
+            Event.occurred_at >= since,
+            Detection.subject_id.is_(None),
+            seen.is_not(None),
+            Frame.path.is_not(None),
+        )
+        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .limit(limit)
+    )
+    return [(detection, event, at) for detection, event, at in rows]
 
 
 def frame_vehicles(db: Session, detection: Detection) -> list[Detection]:
@@ -221,7 +257,9 @@ def visits(
     *,
     subject: UUID | None = None,
     since: datetime | None = None,
+    until: datetime | None = None,
     unpaid: bool = False,
+    paid: bool | None = None,
     after: UUID | None = None,
     limit: int = 50,
 ) -> list[Visit]:
@@ -237,6 +275,10 @@ def visits(
         )
     if since:
         query = query.where(Visit.arrived_at >= since)
+    if until:
+        query = query.where(Visit.arrived_at < until)
+    if paid is not None:
+        query = query.where(Visit.paid_at.is_not(None) if paid else Visit.paid_at.is_(None))
     if unpaid:
         query = query.where(
             Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None)
@@ -252,17 +294,62 @@ def visits(
     return list(db.scalars(query.order_by(Visit.arrived_at.desc(), Visit.id.desc()).limit(limit)))
 
 
-def visit_totals(db: Session, subject_id: int, since: datetime) -> tuple[int, int, Decimal]:
-    """Visits begun since then, and the ended visits still to pay with what they come to."""
-    unpaid = and_(Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None))
+def _unpaid() -> ColumnElement[bool]:
+    """Ended, and a payment still due."""
+    return and_(Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None))
+
+
+def visit_totals(
+    db: Session, subject_id: int, month: datetime, week: datetime
+) -> tuple[int, int, int, Decimal]:
+    """Visits begun since the month began and since the week did, then the ended visits still to
+    pay with what they come to."""
     row = db.execute(
         select(
-            func.count().filter(Visit.arrived_at >= since),
-            func.count().filter(unpaid),
-            func.coalesce(func.sum(Visit.amount).filter(unpaid), 0),
+            func.count().filter(Visit.arrived_at >= month),
+            func.count().filter(Visit.arrived_at >= week),
+            func.count().filter(_unpaid()),
+            func.coalesce(func.sum(Visit.amount).filter(_unpaid()), 0),
         ).where(Visit.subject_id == subject_id)
     ).one()
-    return row[0], row[1], Decimal(row[2])
+    return row[0], row[1], row[2], Decimal(row[3])
+
+
+def visits_per_day(
+    db: Session, subject_id: int, tz: str, since: datetime
+) -> list[tuple[date, int, Decimal, Decimal]]:
+    """(day at the house, visits begun, paid, still to pay) for the days with any."""
+    day = func.date(func.timezone(tz, Visit.arrived_at)).label("day")
+    rows = db.execute(
+        select(
+            day,
+            func.count(),
+            func.coalesce(func.sum(Visit.amount).filter(Visit.paid_at.is_not(None)), 0),
+            func.coalesce(func.sum(Visit.amount).filter(_unpaid()), 0),
+        )
+        .where(Visit.subject_id == subject_id, Visit.arrived_at >= since)
+        .group_by(day)
+        .order_by(day)
+    )
+    return [(d, n, Decimal(paid), Decimal(owed)) for d, n, paid, owed in rows]
+
+
+def visit_habits(
+    db: Session, subject_id: int, tz: str, since: datetime
+) -> tuple[float | None, float | None]:
+    """The median length in minutes of the visits seen to end after some time, and the median
+    arrival in seconds after midnight at the house."""
+    minutes = func.extract("epoch", Visit.departed_at - Visit.arrived_at) / 60
+    clock = func.extract("epoch", cast(func.timezone(tz, Visit.arrived_at), Time))
+    row = db.execute(
+        select(
+            func.percentile_cont(0.5)
+            .within_group(minutes)
+            .filter(Visit.departed_at > Visit.arrived_at),
+            func.percentile_cont(0.5).within_group(clock),
+        ).where(Visit.subject_id == subject_id, Visit.arrived_at >= since)
+    ).one()
+    return row[0], row[1]
 
 
 def visit_at(db: Session, subject_id: int, at: datetime) -> Visit | None:
@@ -285,9 +372,68 @@ def visit_at(db: Session, subject_id: int, at: datetime) -> Visit | None:
     )
 
 
+def neighbour_visits(db: Session, visit: Visit) -> tuple[UUID | None, UUID | None]:
+    """The subject's visit before this one and the one after."""
+    this = tuple_(visit.arrived_at, visit.id)
+    mine = select(Visit.uuid).where(Visit.subject_id == visit.subject_id).limit(1)
+    key = tuple_(Visit.arrived_at, Visit.id)
+    before = mine.where(key < this).order_by(Visit.arrived_at.desc(), Visit.id.desc())
+    after = mine.where(key > this).order_by(Visit.arrived_at, Visit.id)
+    return db.scalar(before), db.scalar(after)
+
+
+def last_visits(db: Session) -> list[Row[Any]]:
+    """Every subject (`subject_uuid`, `subject`, `subject_id`) with its newest visit, if any."""
+    newest = (
+        select(Visit.uuid, Visit.arrived_at, Visit.departed_at, Visit.paid_at)
+        .where(Visit.subject_id == Subject.id)
+        .order_by(Visit.arrived_at.desc())
+        .limit(1)
+        .lateral()
+    )
+    query = select(
+        Subject.id.label("subject_id"),
+        Subject.uuid.label("subject_uuid"),
+        Subject.name.label("subject"),
+        newest,
+    ).outerjoin(newest, true())
+    return list(db.execute(query))
+
+
+def visits_by_subject(db: Session, since: datetime) -> dict[int, int]:
+    """Visits each subject began since then."""
+    rows = db.execute(
+        select(Visit.subject_id, func.count())
+        .where(Visit.arrived_at >= since)
+        .group_by(Visit.subject_id)
+    )
+    return {subject: n for subject, n in rows}
+
+
+def visits_of_at(db: Session, subject_ids: list[int], at: datetime) -> list[Visit]:
+    """The visits of these subjects that were going on at this time."""
+    return list(
+        db.scalars(
+            select(Visit)
+            .where(
+                Visit.subject_id.in_(subject_ids),
+                Visit.arrived_at <= at,
+                or_(Visit.departed_at.is_(None), Visit.departed_at >= at),
+            )
+            .options(joinedload(Visit.subject))
+            .order_by(Visit.arrived_at, Visit.id)
+        )
+    )
+
+
 def get_visit(db: Session, uuid: UUID) -> Visit | None:
     return db.scalar(
         select(Visit)
         .where(Visit.uuid == uuid)
-        .options(joinedload(Visit.subject), joinedload(Visit.camera))
+        .options(
+            joinedload(Visit.subject),
+            joinedload(Visit.camera),
+            joinedload(Visit.arrival_event),
+            joinedload(Visit.departure_event),
+        )
     )

@@ -219,11 +219,11 @@ def page(db: Session, f: EventFilter, after: UUID | None, limit: int) -> list[Ev
     return list(db.scalars(query))
 
 
-def notable(db: Session, limit: int) -> list[Event]:
+def notable(db: Session, limit: int, since: datetime) -> list[Event]:
     return list(
         db.scalars(
             select(Event)
-            .where(Event.important, Event.status == "done")
+            .where(Event.important, Event.status == "done", Event.occurred_at >= since)
             .order_by(Event.occurred_at.desc(), Event.id.desc())
             .limit(limit)
             .options(joinedload(Event.camera))
@@ -346,6 +346,54 @@ def subject_names(db: Session, event_ids: list[int]) -> dict[int, list[str]]:
     for event_id, name in rows:
         names.setdefault(event_id, []).append(name)
     return names
+
+
+def neighbours(
+    db: Session, event: Event, since: datetime, until: datetime
+) -> tuple[UUID | None, UUID | None]:
+    """The clips before and after this one, within this time."""
+    this = tuple_(event.occurred_at, event.id)
+    key = tuple_(Event.occurred_at, Event.id)
+    near = (
+        select(Event.uuid)
+        .where(Event.occurred_at >= since, Event.occurred_at < until, Event.status != "pending")
+        .limit(1)
+    )
+    before = near.where(key < this).order_by(Event.occurred_at.desc(), Event.id.desc())
+    after = near.where(key > this).order_by(Event.occurred_at, Event.id)
+    return db.scalar(before), db.scalar(after)
+
+
+def clips_between(
+    db: Session,
+    camera_id: int,
+    subject_id: int,
+    since: datetime,
+    until: datetime,
+    limit: int,
+) -> list[tuple[Event, bool]]:
+    """A camera's clips of this time, oldest first, each with whether it shows the subject."""
+    shows = exists().where(Detection.event_id == Event.id, Detection.subject_id == subject_id)
+    rows = db.execute(
+        select(Event, shows.correlate(Event))
+        .where(
+            Event.camera_id == camera_id,
+            Event.occurred_at >= since,
+            Event.occurred_at <= until,
+            Event.status != "pending",
+        )
+        .order_by(Event.occurred_at, Event.id)
+        .limit(limit)
+    )
+    return [(event, shown) for event, shown in rows]
+
+
+def frame_uuids(db: Session, ids: list[int]) -> dict[int, UUID]:
+    """The public ids of those frames whose picture is still stored."""
+    rows = db.execute(
+        select(Frame.id, Frame.uuid).where(Frame.id.in_(ids), Frame.path.is_not(None))
+    )
+    return {frame_id: uuid for frame_id, uuid in rows}
 
 
 def recent_vectors(db: Session, limit: int, *, crops: bool) -> list[tuple[int, np.ndarray]]:

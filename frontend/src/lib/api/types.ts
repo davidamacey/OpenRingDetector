@@ -32,7 +32,7 @@ export interface paths {
         };
         /**
          * Overview
-         * @description Who is there now, what needs paying, and what mattered lately.
+         * @description Who is there now, what needs paying, what today brought and what mattered lately.
          */
         get: operations["overview"];
         put?: never;
@@ -105,7 +105,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Visit
+         * @description One stay: its clips, its pictures, and the visits before and after.
+         */
+        get: operations["get_visit"];
         put?: never;
         post?: never;
         /**
@@ -146,7 +150,7 @@ export interface paths {
         };
         /**
          * Get Subject
-         * @description One subject, with its visits this month and what is still to pay.
+         * @description One subject, with its visits this week and month and what is still to pay.
          */
         get: operations["get_subject"];
         /** Edit Subject */
@@ -157,6 +161,26 @@ export interface paths {
          * @description Forgets the subject with its examples and visits. Events stay.
          */
         delete: operations["delete_subject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subjects/{uuid}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subject Stats
+         * @description When it usually comes and how long it stays, over the last weeks.
+         */
+        get: operations["subject_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -366,6 +390,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/detections/unnamed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unnamed Sightings
+         * @description Vehicles or people seen lately that nobody has named, the most often seen first.
+         */
+        get: operations["unnamed_sightings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/detections/{uuid}/crop": {
         parameters: {
             query?: never;
@@ -395,6 +439,46 @@ export interface paths {
          * @description Other events with something that looks like this crop.
          */
         get: operations["similar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Day Activity
+         * @description One day at the house: its clips as marks, its visits and counts.
+         */
+        get: operations["day_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Activity Days
+         * @description Every day of the span, oldest first, with its clips by category and the visits begun.
+         */
+        get: operations["activity_days"];
         put?: never;
         post?: never;
         delete?: never;
@@ -574,8 +658,18 @@ export interface components {
             snapshot_at: string | null;
             /** Snapshot Pending */
             snapshot_pending: boolean;
+            /**
+             * Snapshot Requested At
+             * @description Since when it is being taken
+             */
+            snapshot_requested_at: string | null;
             /** Snapshot Error */
             snapshot_error: string | null;
+            /**
+             * Last Motion At
+             * @description The newest clip with a stored picture
+             */
+            last_motion_at: string | null;
         };
         /** CameraPicture */
         CameraPicture: {
@@ -605,6 +699,69 @@ export interface components {
             detail: string;
             /** Help */
             help: string;
+        };
+        /** DayActivity */
+        DayActivity: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Starts At
+             * Format: date-time
+             * @description Midnight at the house
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             * @description The next midnight; 23 or 25 hours on when clocks change
+             */
+            ends_at: string;
+            /**
+             * Marks
+             * @description The day's clips, oldest first
+             */
+            marks: components["schemas"]["Mark"][];
+            /**
+             * Marks More
+             * @description Only the newest 500 are listed
+             */
+            marks_more: boolean;
+            /**
+             * Visits
+             * @description Visits going on at some point of the day
+             */
+            visits: components["schemas"]["VisitSpan"][];
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Previous Day
+             * @description The last day before this one that has clips
+             */
+            previous_day: string | null;
+            /** Next Day */
+            next_day: string | null;
+        };
+        /** DayCount */
+        DayCount: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Visits
+             * @description Visits that began this day
+             */
+            visits: number;
         };
         /** DetectionOut */
         DetectionOut: {
@@ -721,6 +878,18 @@ export interface components {
             describe_status: "none" | "pending" | "done" | "failed";
             /** Frames */
             frames: components["schemas"]["FrameOut"][];
+            /**
+             * Visits
+             * @description Visits of those seen in the clip that were going on at its time
+             */
+            visits: components["schemas"]["VisitSpan"][];
+            /**
+             * Previous
+             * @description The clip before this one on the same day
+             */
+            previous: string | null;
+            /** Next */
+            next: string | null;
         };
         /** EventEdit */
         EventEdit: {
@@ -843,6 +1012,74 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** KnownLately */
+        KnownLately: {
+            /** Subject */
+            subject: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            last_visit: components["schemas"]["VisitSpan"] | null;
+            /** Visits This Week */
+            visits_this_week: number;
+        };
+        /**
+         * Mark
+         * @description A clip on a day's bar.
+         */
+        Mark: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "incident" | "wildlife" | "known" | "person" | "vehicle" | "animal" | "quiet";
+            /**
+             * Alert
+             * @description It set off an alert
+             */
+            alert: boolean;
+            /**
+             * Headline
+             * @description What to call it
+             */
+            headline: string;
+            /** Subjects */
+            subjects: string[];
+            /** Has Poster */
+            has_poster: boolean;
+            /** Duration S */
+            duration_s: number | null;
+        };
+        /** MonthTotal */
+        MonthTotal: {
+            /**
+             * Month
+             * Format: date
+             * @description Its first day
+             */
+            month: string;
+            /** Visits */
+            visits: number;
+            /** Paid Total */
+            paid_total: string;
+            /**
+             * Unpaid Total
+             * @description Still to pay for the ended visits of the month
+             */
+            unpaid_total: string;
+        };
         /** NotificationOut */
         NotificationOut: {
             /**
@@ -882,13 +1119,15 @@ export interface components {
             here_now: components["schemas"]["VisitOut"][];
             /** To Pay */
             to_pay: components["schemas"]["VisitOut"][];
-            /** Last 24 Hours */
-            last_24_hours: {
-                [key: string]: number;
-            };
+            /**
+             * Known Lately
+             * @description Latest visitor first, then the rest
+             */
+            known_lately: components["schemas"]["KnownLately"][];
+            today: components["schemas"]["Today"];
             /**
              * Notable
-             * @description Latest important events, newest first
+             * @description Important events of the last 7 days, newest first
              */
             notable: components["schemas"]["EventOut"][];
             /**
@@ -916,8 +1155,18 @@ export interface components {
             snapshot_at: string | null;
             /** Snapshot Pending */
             snapshot_pending: boolean;
+            /**
+             * Snapshot Requested At
+             * @description Since when it is being taken
+             */
+            snapshot_requested_at: string | null;
             /** Snapshot Error */
             snapshot_error: string | null;
+            /**
+             * Last Motion At
+             * @description The newest clip with a stored picture
+             */
+            last_motion_at: string | null;
             /** @description The newest picture there is of this camera */
             picture: components["schemas"]["CameraPicture"] | null;
         };
@@ -1023,6 +1272,11 @@ export interface components {
              */
             visits_this_month: number;
             /**
+             * Visits This Week
+             * @description Visits that began since Monday at the house
+             */
+            visits_this_week: number;
+            /**
              * Unpaid Visits
              * @description Ended visits with a payment still due
              */
@@ -1113,6 +1367,34 @@ export interface components {
             /** Last Seen At */
             last_seen_at: string | null;
         };
+        /** SubjectStats */
+        SubjectStats: {
+            /**
+             * Per Week
+             * @description Every week asked for, oldest first
+             */
+            per_week: components["schemas"]["WeekCount"][];
+            /**
+             * Usual Weekdays
+             * @description 0 is Monday. Empty under 3 visits, or when no day stands out
+             */
+            usual_weekdays: number[];
+            /**
+             * Usual Arrival
+             * @description HH:MM at the house; null under 3 visits
+             */
+            usual_arrival: string | null;
+            /**
+             * Median Minutes
+             * @description Of the visits seen to end; null under 3 visits
+             */
+            median_minutes: number | null;
+            /**
+             * Per Month
+             * @description The months with visits, whole, oldest first
+             */
+            per_month: components["schemas"]["MonthTotal"][];
+        };
         /** SystemOut */
         SystemOut: {
             /** Version */
@@ -1164,6 +1446,60 @@ export interface components {
              */
             matches: number;
         };
+        /** Today */
+        Today: {
+            /**
+             * Starts At
+             * Format: date-time
+             * @description Midnight at the house
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Marks
+             * @description The newest 200 clips of today, oldest first
+             */
+            marks: components["schemas"]["Mark"][];
+            /**
+             * Visits
+             * @description Visits going on at some point of today
+             */
+            visits: components["schemas"]["VisitSpan"][];
+        };
+        /** UnnamedSighting */
+        UnnamedSighting: {
+            /**
+             * Detection
+             * Format: uuid
+             * @description Its newest crop
+             */
+            detection: string;
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Label */
+            label: string;
+            /**
+             * Times Seen
+             * @description Clips of the last 30 days with something that looks alike
+             */
+            times_seen: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1177,6 +1513,131 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VisitClip */
+        VisitClip: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "incident" | "wildlife" | "known" | "person" | "vehicle" | "animal" | "quiet";
+            /**
+             * Headline Labels
+             * @description What was seen, most at once
+             */
+            headline_labels: {
+                [key: string]: number;
+            };
+            /** Subjects */
+            subjects: string[];
+            /** Has Poster */
+            has_poster: boolean;
+            /** Duration S */
+            duration_s: number | null;
+            /**
+             * Shows Subject
+             * @description The visit's vehicle or person is in it
+             */
+            shows_subject: boolean;
+        };
+        /** VisitDetail */
+        VisitDetail: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            /** Camera */
+            camera: string;
+            /**
+             * Arrived At
+             * Format: date-time
+             */
+            arrived_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Departed At */
+            departed_at: string | null;
+            /** Departure Reason */
+            departure_reason: ("seen_leaving" | "gone" | "timeout" | "manual") | null;
+            /** Minutes */
+            minutes: number;
+            /** Payment Due */
+            payment_due: boolean;
+            /** Amount */
+            amount: string | null;
+            /** Paid At */
+            paid_at: string | null;
+            /** Pay Url */
+            pay_url: string;
+            /**
+             * Pay Per Visit
+             * @description The subject is paid for each visit
+             */
+            pay_per_visit: boolean;
+            /**
+             * From History
+             * @description Found afterwards in old clips: never alerted, owed only once marked paid
+             */
+            from_history: boolean;
+            /** Arrival Event */
+            arrival_event: string | null;
+            /** Departure Event */
+            departure_event: string | null;
+            /**
+             * Notes Preview
+             * @description The first 80 characters of the notes
+             */
+            notes_preview: string;
+            /** Notes */
+            notes: string;
+            /**
+             * Arrival Frame
+             * @description The picture of the arrival, if still stored
+             */
+            arrival_frame: string | null;
+            /**
+             * Departure Frame
+             * @description The picture of the departure, if seen
+             */
+            departure_frame: string | null;
+            /**
+             * Clips
+             * @description The camera's clips from 5 minutes before to 5 minutes after, oldest first
+             */
+            clips: components["schemas"]["VisitClip"][];
+            /**
+             * Clips More
+             * @description There are more clips than the 200 listed
+             */
+            clips_more: boolean;
+            /**
+             * Previous
+             * @description The subject's visit before this one
+             */
+            previous: string | null;
+            /** Next */
+            next: string | null;
+        };
         /** VisitEdit */
         VisitEdit: {
             /** Paid */
@@ -1188,6 +1649,8 @@ export interface components {
              * @description End an open visit now
              */
             departed?: true | null;
+            /** Notes */
+            notes?: string | null;
         };
         /** VisitOut */
         VisitOut: {
@@ -1243,6 +1706,11 @@ export interface components {
             arrival_event: string | null;
             /** Departure Event */
             departure_event: string | null;
+            /**
+             * Notes Preview
+             * @description The first 80 characters of the notes
+             */
+            notes_preview: string;
         };
         /** VisitPage */
         VisitPage: {
@@ -1250,6 +1718,30 @@ export interface components {
             items: components["schemas"]["VisitOut"][];
             /** Next */
             next: string | null;
+        };
+        /** VisitSpan */
+        VisitSpan: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            /**
+             * Arrived At
+             * Format: date-time
+             */
+            arrived_at: string;
+            /** Departed At */
+            departed_at: string | null;
+            /** Paid */
+            paid: boolean;
         };
         /** WatchEdit */
         WatchEdit: {
@@ -1363,6 +1855,17 @@ export interface components {
             /** Score */
             score: number;
             event: components["schemas"]["EventOut"];
+        };
+        /** WeekCount */
+        WeekCount: {
+            /**
+             * Week Start
+             * Format: date
+             * @description A Monday at the house
+             */
+            week_start: string;
+            /** Visits */
+            visits: number;
         };
     };
     responses: never;
@@ -1577,7 +2080,11 @@ export interface operations {
             query?: {
                 subject?: string | null;
                 from?: string | null;
+                /** @description Arrived before this */
+                to?: string | null;
                 unpaid?: boolean;
+                /** @description Only paid, or only not paid */
+                paid?: boolean | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -1596,6 +2103,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VisitPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_visit: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitDetail"];
                 };
             };
             /** @description Validation Error */
@@ -1832,6 +2372,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subject_stats: {
+        parameters: {
+            query?: {
+                weeks?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectStats"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -2298,6 +2873,40 @@ export interface operations {
             };
         };
     };
+    unnamed_sightings: {
+        parameters: {
+            query?: {
+                kind?: "vehicle" | "person";
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnnamedSighting"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     crop: {
         parameters: {
             query?: never;
@@ -2353,6 +2962,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SimilarOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    day_activity: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayActivity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activity_days: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Included */
+                to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayCount"][];
                 };
             };
             /** @description Validation Error */

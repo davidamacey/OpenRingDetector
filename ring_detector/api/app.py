@@ -11,7 +11,7 @@ from sqlalchemy import text
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ring_detector import __version__
-from ring_detector.api import events, house, settings
+from ring_detector.api import activity, events, house, settings
 from ring_detector.api.auth import allowed_hosts, require_token, same_origin
 from ring_detector.api.deps import Db
 from ring_detector.config import get_settings
@@ -53,7 +53,7 @@ def create_app() -> FastAPI:
 
     api = APIRouter(prefix="/api")
     api.include_router(settings.open_router)
-    for router in (house.router, events.router, settings.router):
+    for router in (house.router, events.router, activity.router, settings.router):
         api.include_router(router, dependencies=[Depends(require_token)])
 
     @api.get("/health", tags=["system"])
