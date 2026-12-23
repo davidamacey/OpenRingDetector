@@ -422,7 +422,10 @@ python3 -m venv .venv
 (cd frontend && npm ci)
 .venv/bin/pre-commit install
 .venv/bin/pre-commit run --all-files
+.venv/bin/pre-commit run --all-files --hook-stage pre-push
 ```
+
+The second run adds the slower checks: mypy, the unit tests, svelte-check and the frontend tests.
 
 The database tests need PostgreSQL with pgvector. They create and drop their own database,
 `ring_pytest`, on the server that `DB_HOST` and `DB_PORT` point at:
@@ -431,4 +434,5 @@ The database tests need PostgreSQL with pgvector. They create and drop their own
 DB_HOST=localhost DB_PORT=9550 DB_PASSWORD=<password> .venv/bin/pytest
 ```
 
-Without a reachable database those tests are skipped. See [CLAUDE.md](CLAUDE.md) for more.
+Set `TEST_DB_NAME` to use another name, for example when two checkouts test at once. Without a
+reachable database those tests are skipped; with `CI=1` they fail instead. See [CLAUDE.md](CLAUDE.md) for more.
