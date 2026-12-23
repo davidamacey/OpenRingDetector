@@ -91,9 +91,9 @@ def test_status(tool: Any, day: dict[str, str]) -> None:
 def test_find_and_show(tool: Any, day: dict[str, str]) -> None:
     found = asyncio.run(tool.find_events("bear"))
     assert day["bear"] in found.splitlines()[1]
-    text, picture = asyncio.run(tool.show_event(day["bear"]))
+    page, text = asyncio.run(tool.show_event(day["bear"]))
     assert "1 bear" in text
-    assert picture.startswith("data:image/jpeg;base64,/9j/")
+    assert b'<img src="data:image/jpeg;base64,/9j/' in page.body
     assert "No matching" in asyncio.run(tool.find_events(category="incident"))
 
 

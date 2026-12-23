@@ -19,7 +19,7 @@ Version 3.0.0, a rewrite. See "Upgrade from version 2" in the README.
   in the order `LLM_PROVIDER` gives.
 - Visits found in older clips, and `ringd visits --rebuild` to work them out again.
 - Retention by importance with a size limit, and starred clips that are kept.
-- Read-only Open WebUI tool.
+- Read-only Open WebUI tool. Its pictures are shown to the person in the chat.
 - Sign-in token and read-only token.
 - Ring sign-in on the Setup page; the worker connects by itself.
 - One `ringd` command: `migrate`, `worker`, `api`, `auth`, `import`, `healthcheck`, `openapi`.

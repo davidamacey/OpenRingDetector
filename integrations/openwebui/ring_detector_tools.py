@@ -9,12 +9,14 @@ version: 1.0.0
 # It runs inside Open WebUI, so it imports only what Open WebUI ships. It only reads.
 
 import base64
+import html
 import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import httpx
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 
 CATEGORIES = ("incident", "wildlife", "known", "person", "vehicle", "animal", "quiet")
@@ -26,6 +28,25 @@ SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "b
 PLURALS = {"person": "people", "bus": "buses", "fox": "foxes"}
 SAME = {"deer", "wildlife", "known", "quiet"}
 MAX_CITATIONS = 30
+# The frame cannot be measured from the chat, so the page reports its own height.
+PAGE = """<!doctype html>
+<meta charset="utf-8">
+<style>
+:root {{ color-scheme: light dark }}
+body {{ margin: 0; font-family: system-ui, sans-serif; color: #1f2328; background: #fff }}
+@media (prefers-color-scheme: dark) {{ body {{ color: #e6e6e6; background: #171717 }} }}
+figure {{ margin: 0 }}
+img {{ display: block; max-width: 100%; height: auto; border-radius: 6px }}
+figcaption {{ padding: 6px 2px; font-size: 0.85em }}
+</style>
+<figure><img src="{src}" alt="{alt}"><figcaption>{caption}</figcaption></figure>
+<script>
+const report = () => parent.postMessage(
+  {{ type: "iframe:height", height: document.documentElement.scrollHeight }}, "*");
+addEventListener("load", report);
+addEventListener("resize", report);
+</script>
+"""
 
 
 class _ToolError(Exception):
@@ -135,7 +156,10 @@ class Tools:
             if not event["has_poster"]:
                 return text
             picture = await api.picture(f"/api/events/{event['uuid']}/poster", {"w": 1024})
-            return [text, picture] if picture else text
+            if not picture:
+                return text
+            summary = _clean(event["summary"], 300)
+            return _embed(picture, event["camera"], api.when(event["occurred_at"]), summary), text
 
         return await self._run("Opening the event", work, __event_emitter__)
 
@@ -209,9 +233,10 @@ class Tools:
                     f"No picture was requested from {chosen['name']} yet. "
                     f"Open {api.web} and press Look now, or ask for the newest event."
                 )
-            text = f"{chosen['name']}, picture taken {api.when(chosen['snapshot_at'])}."
+            taken = api.when(chosen["snapshot_at"])
+            text = f"{chosen['name']}, picture taken {taken}."
             picture = await api.picture(f"/api/cameras/{chosen['uuid']}/snapshot")
-            return [text, picture] if picture else text
+            return (_embed(picture, chosen["name"], taken), text) if picture else text
 
         return await self._run("Fetching the picture", work, __event_emitter__)
 
@@ -270,7 +295,7 @@ class _Api:
             raise _ToolError("The answer is not from Ring Detector: check base_url.") from err
 
     async def picture(self, path, params=None):
-        """A data URI, which Open WebUI shows to the user and to a model that can see."""
+        """A data URI, or None when there is no picture to be had."""
         try:
             response = await self._get(path, params)
         except _ToolError:
@@ -287,6 +312,20 @@ class _Api:
     def _local(self, at):
         at = datetime.fromisoformat(at) if isinstance(at, str) else at
         return at.astimezone(self._zone)
+
+
+def _embed(picture, camera, taken, summary=""):
+    """
+    A page Open WebUI frames in the chat, so that the person sees the picture:
+    https://docs.openwebui.com/reference/plugins/events-and-ui
+    """
+    caption = f"{camera}, {taken}"
+    page = PAGE.format(
+        src=html.escape(picture),
+        alt=html.escape(f"Picture from {caption}"),
+        caption="<br>".join(html.escape(line) for line in (caption, summary) if line),
+    )
+    return HTMLResponse(page, headers={"Content-Disposition": "inline"})
 
 
 def _uuid(value):
