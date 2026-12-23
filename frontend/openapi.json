@@ -2584,6 +2584,34 @@
         ],
         "title": "CameraOut"
       },
+      "CameraPicture": {
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "event": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event",
+            "description": "The event it is from; null: the last live snapshot"
+          }
+        },
+        "type": "object",
+        "required": [
+          "at",
+          "event"
+        ],
+        "title": "CameraPicture"
+      },
       "CheckOut": {
         "properties": {
           "key": {
@@ -3326,7 +3354,7 @@
         "properties": {
           "cameras": {
             "items": {
-              "$ref": "#/components/schemas/CameraOut"
+              "$ref": "#/components/schemas/OverviewCamera"
             },
             "type": "array",
             "title": "Cameras"
@@ -3393,6 +3421,84 @@
         ],
         "title": "Overview",
         "description": "What is going on at the house now."
+      },
+      "OverviewCamera": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "battery": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Battery"
+          },
+          "snapshot_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot At"
+          },
+          "snapshot_pending": {
+            "type": "boolean",
+            "title": "Snapshot Pending"
+          },
+          "snapshot_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Error"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraPicture"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest picture there is of this camera"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "name",
+          "model",
+          "battery",
+          "snapshot_at",
+          "snapshot_pending",
+          "snapshot_error",
+          "picture"
+        ],
+        "title": "OverviewCamera"
       },
       "Problem": {
         "properties": {

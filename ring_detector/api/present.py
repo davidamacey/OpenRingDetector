@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from sqlalchemy.orm import Session
 
@@ -22,6 +23,15 @@ def camera(c: Camera) -> s.CameraOut:
         snapshot_pending=c.snapshot_requested_at is not None,
         snapshot_error=c.snapshot_error,
     )
+
+
+def overview_camera(c: Camera, seen: tuple[UUID, datetime] | None) -> s.OverviewCamera:
+    """`seen` is the newest event with a picture. A newer live snapshot wins over it."""
+    picture = s.CameraPicture(event=seen[0], at=seen[1]) if seen else None
+    live = c.snapshot_at
+    if c.snapshot_path and live and (picture is None or live > picture.at):
+        picture = s.CameraPicture(event=None, at=live)
+    return s.OverviewCamera(**camera(c).model_dump(), picture=picture)
 
 
 def event(e: Event, names: dict[int, list[str]], match: ev.Match | None = None) -> s.EventOut:

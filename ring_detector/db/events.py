@@ -19,6 +19,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    true,
     tuple_,
     update,
 )
@@ -37,6 +38,24 @@ def get_camera(db: Session, uuid: UUID) -> Camera | None:
 
 def cameras(db: Session) -> list[Camera]:
     return list(db.scalars(select(Camera).order_by(Camera.name)))
+
+
+def latest_pictures(db: Session) -> dict[int, tuple[UUID, datetime]]:
+    """By camera, its newest event that has a picture, and when that was."""
+    newest = (
+        select(Event.uuid, Event.occurred_at)
+        .join(Frame, Frame.id == Event.poster_frame_id)
+        .where(
+            Event.camera_id == Camera.id,
+            Event.poster_frame_id.is_not(None),
+            Frame.path.is_not(None),
+        )
+        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .limit(1)
+        .lateral()
+    )
+    rows = db.execute(select(Camera.id, newest.c.uuid, newest.c.occurred_at).join(newest, true()))
+    return {camera_id: (uuid, at) for camera_id, uuid, at in rows}
 
 
 def upsert_camera(

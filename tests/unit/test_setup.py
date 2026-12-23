@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from ring_detector.config import Settings
 from ring_detector.services import status
@@ -31,7 +32,53 @@ def test_a_topic_anyone_can_guess_is_not_done() -> None:
     assert status._notifications(settings()).state == "todo"
     guess = status._notifications(settings(ntfy_url="http://ntfy/ring_cam"))
     assert (guess.state, "NTFY_TOPIC" in guess.help) == ("todo", True)
-    assert status._notifications(settings(ntfy_url="http://ntfy/k3v9x2")).state == "ok"
+    reachable = settings(ntfy_url="http://ntfy/k3v9x2", ntfy_base_url="https://ntfy.example")
+    assert status._notifications(reachable).state == "ok"
+
+
+@pytest.mark.parametrize(
+    ("publish", "base", "state"),
+    [
+        ("http://ntfy/k3v9x2", "", "todo"),
+        ("http://ntfy/k3v9x2", "http://localhost:9552", "todo"),
+        ("http://ntfy/k3v9x2", "https://127.0.0.1:9552", "todo"),
+        ("http://ntfy/k3v9x2", "http://192.0.2.7:9552", "todo"),
+        ("http://ntfy/k3v9x2", "https://ntfy.example", "ok"),
+        ("https://ntfy.sh/k3v9x2", "", "ok"),
+        ("https://ntfy.sh/k3v9x2", "http://localhost:9552", "ok"),  # left from .env.example
+        ("http://ntfy.example/k3v9x2", "", "todo"),
+    ],
+)
+def test_alerts_that_only_work_at_home_are_said(publish: str, base: str, state: str) -> None:
+    check = status._notifications(settings(ntfy_url=publish, ntfy_base_url=base))
+    assert check.state == state
+    assert ("NTFY_BASE_URL" in check.help) == (state == "todo")
+
+
+def test_the_shared_server_needs_a_publish_token() -> None:
+    values = {
+        "ntfy_url": "http://homelab-ntfy/k3v9x2-ring",
+        "ntfy_base_url": "https://ntfy.example",
+    }
+    without = status._notifications(settings(**values))
+    assert (without.state, "NTFY_TOKEN" in without.help) == ("todo", True)
+    assert status._notifications(settings(**values, ntfy_token="tk_example")).state == "ok"
+
+
+def test_the_shared_overlay_leaves_the_bundled_ntfy_off() -> None:
+    shared = yaml.safe_load(Path("docker-compose.ntfy-shared.yml").read_text())
+    assert shared["services"]["ntfy"]["profiles"] == ["bundled-ntfy"]
+    for service in ("worker", "api"):
+        assert shared["services"][service]["networks"] == ["default", "shared_ntfy"]
+    assert shared["networks"]["shared_ntfy"] == {
+        "external": True,
+        "name": "${SHARED_NTFY_NETWORK:-homelab_ntfy}",
+    }
+
+
+def test_the_bundled_ntfy_keeps_messages_as_long_as_their_pictures() -> None:
+    env = yaml.safe_load(Path("docker-compose.yml").read_text())["services"]["ntfy"]["environment"]
+    assert env["NTFY_CACHE_DURATION"] == env["NTFY_ATTACHMENT_EXPIRY_DURATION"] == "72h"
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")

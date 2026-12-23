@@ -55,7 +55,7 @@ def require_token(
 def allowed_hosts(settings: Settings) -> list[str]:
     """The names the API answers to. Any other Host is a DNS rebinding page or a mistake."""
     public = urlsplit(settings.public_url).hostname
-    return [*LOCAL_HOSTS, *([public] if public else [])]
+    return [*LOCAL_HOSTS, *([public] if public else []), *settings.extra_hosts]
 
 
 def same_origin(request: Request, settings: Annotated[Settings, Depends(get_settings)]) -> None:

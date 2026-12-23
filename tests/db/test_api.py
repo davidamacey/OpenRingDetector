@@ -15,6 +15,7 @@ from sqlalchemy import event as sa_event
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
+from ring_detector.db import events as ev
 from ring_detector.db.models import Event, Subject, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
 from ring_detector.services.storage import Archive
@@ -281,6 +282,54 @@ def test_only_this_house_s_names_are_answered(client: TestClient) -> None:
         assert client.get("/api/health", headers={"Host": host}).status_code == 200, host
 
 
+def test_a_name_from_allowed_hosts_is_answered(
+    config: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The list is read when the app is made."""
+    monkeypatch.setenv("ALLOWED_HOSTS", " 192.0.2.7, Box.lan,,")
+    get_settings.cache_clear()
+    try:
+        with TestClient(create_app(), base_url="http://ring.test") as c:
+            assert c.get("/api/health", headers={"Host": "192.0.2.7:9554"}).status_code == 200
+            assert c.get("/api/health", headers={"Host": "box.lan"}).status_code == 200
+            assert c.get("/api/health", headers={"Host": "192.0.2.8"}).status_code == 400
+    finally:
+        get_settings.cache_clear()
+
+
+def test_the_camera_picture_is_the_newest_and_says_when(
+    client: TestClient, happen: Happen, archive: Archive
+) -> None:
+    def picture() -> dict[str, str | None] | None:
+        return client.get("/api/overview").json()["cameras"][0]["picture"]
+
+    with session_scope() as db:
+        camera_uuid = ev.upsert_camera(db, 1, "Porch").uuid
+    assert picture() is None
+    with session_scope() as db:
+        older = happen(db, 0, clip([]))
+        newer = happen(db, 5, clip([]))  # quiet, so never among the notable events
+        uuid, at = str(newer.uuid), newer.occurred_at
+        assert None not in (older.poster_frame_id, newer.poster_frame_id)
+    shown = picture()
+    assert shown
+    assert (shown["event"], datetime.fromisoformat(str(shown["at"]))) == (uuid, at)
+
+    def snapshot(taken: datetime) -> None:
+        with session_scope() as db:
+            live = ev.get_camera(db, camera_uuid)
+            assert live
+            live.snapshot_path, live.snapshot_at = archive.snapshot(camera_uuid), taken
+
+    snapshot(at - timedelta(days=800))
+    assert (picture() or {}).get("event") == uuid
+    snapshot(at + timedelta(minutes=1))
+    shown = picture()
+    assert shown
+    assert shown["event"] is None
+    assert datetime.fromisoformat(str(shown["at"])) == at + timedelta(minutes=1)
+
+
 def test_a_refused_alert_does_not_tell_the_topic(
     client: TestClient, config: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -319,6 +368,8 @@ def test_system_checklist(client: TestClient, config: Settings) -> None:
 
     assert checks()["worker"]["state"] == "error"
     assert checks()["ring"]["state"] == "todo"
+    assert checks()["notifications"]["state"] == "todo"  # no https address for the phone
+    config.ntfy_base_url = "https://ntfy.example"
     assert checks()["notifications"]["state"] == "ok"
     # PUBLIC_URL is another machine's address, so the network can reach an app with no sign-in.
     assert checks()["access"]["state"] == "error"

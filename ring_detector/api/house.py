@@ -28,8 +28,9 @@ JPEG: dict[int | str, dict[str, Any]] = {200: {"content": {"image/jpeg": {}}}}
 def overview(db: Db) -> schemas.Overview:
     """Who is there now, what needs paying, and what mattered lately."""
     latest = ev.page(db, ev.EventFilter(), None, 1)
+    pictures = ev.latest_pictures(db)
     return schemas.Overview(
-        cameras=[present.camera(c) for c in ev.cameras(db)],
+        cameras=[present.overview_camera(c, pictures.get(c.id)) for c in ev.cameras(db)],
         here_now=[present.visit(v) for v in people.open_visits(db)],
         to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],
         last_24_hours=ev.counts_since(db, datetime.now(UTC) - timedelta(hours=24)),

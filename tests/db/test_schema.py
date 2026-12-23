@@ -157,6 +157,7 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "claim": (lambda db: ev.claim_next(db, NOW, timedelta(minutes=1)), "ix_events_queue"),
     "describe": (lambda db: ev.next_to_describe(db, NOW), "ix_events_describe_queue"),
     "notable": (lambda db: ev.notable(db, 12), "ix_events_notable"),
+    "camera pictures": (lambda db: ev.latest_pictures(db), "ix_events_camera_pictured"),
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
     "visits": (lambda db: people.visits(db), "ix_visits_arrived_at_id"),
     "open visit": (lambda db: people.open_visit(db, 1), "visits_.*subject"),

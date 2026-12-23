@@ -45,16 +45,30 @@ It still sends its own name in `Host`. The API answers only these names and give
 other:
 
 - the host of `PUBLIC_URL` (the address you open the app at; the port does not matter);
+- the names and addresses in `ALLOWED_HOSTS` (comma separated, without a port);
 - `localhost` and `127.0.0.1` (this machine, the container health check);
 - `api` (the web container's proxy) and `ring-detector-api` (Open WebUI's alias on the shared
   Docker network, `http://ring-detector-api:8000`).
 
-If you open the app at a second name or address, that name is refused: set `PUBLIC_URL` to the
-one you use. The rule is Starlette's `TrustedHostMiddleware`.
+If you open the app at a second name or address, for example the LAN address once `PUBLIC_URL` is
+an https name, add it to `ALLOWED_HOSTS`. The rule is Starlette's `TrustedHostMiddleware`.
 
 ## The ntfy topic is a secret
 
-Anyone who knows `NTFY_TOPIC` can read every alert and its picture. Choose a long random topic
-(`openssl rand -hex 8`), or protect it with `NTFY_TOKEN`. The app never writes the topic into
-the notifications list, the logs or an API answer: a refused send is reported as
-"ntfy answered 403", an unreachable server as "ntfy cannot be reached (ConnectError)".
+Anyone who knows `NTFY_TOPIC` and can reach the server can read every alert and its picture. Choose
+a long random topic (`openssl rand -hex 8`). The app never writes the topic into the notifications
+list, the logs or an API answer: a refused send is reported as "ntfy answered 403", an unreachable
+server as "ntfy cannot be reached (ConnectError)".
+
+An ntfy server that the internet can reach needs more than a secret topic:
+
+- Refuse everyone by default (ntfy's `auth-default-access: deny-all`), so the topic is no longer the
+  only lock.
+- Give each app its own user that may only write to its own topics, and set that user's token as
+  `NTFY_TOKEN`. It is sent as `Authorization: Bearer`. A leaked token then cannot read alerts.
+- Give the phone a user that may only read.
+- Keep the token in `.env`, which git ignores. To revoke it, remove it on the ntfy server.
+
+The "Open" link in an alert is sent only when `PUBLIC_URL` is https. Email keeps the link as text.
+
+Source: [ntfy, access control](https://docs.ntfy.sh/config/#access-control).

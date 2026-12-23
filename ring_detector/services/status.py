@@ -29,6 +29,7 @@ class Check:
 
 
 EXAMPLE_TOPIC = "ring_cam"  # what the first versions came with
+SHARED_NTFY = "homelab-ntfy"  # a shared server's name on its Docker network; it refuses strangers
 RING: dict[str, tuple[State, str]] = {
     "listening": ("ok", "Signed in, receiving events as they happen"),
     "polling": ("ok", "Signed in. Push is down, so events arrive a few minutes late"),
@@ -106,6 +107,40 @@ def _models(settings: Settings) -> Check:
     return Check("models", "Vision models", "ok", f"Loaded on the {where}")
 
 
+def _phone_address(settings: Settings) -> str:
+    """Where the phone gets its alerts from, as far as the settings tell.
+
+    A public https publish address is where the phone goes too (ntfy.sh). Otherwise it is
+    NTFY_BASE_URL, and without that the publish address unless it is a Docker-internal name.
+    """
+    publish = urlsplit(settings.ntfy_url)
+    public = "." in (publish.hostname or "")
+    if public and publish.scheme == "https":
+        return settings.ntfy_url
+    return settings.ntfy_base_url or (settings.ntfy_url if public else "")
+
+
+def _ntfy_problem(settings: Settings) -> tuple[str, str] | None:
+    """What is wrong with the ntfy settings, and how to fix it."""
+    if settings.ntfy_url.rstrip("/").endswith("/" + EXAMPLE_TOPIC):
+        return (
+            f"The ntfy topic is {EXAMPLE_TOPIC}, which anyone can guess and then read your alerts",
+            "Set NTFY_TOPIC in .env to a name of your own: openssl rand -hex 8",
+        )
+    if urlsplit(settings.ntfy_url).hostname == SHARED_NTFY and not settings.ntfy_token:
+        return (
+            "The shared ntfy server takes no alerts without a publish token",
+            "Set NTFY_TOKEN in .env to the write token of this app",
+        )
+    phone = urlsplit(_phone_address(settings))
+    if phone.scheme != "https" or phone.hostname in ("localhost", "127.0.0.1"):
+        return (
+            "Alerts work only at home: the ntfy address your phone uses is not https",
+            "Set NTFY_BASE_URL in .env to the https address of your ntfy server (see README.md)",
+        )
+    return None
+
+
 def _notifications(settings: Settings) -> Check:
     found = notify.channels(settings)
     if not found:
@@ -116,14 +151,8 @@ def _notifications(settings: Settings) -> Check:
             "No channel is set, so nothing can reach you",
             "Set NTFY_TOPIC, or SMTP_HOST and EMAIL_TO, in .env",
         )
-    if settings.ntfy_url.rstrip("/").endswith("/" + EXAMPLE_TOPIC):
-        return Check(
-            "notifications",
-            "Alerts to your phone",
-            "todo",
-            f"The ntfy topic is {EXAMPLE_TOPIC}, which anyone can guess and then read your alerts",
-            "Set NTFY_TOPIC in .env to a name of your own: openssl rand -hex 8",
-        )
+    if "ntfy" in found and (problem := _ntfy_problem(settings)):
+        return Check("notifications", "Alerts to your phone", "todo", *problem)
     return Check("notifications", "Alerts to your phone", "ok", "By " + " and ".join(found))
 
 

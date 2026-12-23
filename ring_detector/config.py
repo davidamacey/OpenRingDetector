@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     public_url: str = "http://localhost:9554"
     api_token: SecretStr | None = None
     read_token: SecretStr | None = None
+    allowed_hosts: str = ""  # comma-separated names the API answers to besides PUBLIC_URL's
 
     # Ring
     ring_token_path: Path = Path("tokens/token.cache")
@@ -68,6 +69,7 @@ class Settings(BaseSettings):
     # Notifications
     ntfy_url: str = ""
     ntfy_token: SecretStr | None = None
+    ntfy_base_url: str = ""  # the address the phone uses
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_user: str = ""
@@ -112,6 +114,10 @@ class Settings(BaseSettings):
     @property
     def camera_names(self) -> set[str]:
         return {n.strip() for n in self.ring_camera_name.split(",") if n.strip()}
+
+    @property
+    def extra_hosts(self) -> list[str]:
+        return _names(self.allowed_hosts)
 
     @property
     def llm_providers(self) -> list[str]:

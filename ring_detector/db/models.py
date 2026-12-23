@@ -92,6 +92,14 @@ class Event(Row):
             postgresql_where=text("important"),
         ),
         Index("ix_events_words", "words", postgresql_using="gin"),
+        # The newest picture of each camera, for the overview.
+        Index(
+            "ix_events_camera_pictured",
+            "camera_id",
+            text("occurred_at DESC"),
+            text("id DESC"),
+            postgresql_where=text("poster_frame_id IS NOT NULL"),
+        ),
         # Retention reads the oldest footage.
         Index("ix_events_footage", "occurred_at", postgresql_where=text("clip_path IS NOT NULL")),
     )
