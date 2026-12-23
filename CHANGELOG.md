@@ -17,6 +17,10 @@ Version 3.0.0, a rewrite. See "Upgrade from version 2" in the README.
   a daily digest; email besides ntfy.
 - Optional descriptions and incident check by an OpenAI-compatible vision server, Claude or OpenAI,
   in the order `LLM_PROVIDER` gives.
+- Clip descriptions on the Setup page: choose the order of the local model, Claude and ChatGPT,
+  turn each on or off, change its model and the local address, and test each with a made-up
+  picture, without editing `.env` or restarting. Shows when each last worked or failed and who
+  wrote the newest descriptions. Keys stay in `.env` (`/api/llm-providers`, migration 0109).
 - Visits found in older clips, and `ringd visits --rebuild` to work them out again.
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool. Its pictures are shown to the person in the chat.

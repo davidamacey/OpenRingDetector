@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db, Files, Text, found, need_offsets
 from ring_detector.db import events as ev
-from ring_detector.services import describe, teach
+from ring_detector.services import describers, teach
 from ring_detector.services.days import now
 from ring_detector.services.storage import Archive
 from ring_detector.vision.frames import encode_jpeg
@@ -84,7 +84,7 @@ def retry_event(uuid: UUID, db: Db) -> schemas.EventOut:
 
 @router.post("/events/{uuid}/describe", status_code=202)
 def describe_event(uuid: UUID, db: Db, settings: Config) -> schemas.EventOut:
-    if not describe.providers(settings):
+    if not describers.ready(db, settings):
         raise HTTPException(409, "No vision model is set up")
     event = found(ev.get_event(db, uuid), "event", uuid)
     if event.poster_frame_id is None:

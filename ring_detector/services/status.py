@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
-from ring_detector.services import describe, notify
+from ring_detector.services import describers, notify
 from ring_detector.services.days import now
 from ring_detector.services.pipeline import span
 from ring_detector.vision import clip, detector, onnx
@@ -60,7 +60,7 @@ def checks(db: Session, settings: Settings) -> list[Check]:
         _models(db, settings),
         _notifications(settings),
         _vehicle(db),
-        _descriptions(settings),
+        _descriptions(db, settings),
         _access(settings),
     ]
 
@@ -224,8 +224,8 @@ def _vehicle(db: Session) -> Check:
     )
 
 
-def _descriptions(settings: Settings) -> Check:
-    names = [p.name for p in describe.providers(settings)]
+def _descriptions(db: Session, settings: Settings) -> Check:
+    names = [c.model for c in describers.ready(db, settings)]
     if names:
         return Check("descriptions", "Descriptions and accidents", "ok", " then ".join(names))
     return Check(
@@ -233,7 +233,8 @@ def _descriptions(settings: Settings) -> Check:
         "Descriptions and accidents",
         "off",
         "Off. Without a vision model no accident can be recognised",
-        "Set VLM_URL and VLM_MODEL, ANTHROPIC_API_KEY or OPENAI_API_KEY in .env",
+        "Choose one under Clip descriptions: the local model's address, or set "
+        "ANTHROPIC_API_KEY or OPENAI_API_KEY in .env",
     )
 
 

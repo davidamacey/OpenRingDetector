@@ -111,6 +111,8 @@ class Event(Row):
         ),
         # Retention reads the oldest footage.
         Index("ix_events_footage", "occurred_at", postgresql_where=text("clip_path IS NOT NULL")),
+        # The newest descriptions, and who wrote them.
+        Index("ix_events_described", "id", postgresql_where=text("described_by IS NOT NULL")),
     )
 
     camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id"))
@@ -370,4 +372,24 @@ class WorkerState(Base):
 
     key: Mapped[str] = mapped_column(primary_key=True)
     value: Mapped[dict[str, Any]]
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class LlmProvider(Base):
+    """The owner's choices for one describing model over the .env defaults (null keeps the
+    default), and how it went the last time it was asked. Its key stays in .env."""
+
+    __tablename__ = "llm_providers"
+    __table_args__ = (CheckConstraint("name IN ('local', 'claude', 'openai')", name="name"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+    position: Mapped[int | None]
+    enabled: Mapped[bool | None]
+    model: Mapped[str | None]
+    url: Mapped[str | None]
+    last_ok_at: Mapped[datetime | None]
+    last_latency_ms: Mapped[int | None]
+    last_error: Mapped[str | None]
+    last_error_at: Mapped[datetime | None]
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

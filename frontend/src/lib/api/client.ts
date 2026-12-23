@@ -17,6 +17,8 @@ export type WatchEdit = S['WatchEdit'];
 export type WatchHit = S['WatchTryHit'];
 export type Stage = S['StageOut'];
 export type Processing = S['ProcessingOut'];
+export type LlmProvider = S['LlmProviderOut'];
+export type LlmProvidersEdit = S['LlmProvidersEdit'];
 
 const signedOut: Middleware = {
   onResponse({ response, schemaPath }) {

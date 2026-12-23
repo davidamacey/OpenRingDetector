@@ -17,7 +17,7 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
 from ring_detector.services import describe as desc
-from ring_detector.services import notify, past_visits
+from ring_detector.services import describers, notify, past_visits
 from ring_detector.services.analysis import WILD, Analysis
 from ring_detector.services.days import now
 from ring_detector.services.storage import Archive
@@ -105,7 +105,7 @@ class Pipeline:
             or self._settings.backfill_describe_quiet
             or not self._stale(event.occurred_at)
         )
-        can_describe = worth and bool(desc.providers(self._settings))
+        can_describe = worth and bool(describers.ready(db, self._settings))
         event.describe_status = "pending" if can_describe else "none"
 
     def _store(self, db: Session, event: Event, analysis: Analysis) -> None:

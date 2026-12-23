@@ -356,3 +356,100 @@ def test_a_summary_waits_while_every_provider_is_away(monkeypatch: pytest.Monkey
     monkeypatch.setattr(httpx, "post", failing(503))
     with pytest.raises(describe.Unavailable):
         describe.write([small()], "Summarize.", {})
+
+
+# --- The owner's choices over the .env defaults ---
+
+
+def test_the_defaults_follow_llm_provider_and_leave_the_rest_off() -> None:
+    chosen = describe.defaults(configured(**ALL, llm_provider="claude"))
+    assert [(c.name, c.enabled) for c in chosen] == [
+        ("claude", True),
+        ("local", False),
+        ("openai", False),
+    ]
+    assert chosen[1] == describe.Choice("local", False, "small", "http://llm.test/v1")
+
+
+def test_choices_decide_order_model_and_who_is_asked() -> None:
+    settings = configured(**ALL)
+    choices = [
+        describe.Choice("openai", True, "gpt-mini"),
+        describe.Choice("claude", False, "claude-haiku-5-5"),
+        describe.Choice("local", True, "big", "http://other.test/v1"),
+    ]
+    chain = describe.providers(settings, choices)
+    assert [(p.kind, p.name) for p in chain] == [("openai", "gpt-mini"), ("local", "big")]
+
+
+def test_a_local_model_chosen_in_the_app_needs_no_env() -> None:
+    choice = describe.Choice("local", True, "small", "http://llm.test/v1")
+    assert describe.set_up(configured(), choice)
+    assert not describe.set_up(configured(), describe.Choice("claude", True, "claude-haiku-5-5"))
+    assert [p.name for p in describe.providers(configured(), [choice])] == ["small"]
+
+
+class Answers:
+    def __init__(self, kind: str) -> None:
+        self.kind = self.name = kind
+
+    def describe(self, sheet: bytes, notes: str) -> describe.Description:
+        return describe.Description(summary="A car.", incident="none", incident_reason="")
+
+
+def test_a_local_model_that_is_off_hands_the_clip_to_the_next_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(httpx, "post", failing(httpx.ConnectError("refused")))
+    seen: list[tuple[str, bool]] = []
+
+    def report(provider: describe.Provider, seconds: float, error: Exception | None) -> None:
+        assert seconds >= 0
+        seen.append((provider.kind, error is None))
+
+    text, by = describe.describe([small(), Answers("claude")], b"jpg", "", report)
+    assert (text.summary, by) == ("A car.", "claude")
+    assert seen == [("local", False), ("claude", True)]
+
+
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (401, "key was refused"),
+        (404, "no such model"),
+        (429, "too many requests or no credit"),
+        (503, "down or busy"),
+        (400, "refused the request (http 400)"),
+        (httpx.ConnectError("refused"), "nothing answers"),
+        (httpx.ReadTimeout("slow"), "no answer in time"),
+    ],
+)
+def test_a_failure_is_said_in_plain_words(
+    monkeypatch: pytest.MonkeyPatch, failure: int | Exception, said: str
+) -> None:
+    monkeypatch.setattr(httpx, "post", failing(failure))
+    with pytest.raises(describe.DescribeError) as caught:
+        small().describe(b"jpg", "")
+    assert said in describe.plain(caught.value).lower()
+
+
+@pytest.mark.parametrize(
+    ("failure", "said"),
+    [
+        (status_error(401), "key was refused"),
+        (anthropic.APITimeoutError(request=REQUEST), "no answer in time"),
+        (anthropic.APIConnectionError(request=REQUEST), "cannot be reached"),
+    ],
+)
+def test_a_claude_failure_is_said_in_plain_words(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, said: str
+) -> None:
+    with pytest.raises(describe.DescribeError) as caught:
+        claude(monkeypatch, failure).describe(b"jpg", "")
+    assert said in describe.plain(caught.value).lower()
+
+
+def test_the_test_picture_is_a_small_jpeg() -> None:
+    picture = describe.test_picture()
+    assert picture[:3] == b"\xff\xd8\xff"
+    assert len(picture) < 4000

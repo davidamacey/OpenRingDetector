@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ring_detector.config import Settings
 from ring_detector.db.models import Event
+from ring_detector.services.describe import Choice
 from ring_detector.services.explain import writer_label
 from ring_detector.services.timing import STAGES
 from ring_detector.vision.subjects import same_plate
@@ -50,7 +51,7 @@ class Processing:
     thresholds_then: bool  # False: the thresholds are today's, the clip predates the record
 
 
-def processing(event: Event, settings: Settings) -> Processing:
+def processing(event: Event, settings: Settings, choices: list[Choice]) -> Processing:
     done = event.processing or {}
     then = done.get("thresholds", {})
     vehicle = then.get("vehicle", settings.vehicle_threshold)
@@ -95,6 +96,6 @@ def processing(event: Event, settings: Settings) -> Processing:
         faces=faces,
         plates_tried=done.get("plates_tried"),
         plates=read,
-        written_by=writer_label(event.described_by, settings) if event.described_by else None,
+        written_by=writer_label(event.described_by, choices) if event.described_by else None,
         thresholds_then=bool(then),
     )

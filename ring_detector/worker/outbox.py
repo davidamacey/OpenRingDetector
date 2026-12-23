@@ -13,7 +13,7 @@ from ring_detector.db import events as ev
 from ring_detector.db.models import Event
 from ring_detector.db.session import session_scope
 from ring_detector.services import describe as desc
-from ring_detector.services import notify
+from ring_detector.services import describers, notify
 from ring_detector.services.analysis import Analyzer
 from ring_detector.services.timing import Stopwatch
 from ring_detector.worker.base import Base
@@ -28,15 +28,18 @@ KEEP_SENDING = timedelta(hours=24)
 class Outbox(Base):
     def __init__(self, settings: Settings, analyzer: Analyzer) -> None:
         super().__init__(settings, analyzer)
-        self._providers = desc.providers(settings)
+        self._chain = describers.Chain(settings)  # the owner's choices, read again each 15 s
         self._describer_back_at = self._now()
         self._describer_state: str | None = None
 
     async def _next_description(self) -> bool:
-        return bool(self._providers) and await asyncio.to_thread(self._describe)
+        return await asyncio.to_thread(self._describe)
 
     def _describe(self) -> bool:
         if self._now() < self._describer_back_at:
+            return False
+        chain = self._chain()
+        if not chain:
             return False
         with session_scope() as db:
             event = ev.next_to_describe(db, self._now())
@@ -45,15 +48,21 @@ class Outbox(Base):
             sheet, notes = self._pipeline.sheet(event), self._pipeline.notes(db, event)
         answer: tuple[desc.Description, str] | None = None
         watch = Stopwatch()
+        asked: list[tuple[str, float, desc.DescribeError | None]] = []
         if sheet:
             try:
                 with watch.stage("describe"):
-                    answer = desc.describe(self._providers, sheet, notes)
+                    answer = desc.describe(
+                        chain, sheet, notes, lambda p, s, e: asked.append((p.kind, s, e))
+                    )
             except desc.Unavailable as err:
+                # Only when every provider is away: one that is away hands the clip on at once.
+                describers.record(asked)
                 self._describer_away(event, str(err))
                 return False
             except desc.DescribeError:
                 pass  # about this clip: its tries count
+        describers.record(asked)
         with session_scope() as db:
             row = db.get_one(Event, event.id)
             if answer:

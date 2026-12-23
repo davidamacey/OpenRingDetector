@@ -12,7 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import activity, alerts, people, summaries
+from ring_detector.db import activity, alerts, llm, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Detection, Event, Visit, Watch
@@ -193,6 +193,7 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     ),
     "backlog start": (lambda db: ev.backlog(db, NOW), "ix_events_queue"),
     "describe": (lambda db: ev.next_to_describe(db, NOW), "ix_events_describe_queue"),
+    "recent descriptions": (lambda db: llm.recent(db, 5), "ix_events_described"),
     "notable": (lambda db: ev.notable(db, 12, NOW - timedelta(days=7)), "ix_events_notable"),
     "camera pictures": (lambda db: ev.latest_pictures(db), "ix_events_camera_pictured"),
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
