@@ -7,9 +7,9 @@ opens it in the app. The tool only reads.
 | Function | Answers |
 |---|---|
 | `house_status` | who is there now, unpaid visits, snow, the last 24 hours |
-| `find_events` | clips by words, kind and period |
+| `find_events` | clips by words, kind and period; pictures that only look like the words are listed apart |
 | `show_event` | one clip, with its picture |
-| `list_visits` | arrivals, departures and payments |
+| `list_visits` | arrivals, departures and payments; unpaid and current visits of any age |
 | `show_camera` | the last requested picture |
 
 ## Set up

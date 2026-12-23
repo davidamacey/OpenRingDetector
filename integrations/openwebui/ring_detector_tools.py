@@ -18,6 +18,13 @@ import httpx
 from pydantic import BaseModel, Field
 
 CATEGORIES = ("incident", "wildlife", "known", "person", "vehicle", "animal", "quiet")
+# The same words the app's search takes as one label.
+SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "bus"}
+
+
+# Labels and kinds whose plural is not an added "s".
+PLURALS = {"person": "people", "bus": "buses", "fox": "foxes"}
+SAME = {"deer", "wildlife", "known", "quiet"}
 
 
 class _ToolError(Exception):
@@ -51,7 +58,7 @@ class Tools:
                 lines.append("True now: " + ", ".join(view["scenes"]) + ".")
             for visit in view["to_pay"]:
                 lines.append("Not paid yet: " + _visit(api, visit))
-            counts = [f"{n} {c}" for c, n in view["last_24_hours"].items()]
+            counts = [_count(n, c) for c, n in view["last_24_hours"].items()]
             lines.append("Events in the last 24 hours: " + (", ".join(counts) or "none") + ".")
             if view["last_event_at"]:
                 lines.append(f"Last motion: {api.when(view['last_event_at'])}.")
@@ -86,15 +93,22 @@ class Tools:
                 "from": (datetime.now(UTC) - timedelta(days=back)).isoformat(),
                 "limit": min(max(int(limit), 1), 30),
             }
-            if query.strip():
-                params["q"] = query.strip()[:200]
+            words = query.strip()[:200]
+            if words:
+                params["q"] = words
             if category:
                 params["category"] = category
             events = (await api.json("/api/events", params))["items"]
             if not events:
-                return f"No matching events in the last {back} days."
-            order = "best match first" if query.strip() else "newest first"
-            return "\n".join([f"{len(events)} events, {order}:", *(_event(api, e) for e in events)])
+                return f"No matching events in the last {_count(back, 'day')}."
+            if not words:
+                return "\n".join(
+                    [
+                        f"{_count(len(events), 'event')}, newest first:",
+                        *(_event(api, e) for e in events),
+                    ]
+                )
+            return "\n".join(_found(api, events, words))
 
         return await self._run("Searching the camera events", work, __event_emitter__)
 
@@ -128,29 +142,48 @@ class Tools:
         When known people and vehicles, such as the housekeeper, arrived and left, how long they stayed, and whether
         they were paid.
         :param who: Part of the name, for example "housekeeper". Empty means everybody.
-        :param days: How many days to look back, 1 to 365.
+        :param days: How many days to look back, 1 to 365. Unpaid and current visits are listed however old.
         :param unpaid_only: Only visits that still have to be paid.
         """
 
         async def work(api):
             back = min(max(int(days), 1), 365)
             start = datetime.now(UTC) - timedelta(days=back)
-            params = {"from": start.isoformat(), "limit": 100, "unpaid": unpaid_only}
+            known = None  # the subjects asked for; None is everybody
             if who.strip():
                 subjects = await api.json("/api/subjects")
                 matches = [s for s in subjects if who.strip().lower() in s["name"].lower()]
                 if not matches:
-                    known = ", ".join(s["name"] for s in subjects) or "nobody yet"
-                    return f'Nobody called "{_clean(who, 60)}" is known. Known: {known}.'
-                visits = []
-                for subject in matches[:5]:
-                    page = await api.json("/api/visits", params | {"subject": subject["uuid"]})
-                    visits += page["items"]
-            else:
-                visits = (await api.json("/api/visits", params))["items"]
-            if not visits:
-                return f"No {'unpaid ' if unpaid_only else ''}visits in the last {back} days."
-            return "\n".join(f"- {_visit(api, v)}" for v in visits)
+                    names = ", ".join(s["name"] for s in subjects) or "nobody yet"
+                    return f'Nobody called "{_clean(who, 60)}" is known. Known: {names}.'
+                known = [s["uuid"] for s in matches[:5]]
+
+            async def read(params):
+                found = []
+                for subject in known or [None]:
+                    only = {"subject": subject} if subject else {}
+                    page = await api.json("/api/visits", params | only | {"limit": 100})
+                    found += page["items"]
+                return found
+
+            visits = await read({"from": start.isoformat(), "unpaid": unpaid_only})
+            # What is owed or still there counts however long ago it began, as in house_status.
+            older = await read({"unpaid": True})
+            if not unpaid_only:
+                here = (await api.json("/api/overview"))["here_now"]
+                older += [v for v in here if known is None or v["subject_uuid"] in known]
+            listed = {v["uuid"] for v in visits}
+            older = list({v["uuid"]: v for v in older if v["uuid"] not in listed}.values())
+            if not visits and not older:
+                kind = "unpaid " if unpaid_only else ""
+                return f"No {kind}visits in the last {_count(back, 'day')}."
+            lines = [f"- {_visit(api, v)}" for v in visits]
+            if older:
+                why = "not paid" if unpaid_only else "not paid or still there"
+                lines.append(f"Older than {_count(back, 'day')}, listed because {why}:")
+                older.sort(key=lambda v: datetime.fromisoformat(v["arrived_at"]), reverse=True)
+                lines += [f"- {_visit(api, v)}" for v in older]
+            return "\n".join(lines)
 
         return await self._run("Reading the visits", work, __event_emitter__)
 
@@ -259,7 +292,7 @@ def _clean(text, limit):
 
 
 def _event(api, event):
-    seen = ", ".join(f"{n} {label}" for label, n in event["labels"].items())
+    seen = ", ".join(_count(n, label) for label, n in event["labels"].items())
     parts = [", ".join(event["subjects"]), ", ".join(event["alerts"]), seen]
     what = "; ".join(p for p in parts if p) or "motion only"
     line = f"- {api.when(event['occurred_at'])}, {event['camera']}: {what}."
@@ -268,12 +301,47 @@ def _event(api, event):
     return f"{line} [Open]({event['url']}) (id {event['uuid']})"
 
 
+def _found(api, events, words):
+    """The search also returns pictures that merely look like the words: say which those are."""
+    said = f'"{_clean(words, 60)}"'
+    sure = [e for e in events if _says(e, words)]
+    alike = [e for e in events if e not in sure]
+    lines = []
+    if sure:
+        lines.append(f"{_count(len(sure), 'event')} labelled, named or described as {said}:")
+        lines += [_event(api, e) for e in sure]
+    if alike:
+        none = f"No event is labelled, named or described as {said}. "
+        start = f"{len(alike)} more" if sure else f"{none}{len(alike)}"
+        looks, them = ("only looks", "it") if len(alike) == 1 else ("only look", "them")
+        lines.append(f"{start} {looks} similar in the pictures. Do not count {them} as {said}:")
+        lines += [_event(api, e) for e in alike]
+    return lines
+
+
+def _count(n, word):
+    if n == 1 or word in SAME:
+        return f"{n} {word}"
+    return f"{n} {PLURALS.get(word, word + 's')}"
+
+
+def _says(event, words):
+    word = words.lower()
+    if {word, SINGULAR.get(word, word.removesuffix("s"))} & set(event["labels"]):
+        return True
+    texts = [*event["subjects"], *event["alerts"], event["summary"] or ""]
+    return any(word in text.lower() for text in texts)
+
+
 def _visit(api, visit):
     text = f"{visit['subject']} arrived {api.when(visit['arrived_at'])}"
     if visit["departed_at"]:
         seen = visit["departure_reason"] in ("gone", "timeout")
-        text += f", {'last seen' if seen else 'left'} {api.when(visit['departed_at'])}"
-        text += f" ({visit['minutes']} minutes)"
+        if seen and not visit["minutes"]:
+            text = f"{visit['subject']} seen once at {api.when(visit['arrived_at'])}, departure not seen"
+        else:
+            text += f", {'last seen' if seen else 'left'} {api.when(visit['departed_at'])}"
+            text += f" ({_count(visit['minutes'], 'minute')})"
     else:
         text += ", still there"
     amount = f" ${visit['amount']}" if visit["amount"] else ""

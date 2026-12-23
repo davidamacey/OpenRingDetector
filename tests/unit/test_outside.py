@@ -1,8 +1,7 @@
-"""What leaves the machine: alerts, descriptions, files."""
+"""What leaves the machine: alerts and files."""
 
 from __future__ import annotations
 
-import json
 import smtplib
 from email.message import EmailMessage
 from pathlib import Path
@@ -12,7 +11,7 @@ import httpx
 import pytest
 
 from ring_detector.config import Settings
-from ring_detector.services import describe, notify
+from ring_detector.services import notify
 from ring_detector.services.storage import Archive, OutsideArchive
 
 
@@ -100,38 +99,6 @@ def test_email_uses_tls_and_carries_the_picture(monkeypatch: pytest.MonkeyPatch)
     notify.send(s, "email", notify.Message("Arrived", "Now", picture=b"jpg"))
     assert calls == ["tls", "login"]
     assert [p.get_content_type() for p in sent[0].walk()][-1] == "image/jpeg"
-
-
-def reply(content: str) -> Any:
-    body = {"choices": [{"message": {"content": content}}]}
-    return lambda url, **_: httpx.Response(200, json=body, request=httpx.Request("POST", url))
-
-
-GOOD = json.dumps({"summary": "A car came.", "incident": "none", "incident_reason": ""})
-
-
-def test_the_next_provider_answers_when_the_first_cannot(monkeypatch: pytest.MonkeyPatch) -> None:
-    class Down:
-        name = "down"
-
-        def describe(self, sheet: bytes, notes: str) -> describe.Description:
-            raise describe.DescribeError("down")
-
-    monkeypatch.setattr(httpx, "post", reply(GOOD))
-    up = describe.OpenAICompatible("http://llm.test/v1", "small", "")
-    text, by = describe.describe([Down(), up], b"jpg", "")
-    assert (text.incident, by) == ("none", "small")
-
-
-@pytest.mark.parametrize("bad", ["", "not json", '{"summary": "x", "incident": "maybe"}'])
-def test_an_answer_outside_the_schema_is_refused(monkeypatch: pytest.MonkeyPatch, bad: str) -> None:
-    monkeypatch.setattr(httpx, "post", reply(bad))
-    with pytest.raises(describe.DescribeError):
-        describe.OpenAICompatible("http://llm.test/v1", "small", "").describe(b"jpg", "")
-
-
-def test_nothing_is_described_unless_set_up() -> None:
-    assert describe.providers(settings(vlm_url="", anthropic_api_key=None)) == []
 
 
 def test_files_stay_inside_the_archive(tmp_path: Path) -> None:
