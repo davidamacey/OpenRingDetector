@@ -48,11 +48,15 @@ def test_a_database_with_rows_gets_the_summaries_and_back(database: None) -> Non
         with get_engine().begin() as conn:
             for sql in (
                 "INSERT INTO cameras (name) VALUES ('Porch')",
-                "INSERT INTO events (camera_id, kind, occurred_at, summary, ring_description)"
-                " SELECT id, 'motion', now(), 'A person carries two boxes', 'A dog barks'"
-                " FROM cameras",
-                "INSERT INTO notifications (channel, title, body, dedupe_key)"
-                " VALUES ('ntfy', 't', 'b', 'k')",
+                (
+                    "INSERT INTO events (camera_id, kind, occurred_at, summary, ring_description)"
+                    " SELECT id, 'motion', now(), 'A person carries two boxes', 'A dog barks'"
+                    " FROM cameras"
+                ),
+                (
+                    "INSERT INTO notifications (channel, title, body, dedupe_key)"
+                    " VALUES ('ntfy', 't', 'b', 'k')"
+                ),
             ):
                 conn.execute(text(sql))
         for _ in range(2):

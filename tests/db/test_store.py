@@ -73,9 +73,10 @@ def test_a_summary_is_for_a_day_or_a_visit(database: None) -> None:
     times = {"starts_at": NOON, "ends_at": NOON + timedelta(hours=1)}
     with pytest.raises(IntegrityError, match="ck_summaries_day_or_visit"), session_scope() as db:
         summaries.add(db, [{**times, "day": None, "visit_id": None}])
-    with pytest.raises(IntegrityError, match="ck_summaries_day_or_visit"), session_scope() as db:
-        visit = visit_row(db, NOON)
-        summaries.add(db, [{**times, "day": date(2026, 1, 10), "visit_id": visit.id}])
+    with session_scope() as db:
+        both = {**times, "day": date(2026, 1, 10), "visit_id": visit_row(db, NOON).id}
+        with pytest.raises(IntegrityError, match="ck_summaries_day_or_visit"):
+            summaries.add(db, [both])
 
 
 def test_adding_a_summary_twice_keeps_the_first(database: None) -> None:
@@ -96,9 +97,11 @@ def test_a_visit_loads_with_its_summary_and_takes_it_along(database: None) -> No
         )
     with session_scope() as db:
         (listed,) = people.visits(db)
-        assert listed.summary is not None and listed.summary.day is None
+        assert listed.summary is not None
+        assert listed.summary.day is None
         (waiting,) = summaries.pending(db, 5)
-        assert waiting.visit is not None and waiting.visit.subject.name == "Cleaner"
+        assert waiting.visit is not None
+        assert waiting.visit.subject.name == "Cleaner"
         db.delete(listed)
         db.flush()
         db.expire_all()
@@ -143,7 +146,8 @@ def test_days_are_listed_newest_first_without_visits(database: None) -> None:
         listed = summaries.days(db, date(2026, 1, 2), date(2026, 1, 3))
         assert [r.day for r in listed] == [date(2026, 1, 3), date(2026, 1, 2)]
         latest = summaries.latest_day(db)
-        assert latest is not None and latest.day == date(2026, 1, 4)
+        assert latest is not None
+        assert latest.day == date(2026, 1, 4)
 
 
 def test_a_day_with_waiting_clips_is_not_next_to_write(happen: Happen) -> None:
