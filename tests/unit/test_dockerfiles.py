@@ -87,6 +87,14 @@ def test_compose_pins_what_it_pulls_and_versions_what_it_builds() -> None:
     assert [image for image in built if image.split(":")[-1] in (image, "latest")] == []
 
 
+def test_the_model_export_runs_a_pinned_image_on_checked_weights() -> None:
+    script = (ROOT / "scripts/download_models.sh").read_text()
+    assert re.findall(r"ultralytics/ultralytics:[\w.-]+(?!@sha256:)[\s\"']", script) == []
+    assert re.search(r"ultralytics/ultralytics:[\w.-]+@sha256:[0-9a-f]{64}", script)
+    assert re.search(r"fetch yolo26s\.pt [^\n]*[0-9a-f]{64}|yolo_sha=[0-9a-f]{64}", script)
+    assert "/work/yolo26s.pt:ro" in script
+
+
 # `docker run --rm --pull never --entrypoint sh IMAGE -c SCRIPT`; a folder stands in for the image.
 FAKE_DOCKER = """#!/bin/bash
 [[ "$3 $4" == "--pull never" ]] || exit 64
