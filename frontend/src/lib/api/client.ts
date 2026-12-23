@@ -6,20 +6,15 @@ type S = components['schemas'];
 export type Camera = S['CameraOut'];
 export type Category = S['EventOut']['category'];
 export type CabinEvent = S['EventOut'];
-export type EventDetail = S['EventDetail'];
-export type Frame = S['FrameOut'];
 export type Detection = S['DetectionOut'];
-export type Overview = S['Overview'];
 export type Similar = S['SimilarOut'];
 export type Subject = S['SubjectOut'];
 export type SubjectEdit = S['SubjectEdit'];
 export type Example = S['ExampleOut'];
-export type System = S['SystemOut'];
 export type Visit = S['VisitOut'];
 export type Watch = S['WatchOut'];
 export type WatchEdit = S['WatchEdit'];
 export type WatchHit = S['WatchTryHit'];
-export type Notification = S['NotificationOut'];
 
 const signedOut: Middleware = {
   onResponse({ response, schemaPath }) {
