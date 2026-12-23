@@ -27,18 +27,25 @@ x-app: &app
 
 services:
   db:
-    image: pgvector/pgvector:0.8.2-pg17
+    # PostgreSQL 18 with pgvector and VectorChord (docker/postgres/Dockerfile), built from the checkout.
+    image: davidamacey/open-ring-detector-postgres:latest
+    pull_policy: never
+    build:
+      context: ./docker/postgres
+    command: postgres -c shared_preload_libraries=vchord
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
       POSTGRES_DB: ${DB_NAME:-ring}
-      PGDATA: /var/lib/postgresql/data/pgdata
     ports: ["127.0.0.1:${DB_HOST_PORT:-9550}:5432"]
-    volumes: ["ring_data:/var/lib/postgresql/data"]
+    # PostgreSQL 18 keeps its data in 18/docker under this path. A volume from PostgreSQL 17 keeps its
+    # old data in pgdata/ beside it, untouched (scripts/upgrade_db_pg18.sh).
+    volumes: ["ring_data:/var/lib/postgresql"]
     shm_size: 256m
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      # TCP, so the socket-only server of the first initialisation does not count as ready.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 5s
       timeout: 5s
       retries: 20
