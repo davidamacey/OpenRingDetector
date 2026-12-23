@@ -48,7 +48,7 @@ def list_events(
             raise HTTPException(422, "Times need a UTC offset, such as 2026-01-31T09:00:00-05:00")
     where = ev.EventFilter(since, until, camera, category, subject, starred)
     if q.strip():
-        vector = text.encode([f"a photo of {q.strip()}"])[0]
+        vector = text().encode([f"a photo of {q.strip()}"])[0]
         hits = ev.search(db, q.strip(), vector, where, limit, MIN_SIMILARITY)
         return schemas.EventPage(items=present.events(db, [e for e, _ in hits]), next=None)
     rows = ev.page(db, where, cursor, limit + 1)

@@ -42,6 +42,23 @@ def test_only_the_best_car_in_a_frame_gets_the_name() -> None:
     assert cars[0].subject_id is None
 
 
+def test_the_better_match_keeps_the_car_when_both_are_sure() -> None:
+    """Two known cars of one model. Scores pass 1 (+1.2 was measured), and a plate counts most."""
+
+    class Sure:
+        def __init__(self, subject_id: int, score: float, plate: str = "") -> None:
+            self.subject_id, self._score, self.plate = subject_id, score, plate
+
+        def score(self, x: np.ndarray) -> np.ndarray:
+            return np.full(len(x), self._score)
+
+    for first, second in ((Sure(1, 1.3), Sure(2, 1.1)), (Sure(1, 0.2, "ABC1234"), Sure(2, 1.1))):
+        cars = [car(RED, (20, 20, 200), plate="ABC1234")]
+        for m in (first, second):
+            assign_vehicle(cars, m, 0.35)  # type: ignore[arg-type]
+        assert cars[0].subject_id == 1
+
+
 def test_a_picture_unlike_any_example_is_not_the_subject() -> None:
     """Leans the right way for the classifier but resembles no example: the truck at night."""
     toward = unit(0.45 * RED - 0.45 * BLUE + unit(RNG.normal(size=512)))

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
 from datetime import datetime
 from pathlib import Path
@@ -12,6 +14,22 @@ from ring_detector.config import Settings
 
 class OutsideArchive(Exception):
     """A stored path points outside the archive folder."""
+
+
+class NotWritable(Exception):
+    """Docker creates a missing folder for root, and the app does not run as root."""
+
+
+def need_folders(*folders: Path) -> None:
+    for folder in folders:
+        with contextlib.suppress(OSError):
+            folder.mkdir(parents=True, exist_ok=True)
+        if not os.access(folder, os.W_OK | os.X_OK):
+            raise NotWritable(
+                f"Cannot write to {folder}. Docker creates a missing folder for root. Give the one "
+                f"behind it (ARCHIVE_DIR or TOKENS_DIR in .env) to the app: "
+                f"sudo chown -R {os.getuid()}:{os.getgid()} <folder>"
+            )
 
 
 def _slug(name: str) -> str:

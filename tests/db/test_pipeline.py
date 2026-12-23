@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import numpy as np
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings
@@ -290,6 +290,21 @@ def test_retention_keeps_what_matters(happen: Happen, config: Settings, archive:
         assert old["starred"].clip_path
 
 
+def test_faces_of_strangers_go_with_their_clip(
+    happen: Happen, config: Settings, archive: Archive
+) -> None:
+    with session_scope() as db:
+        guest = thing("person")
+        guest.face = direction("guest")
+        for days in (20, 0):
+            event = happen(db, 0, clip([guest]), days_ago=days)
+            event.clip_path = f"clips/{days}.mp4"
+        db.flush()
+        apply_retention(db, config, archive, datetime.now(UTC))
+        faces = db.scalars(select(Detection.face).order_by(Detection.id)).all()
+        assert [f is not None for f in faces] == [False, True]
+
+
 def test_the_queue_gives_each_event_to_one_worker(database: None) -> None:
     now = datetime.now(UTC)
     with session_scope() as db:
@@ -339,6 +354,35 @@ def test_a_thing_is_found_by_its_crop(happen: Happen) -> None:
         event = happen(db, 0, clip([thing("person")]))
         hits = ev.search(db, "ladder", direction("person"), ev.EventFilter(), 10, 0.22)
         assert [e.id for e, _ in hits] == [event.id]
+
+
+def test_search_and_similar_reach_past_the_nearest_few(happen: Happen) -> None:
+    with session_scope() as db:
+        recent = happen(db, 0, clip([], scene="ladder"))
+        long_ago = recent.occurred_at - timedelta(days=60)
+        old = [
+            Event(camera_id=recent.camera_id, kind="motion", occurred_at=long_ago, status="done")
+            for _ in range(60)
+        ]
+        db.add_all(old)
+        db.flush()
+        size = {"t_s": 0, "width": 1, "height": 1}
+        frames = [Frame(event_id=e.id, embedding=direction("ladder"), **size) for e in old]
+        db.add_all(frames)
+        db.flush()
+        box = {"label": "car", "score": 1, "x": 0, "y": 0, "w": 1, "h": 1}
+        crops = [
+            Detection(event_id=f.event_id, frame_id=f.id, embedding=direction("car"), **box)
+            for f in frames
+        ]
+        db.add_all(crops)
+        db.flush()
+        last_week = ev.EventFilter(since=datetime.now(UTC) - timedelta(days=7))
+        hits = ev.search(db, "xyz", direction("ladder"), last_week, 2, 0.22)
+        assert [e.id for e, _ in hits] == [recent.id]
+        db.execute(text("SET LOCAL enable_seqscan = off"))
+        db.execute(text("SET LOCAL enable_sort = off"))
+        assert len(ev.similar(db, crops[0], 50)) == 50
 
 
 def test_look_with_no_event(happen: Happen, pipeline: Pipeline) -> None:

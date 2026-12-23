@@ -27,7 +27,11 @@ def main() -> None:
     load = commands.add_parser("import", help="add video files as events")
     load.add_argument("files", nargs="+", type=Path)
     load.add_argument("--camera", default="Imported")
-    load.add_argument("--at", type=datetime.fromisoformat, help="when the first clip was recorded")
+    load.add_argument(
+        "--at",
+        type=datetime.fromisoformat,
+        help="when they were recorded (default: each file's own date)",
+    )
     commands.add_parser("healthcheck", help="fail when the worker has stopped")
     commands.add_parser("openapi", help="print the API contract")
     args = parser.parse_args()
@@ -43,6 +47,7 @@ def main() -> None:
     elif args.command == "worker":
         from ring_detector.worker import Worker
 
+        _need_folders(get_settings().archive_dir, get_settings().ring_token_path.parent)
         asyncio.run(Worker(get_settings()).run())
     elif args.command == "api":
         import uvicorn
@@ -67,12 +72,22 @@ def main() -> None:
         sys.stdout.write("\n")
 
 
+def _need_folders(*folders: Path) -> None:
+    from ring_detector.services.storage import NotWritable, need_folders
+
+    try:
+        need_folders(*folders)
+    except NotWritable as err:
+        sys.exit(str(err))
+
+
 async def _auth() -> None:
     from ring_doorbell import AuthenticationError, Requires2FAError
 
     from ring_detector.ring_client import sign_in
 
     settings = get_settings()
+    _need_folders(settings.ring_token_path.parent)
     email = input("Ring email: ").strip()
     password = getpass.getpass("Ring password (not stored): ")
     try:

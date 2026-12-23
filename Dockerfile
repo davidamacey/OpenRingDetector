@@ -23,7 +23,8 @@ COPY alembic ./alembic
 COPY ring_detector ./ring_detector
 USER ring
 # The two small plate models (10 MB), so that nothing is downloaded at run time.
-RUN python -c "from ring_detector.vision.plates import PlateReader; PlateReader()"
+RUN python -c "from ring_detector.vision.plates import PlateReader; PlateReader()" \
+ && chmod 755 /home/ring /home/ring/.cache  # APP_UID may be another user, who has to read them
 LABEL org.opencontainers.image.title="open-ring-detector" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 ENTRYPOINT ["python", "-m", "ring_detector.cli"]
