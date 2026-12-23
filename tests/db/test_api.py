@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from ring_detector.api.app import create_app
-from ring_detector.api.deps import get_archive, get_text_encoder
+from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db.models import Event, Subject, Visit
 from ring_detector.db.session import session_scope
@@ -26,7 +27,7 @@ def client(config: Settings, archive: Archive) -> Iterator[TestClient]:
     app.dependency_overrides |= {
         get_settings: lambda: config,
         get_archive: lambda: archive,
-        get_text_encoder: Words,
+        text_encoder: lambda: Words,
     }
     with TestClient(app) as c:
         yield c
@@ -45,6 +46,20 @@ def test_paging_shows_every_event_once(client: TestClient, happen: Happen) -> No
         if not cursor:
             break
     assert seen == made[::-1]
+
+
+def test_the_timeline_needs_no_model(client: TestClient, config: Settings) -> None:
+    client.app.dependency_overrides.pop(text_encoder)  # type: ignore[attr-defined]
+    config.models_dir = config.archive_dir / "empty"
+    get_text_encoder.cache_clear()
+    with patch("ring_detector.api.deps.get_settings", lambda: config):
+        assert client.get("/api/events").status_code == 200
+
+
+def test_a_huge_body_is_refused_before_it_is_read(client: TestClient) -> None:
+    big = b'{"token": "' + b"x" * 2_000_000 + b'"}'
+    assert client.post("/api/session", content=big).status_code == 413
+    assert client.post("/api/session", content=iter([big])).status_code == 413
 
 
 def test_filters(client: TestClient, happen: Happen) -> None:
@@ -67,6 +82,7 @@ def test_filters(client: TestClient, happen: Happen) -> None:
     assert ids(q="porch") == []
     assert ids(q="ladder") == [car]
     assert ids(q="ladder", category="wildlife") == []
+    assert ids(q="ladder", subject=subject) == [car]
     assert client.get("/api/events", params={"from": "2026-01-01T00:00:00"}).status_code == 422
     assert client.get("/api/events", params={"category": "nonsense"}).status_code == 422
     detail = client.get(f"/api/events/{car}").json()
