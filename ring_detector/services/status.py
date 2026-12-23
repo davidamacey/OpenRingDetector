@@ -46,7 +46,8 @@ RING: dict[str, tuple[State, str]] = {
 
 @dataclass(frozen=True)
 class Backlog:
-    waiting: int
+    waiting: int  # due within a day
+    parked: int
     done: int
     failed: int
     seconds_left: int | None  # at the recent pace; None until the worker measured one
@@ -78,6 +79,11 @@ def _worker(db: Session) -> Check:
     )
 
 
+def due_count(db: Session) -> int:
+    """The clips that wait and are due within a day: what the header counts."""
+    return ev.due_count(db, now())
+
+
 def backlog(db: Session) -> Backlog | None:
     """The old events from Ring's history (`ringd history`), while any of them waits."""
     counts = ev.backlog(db, now())
@@ -85,17 +91,19 @@ def backlog(db: Session) -> Backlog | None:
         return None
     pace = alerts.get_state(db, "backfill")
     per_clip = pace.value.get("per_clip_s") if pace else None
-    left = int(counts.waiting * per_clip) if per_clip else None
-    return Backlog(counts.waiting, counts.done, counts.failed, left)
+    left = int(counts.waiting * per_clip) if per_clip and counts.waiting else None
+    return Backlog(counts.waiting, counts.parked, counts.done, counts.failed, left)
 
 
 def _backlog_line(db: Session) -> list[Check]:
     found = backlog(db)
     if found is None:
         return []
-    detail = f"{found.waiting} waiting, {found.done} done, {found.failed} failed"
+    detail = f"{found.waiting:,} waiting, {found.done:,} done, {found.failed:,} failed"
     if found.seconds_left is not None:
         detail += f". About {span(timedelta(minutes=math.ceil(found.seconds_left / 60)))} left"
+    if found.parked:
+        detail += f". {found.parked:,} parked (release them with ringd history --resume)"
     return [Check("backlog", "Old clips from Ring's history", "ok", detail)]
 
 

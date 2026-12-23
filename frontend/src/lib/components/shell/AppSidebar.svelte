@@ -30,30 +30,30 @@
   </a>
 {/snippet}
 
-<!-- A sidebar from 768px. -->
-<nav
-  class="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col gap-4 overflow-y-auto border-r border-line bg-surface-1 p-3 md:flex"
-  aria-label="Main"
->
-  <button
-    type="button"
-    class="flex min-h-8 items-center gap-2 rounded-control px-2 text-title font-semibold hover:bg-surface-2 pointer-coarse:min-h-11"
-    aria-label="About OpenRingDetector"
-    aria-haspopup="dialog"
-    onclick={() => (about = true)}
-  >
-    <img src="/favicon.svg" alt="" class="size-6 rounded-chip" />
-    OpenRingDetector
-  </button>
-  {#each NAV as group (group.label)}
-    <div>
-      <p class="mb-1 px-2 text-caption font-medium text-fg-3">{group.label}</p>
-      {#each group.items as entry (entry.href)}
-        {@render link(entry, false)}
-      {/each}
-    </div>
-  {/each}
-</nav>
+<!-- A sidebar from 768px. The column carries the background down the whole page; the
+  navigation in it stays in view. -->
+<div class="hidden w-52 shrink-0 border-r border-line bg-surface-1 md:block">
+  <nav class="sticky top-0 flex h-dvh flex-col gap-4 overflow-y-auto p-3" aria-label="Main">
+    <button
+      type="button"
+      class="flex min-h-8 items-center gap-2 rounded-control px-2 text-title font-semibold hover:bg-surface-2 pointer-coarse:min-h-11"
+      aria-label="About OpenRingDetector"
+      aria-haspopup="dialog"
+      onclick={() => (about = true)}
+    >
+      <img src="/favicon.svg" alt="" class="size-6 rounded-chip" />
+      OpenRingDetector
+    </button>
+    {#each NAV as group (group.label)}
+      <div>
+        <p class="mb-1 px-2 text-caption font-medium text-fg-3">{group.label}</p>
+        {#each group.items as entry (entry.href)}
+          {@render link(entry, false)}
+        {/each}
+      </div>
+    {/each}
+  </nav>
+</div>
 
 <!-- Five tabs on a phone; Alerts and Setup are in the header. -->
 <nav

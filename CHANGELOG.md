@@ -38,7 +38,8 @@ Version 3.0.0, a rewrite. See "Upgrade from version 2" in the README.
   never waits for that pace. `ringd history --resume` releases events that were put off, and reads
   Ring's history again first, so that none is given up on the word of an earlier read; with
   `--sample N` it releases only a random N of them, spread over the calendar months. The
-  System page shows the backlog and the time it still takes.
+  System page shows the backlog and the time it still takes. Clips put off for more than a day
+  are counted as parked: the header and the time left count only the others.
 - Old clips in which nobody came are not sent to the vision model (`BACKFILL_DESCRIBE_QUIET`).
 
 ### Changed
