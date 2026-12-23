@@ -226,10 +226,15 @@ class Worker:
             await asyncio.to_thread(self._sync_cameras)
             started = now()
             since = max(self._read_until - HISTORY_OVERLAP, started - FIRST_LOOK_BACK)
+            asked = await asyncio.to_thread(self._history_asked)
+            if asked:
+                since = min(since, datetime.fromisoformat(asked))
             # All of it before the first is worked on, so that visits are followed in order.
             moments = [m for c in cameras for m in await self._account.history(c.ring_id, since)]
             new = await asyncio.to_thread(self._ingest, moments)
             await asyncio.to_thread(self._save, "history", {"until": started.isoformat()})
+            if asked:
+                await asyncio.to_thread(self._history_answered, asked, new)
             self._read_until, self._behind = started, False
             if new:
                 log.info("%d event(s) found in the history", new)
@@ -240,6 +245,19 @@ class Worker:
             self._behind = True
             await self._account.close()
         return False
+
+    def _history_asked(self) -> str | None:
+        """How far back the owner asked to read (`ringd history`), not read yet."""
+        with session_scope() as db:
+            asked = alerts.get_state(db, "history_request")
+            return asked.value.get("since") if asked else None
+
+    def _history_answered(self, since: str, found: int) -> None:
+        log.info("Read Ring's history back to %s as asked: %d new event(s)", since, found)
+        with session_scope() as db:
+            asked = alerts.get_state(db, "history_request")
+            if asked and asked.value.get("since") == since:  # not asked again meanwhile
+                alerts.set_state(db, "history_request", {"read_back_to": since, "found": found})
 
     def _last_known(self) -> datetime:
         """The mark survives a restart: a push may have brought a newer event across a gap."""

@@ -14,6 +14,7 @@ import pytest
 from ring_doorbell import RingError
 from sqlalchemy import select
 
+from ring_detector import cli
 from ring_detector import worker as module
 from ring_detector.config import Settings
 from ring_detector.db import alerts
@@ -610,3 +611,31 @@ def test_two_workers_do_not_describe_the_same_clip(
         assert taken
         assert other
         assert taken.id != other.id
+
+
+def _ringd(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
+    monkeypatch.setattr("sys.argv", ["ringd", *args])
+    cli.main()
+
+
+def test_the_owner_can_read_further_back_in_the_history(
+    worker: Worker, ring: Ring, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asyncio.run(worker._read_history())
+    _ringd(monkeypatch, "history", "--days", "90")
+    ring.moments = [RingMoment(1, 8, "motion", clock.at - timedelta(days=80))]
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since < clock.at - timedelta(days=90) + timedelta(minutes=1)
+    with session_scope() as db:
+        assert ev.pending_count(db) == 1
+    asyncio.run(worker._read_history())
+    assert ring.since > clock.at - timedelta(hours=2)  # asked once
+
+
+@pytest.mark.parametrize("days", ["0", "181"])
+def test_the_history_goes_back_at_most_half_a_year(
+    monkeypatch: pytest.MonkeyPatch, days: str
+) -> None:
+    with pytest.raises(SystemExit):
+        _ringd(monkeypatch, "history", "--days", days)

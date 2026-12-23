@@ -1,4 +1,4 @@
-"""`ringd`: migrate, worker, api, auth, import, healthcheck, openapi."""
+"""`ringd`: migrate, worker, api, auth, import, history, healthcheck, openapi."""
 
 from __future__ import annotations
 
@@ -9,10 +9,12 @@ import json
 import logging
 import shutil
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ring_detector.config import get_settings
+
+MAX_HISTORY_DAYS = 180
 
 
 def main() -> None:
@@ -32,6 +34,10 @@ def main() -> None:
         type=datetime.fromisoformat,
         help="when they were recorded (default: each file's own date)",
     )
+    history = commands.add_parser(
+        "history", help="have the worker read Ring's history further back"
+    )
+    history.add_argument("--days", type=_days, required=True, help="how far back, 1 to 180")
     commands.add_parser("healthcheck", help="fail when the worker has stopped")
     commands.add_parser("openapi", help="print the API contract")
     args = parser.parse_args()
@@ -57,6 +63,8 @@ def main() -> None:
         uvicorn.run(create_app(), host=args.host, port=args.port, access_log=False)
     elif args.command == "auth":
         asyncio.run(_auth())
+    elif args.command == "history":
+        _ask_history(args.days)
     elif args.command == "healthcheck":
         from ring_detector.db.session import session_scope
         from ring_detector.services.status import worker_alive
@@ -70,6 +78,27 @@ def main() -> None:
 
         json.dump(create_app().openapi(), sys.stdout, indent=2, ensure_ascii=False)
         sys.stdout.write("\n")
+
+
+def _days(value: str) -> int:
+    days = int(value)
+    if not 1 <= days <= MAX_HISTORY_DAYS:
+        raise argparse.ArgumentTypeError(f"from 1 to {MAX_HISTORY_DAYS}")
+    return days
+
+
+def _ask_history(days: int) -> None:
+    """The worker reads it: its Ring session is the only one, and a second could end it."""
+    from ring_detector.db import alerts
+    from ring_detector.db.session import session_scope
+
+    since = datetime.now(UTC) - timedelta(days=days)
+    with session_scope() as db:
+        alerts.set_state(db, "history_request", {"since": since.isoformat()})
+    sys.stdout.write(
+        f"The worker reads Ring's history back to {since:%Y-%m-%d} within "
+        f"{get_settings().history_minutes} minutes. Its log says how many events it found.\n"
+    )
 
 
 def _need_folders(*folders: Path) -> None:
