@@ -51,7 +51,7 @@
       );
       toast.success(
         positive
-          ? `Learned ${subject.name}. Found in ${matches} picture${matches === 1 ? '' : 's'} so far.`
+          ? `Learned ${subject.name}. Found in ${matches} picture${matches === 1 ? '' : 's'} so far; visits start from its next arrival.`
           : `Learned that this is not ${subject.name}.`
       );
       onchange();
@@ -142,7 +142,7 @@
         onclick={() => (naming = true)}
       >
         <Icon name="plus" size={14} />
-        {detection.subject ? `Another ${thing}` : `Name this ${thing}`}
+        {thing === 'person' ? 'Someone new' : 'A new vehicle'}
       </button>
     {/if}
     <button type="button" class="btn-sm" disabled={busy} onclick={findSimilar}>
