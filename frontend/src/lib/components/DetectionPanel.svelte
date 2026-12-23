@@ -13,6 +13,7 @@
   import EventCard from './EventCard.svelte';
   import Modal from './Modal.svelte';
   import SubjectForm from './SubjectForm.svelte';
+  import EmptyState from './ui/EmptyState.svelte';
   import Icon from './ui/Icon.svelte';
 
   let {
@@ -34,6 +35,7 @@
     void subjects.load();
   });
 
+  const what = $derived(detection.label.charAt(0).toUpperCase() + detection.label.slice(1));
   const thing = $derived(detection.teachable === 'person' ? 'person' : 'vehicle');
 
   async function teach(subject: { uuid: string; name: string }, positive: boolean) {
@@ -79,18 +81,20 @@
     <img
       src={media.crop(detection.uuid)}
       alt="The selected {detection.label}"
-      class="h-24 max-w-40 rounded-control object-contain"
+      class="h-24 max-w-40 min-w-16 rounded-control bg-surface-2 object-contain"
     />
     <div class="min-w-0 flex-1">
       <h2 class="text-title font-semibold">
-        {detection.subject ?? detection.label.charAt(0).toUpperCase() + detection.label.slice(1)}
+        {detection.subject ?? what}
       </h2>
       <p class="text-meta text-fg-2">
-        {detection.label}, {Math.round(detection.score * 100)}% sure
-        {#if detection.plate}, plate {detection.plate}{/if}
+        {what}, {Math.round(detection.score * 100)}% sure
       </p>
+      {#if detection.plate}
+        <p class="text-meta text-fg-2">Plate <span class="font-mono">{detection.plate}</span></p>
+      {/if}
       {#if detection.subject_score !== null}
-        <p class="text-meta text-fg-2">Match {Math.round(detection.subject_score * 100)}%</p>
+        <p class="text-meta text-fg-2">{Math.round(detection.subject_score * 100)}% alike</p>
       {/if}
     </div>
     <button type="button" class="btn-sm btn-ghost btn-icon" aria-label="Close" onclick={onclose}>
@@ -106,7 +110,7 @@
         disabled={busy}
         onclick={() => teach({ uuid: detection.subject_uuid!, name: detection.subject! }, true)}
       >
-        <Icon name="check" size={14} /> Right
+        <Icon name="check" size={14} /> Correct
       </button>
       <button
         type="button"
@@ -155,7 +159,7 @@
       {#each similar as hit (hit.detection_uuid)}
         <EventCard event={hit.event} withDay note="{Math.round(hit.similarity * 100)}% alike" />
       {:else}
-        <p class="text-body text-fg-2">Nothing like it in the other clips.</p>
+        <EmptyState icon="scan-search" title="Nothing like it in the other clips" />
       {/each}
     </div>
   </Modal>
