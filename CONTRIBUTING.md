@@ -37,7 +37,7 @@ push hooks (mypy, unit tests, svelte-check, frontend tests, docs checks).
 
 Never skip the hooks (`--no-verify`). If one fails, fix the cause.
 
-Tests are in tiers, listed in [scripts/guards/tiers.toml](scripts/guards/tiers.toml):
+Tests are in tiers, listed in `scripts/guards/tiers.toml`:
 
 | Tier | Needs | Run |
 |---|---|---|
