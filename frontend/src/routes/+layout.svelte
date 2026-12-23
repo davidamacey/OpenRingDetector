@@ -40,7 +40,7 @@
         class="flex flex-wrap items-center justify-end gap-2 border-b border-line px-4 py-2 md:px-6"
       >
         <span class="mr-auto flex items-center gap-2 text-title font-semibold md:hidden">
-          <img src="/favicon.svg" alt="" class="size-6 rounded-chip" /> Ring Detector
+          <img src="/favicon.svg" alt="" class="size-6 rounded-chip" /> OpenRingDetector
         </span>
         <StatusChips />
         {#if session.required}

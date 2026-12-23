@@ -21,7 +21,7 @@
     onclick={() => (about = true)}
   >
     <img src="/favicon.svg" alt="" class="size-6 rounded-chip" />
-    Ring Detector
+    OpenRingDetector
   </button>
   {#each NAV as group (group.label)}
     <div class="contents md:block">
