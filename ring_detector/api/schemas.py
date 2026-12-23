@@ -165,6 +165,10 @@ class VisitOut(Out):
     amount: Decimal | None
     paid_at: datetime | None
     pay_url: str
+    pay_per_visit: bool = Field(description="The subject is paid for each visit")
+    from_history: bool = Field(
+        description="Found afterwards in old clips: never alerted, owed only once marked paid"
+    )
     arrival_event: UUID | None
     departure_event: UUID | None
 

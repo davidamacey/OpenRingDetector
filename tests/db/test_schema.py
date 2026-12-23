@@ -77,6 +77,28 @@ def test_a_database_with_rows_gets_the_summaries_and_back(database: None) -> Non
         command.upgrade(ALEMBIC, "head")
 
 
+def test_visits_kept_before_the_past_ones_are_live_ones(database: None) -> None:
+    command.downgrade(ALEMBIC, "0101")
+    try:
+        with get_engine().begin() as conn:
+            for sql in (
+                "INSERT INTO cameras (name) VALUES ('Porch')",
+                "INSERT INTO subjects (name, kind) VALUES ('Housekeeper', 'vehicle')",
+                (
+                    "INSERT INTO visits (subject_id, camera_id, arrived_at, last_seen_at)"
+                    " SELECT s.id, c.id, now(), now() FROM subjects s, cameras c"
+                ),
+            ):
+                conn.execute(text(sql))
+        for _ in range(2):
+            command.upgrade(ALEMBIC, "head")
+            with get_engine().connect() as conn:
+                assert conn.scalar(text("SELECT from_history FROM visits")) is False
+            command.downgrade(ALEMBIC, "0101")
+    finally:
+        command.upgrade(ALEMBIC, "head")
+
+
 def test_a_v2_database_is_set_aside_with_its_rows(database: None) -> None:
     recreate_database()
     with get_engine().begin() as conn:
@@ -138,6 +160,11 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
     "visits": (lambda db: people.visits(db), "ix_visits_arrived_at_id"),
     "open visit": (lambda db: people.open_visit(db, 1), "visits_.*subject"),
+    "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),
+    "clips of a subject": (
+        lambda db: people.sightings(db, 1, NOW),
+        "ix_detections_subject_id_event_id",
+    ),
     "clips of a time": (
         lambda db: ev.worth_telling(db, NOW - timedelta(days=1), NOW, 120),
         "ix_events_occurred_at_id",

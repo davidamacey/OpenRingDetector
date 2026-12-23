@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 
 import pytest
 from sqlalchemy import select
 
 from ring_detector.config import Settings
-from ring_detector.db.models import Detection, Event, Frame, Subject
+from ring_detector.db.models import Detection, Event, Frame, Subject, Visit
 from ring_detector.db.session import session_scope
 from ring_detector.services import teach
 from ring_detector.services.storage import Archive
@@ -73,3 +74,21 @@ def test_teaching_a_face_names_only_the_faces_that_match(
         assert teach.teach(db, archive, config, subject, first, frame, True) == 1
 
     assert [subject_id for subject_id, _ in names()] == [1, None]
+
+
+def test_naming_a_car_on_an_old_clip_fills_the_visits(
+    happen: Callable[..., Event], config: Settings, archive: Archive
+) -> None:
+    at = datetime(2023, 9, 18, 22, 33, tzinfo=UTC)
+    with session_scope() as db:
+        happen(db, 0, clip([vehicle()], [vehicle()]), at=at)
+        her = Subject(name="Housekeeper", kind="vehicle")
+        db.add(her)
+        db.flush()
+        assert not db.scalars(select(Visit)).all()
+        first = db.scalars(select(Detection).order_by(Detection.id).limit(1)).one()
+        teach.teach(db, archive, config, her, first, db.get_one(Frame, first.frame_id), True)
+
+        visit = db.scalars(select(Visit)).one()
+        assert (visit.subject_id, visit.arrived_at, visit.departed_at) == (her.id, at, at)
+        assert visit.from_history

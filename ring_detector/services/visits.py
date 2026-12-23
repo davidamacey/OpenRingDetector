@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from ring_detector.config import Settings
 
 Action = Literal["none", "arrive", "extend", "depart"]
 
@@ -32,6 +36,14 @@ class Rules:
     departure_misses: int
     timeout: timedelta
     settle: timedelta = timedelta(minutes=10)
+
+    @classmethod
+    def of(cls, settings: Settings) -> Rules:
+        return cls(
+            min_visit=timedelta(minutes=settings.min_visit_minutes),
+            departure_misses=settings.departure_misses,
+            timeout=timedelta(hours=settings.visit_timeout_hours),
+        )
 
 
 @dataclass(frozen=True)
@@ -78,3 +90,44 @@ def decide(
 
 def timed_out(visit: OpenVisit, now: datetime, rules: Rules) -> bool:
     return now - visit.last_seen_at >= rules.timeout
+
+
+@dataclass(frozen=True)
+class Sighting:
+    """A clip that shows a subject."""
+
+    at: datetime
+    event_id: int
+    camera_id: int
+
+
+def past_visits(
+    sightings: Sequence[Sighting],
+    live: Sequence[tuple[datetime, datetime | None]],
+    rules: Rules,
+) -> list[list[Sighting]]:
+    """Groups old clips into the stays they show, as the live rules would have.
+
+    A stay goes on while the next clip comes within the timeout. The live visits (start, end or
+    None while open) own their time and the settle time around it: their clips stay theirs, and a
+    stay never runs across one.
+    """
+
+    def live_at(at: datetime) -> bool:
+        return any(
+            start - rules.settle <= at and (end is None or at <= end + rules.settle)
+            for start, end in live
+        )
+
+    stays: list[list[Sighting]] = []
+    for s in sorted((s for s in sightings if not live_at(s.at)), key=lambda s: s.at):
+        last = stays[-1][-1] if stays else None
+        if (
+            last
+            and s.at - last.at < rules.timeout
+            and not any(last.at < start < s.at for start, _ in live)
+        ):
+            stays[-1].append(s)
+        else:
+            stays.append([s])
+    return stays

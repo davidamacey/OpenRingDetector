@@ -1,4 +1,4 @@
-"""`ringd`: migrate, worker, api, auth, import, history, healthcheck, openapi."""
+"""`ringd`: migrate, worker, api, auth, import, history, visits, healthcheck, openapi."""
 
 from __future__ import annotations
 
@@ -38,6 +38,13 @@ def main() -> None:
         "history", help="have the worker read Ring's history further back"
     )
     history.add_argument("--days", type=_days, required=True, help="how far back, 1 to 180")
+    visits = commands.add_parser("visits", help="work on the visits")
+    visits.add_argument(
+        "--rebuild",
+        action="store_true",
+        required=True,
+        help="put the past visits together again from the stored clips (safe to repeat)",
+    )
     commands.add_parser("healthcheck", help="fail when the worker has stopped")
     commands.add_parser("openapi", help="print the API contract")
     args = parser.parse_args()
@@ -65,6 +72,8 @@ def main() -> None:
         asyncio.run(_auth())
     elif args.command == "history":
         _ask_history(args.days)
+    elif args.command == "visits":
+        _rebuild_visits()
     elif args.command == "healthcheck":
         from ring_detector.db.session import session_scope
         from ring_detector.services.status import worker_alive
@@ -99,6 +108,16 @@ def _ask_history(days: int) -> None:
         f"The worker reads Ring's history back to {since:%Y-%m-%d} within "
         f"{get_settings().history_minutes} minutes. Its log says how many events it found.\n"
     )
+
+
+def _rebuild_visits() -> None:
+    from ring_detector.db.session import session_scope
+    from ring_detector.services import past_visits
+    from ring_detector.services.visits import Rules
+
+    with session_scope() as db:
+        n = past_visits.rebuild(db, Rules.of(get_settings()))
+    sys.stdout.write(f"{n} past visit{'' if n == 1 else 's'} from the stored clips.\n")
 
 
 def _need_folders(*folders: Path) -> None:

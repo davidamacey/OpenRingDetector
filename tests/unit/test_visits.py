@@ -2,7 +2,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from ring_detector.services.visits import Look, OpenVisit, Rules, decide, timed_out
+from ring_detector.services.visits import (
+    Look,
+    OpenVisit,
+    Rules,
+    Sighting,
+    decide,
+    past_visits,
+    timed_out,
+)
 
 T0 = datetime(2026, 1, 10, 14, 0, tzinfo=UTC)
 RULES = Rules(timedelta(minutes=15), departure_misses=2, timeout=timedelta(hours=6))
@@ -71,3 +79,30 @@ def test_a_late_clip_changes_nothing() -> None:
 @pytest.mark.parametrize(("hours", "expected"), [(5, False), (6, True)])
 def test_timeout(hours: float, expected: bool) -> None:
     assert timed_out(visit(seen=0), at(hours * 60), RULES) is expected
+
+
+def seen(*minutes: float) -> list[Sighting]:
+    return [Sighting(at(m), event_id=i, camera_id=1) for i, m in enumerate(minutes)]
+
+
+def stays(sightings: list[Sighting], live: list[tuple[float, float | None]]) -> list[list[float]]:
+    spans = [(at(a), None if b is None else at(b)) for a, b in live]
+    return [
+        [(s.at - T0).total_seconds() / 60 for s in stay]
+        for stay in past_visits(sightings, spans, RULES)
+    ]
+
+
+def test_one_old_clip_is_one_past_visit() -> None:
+    assert stays(seen(0), []) == [[0]]
+
+
+def test_old_clips_within_the_timeout_of_each_other_are_one_visit() -> None:
+    assert stays(seen(0, 20, 300), []) == [[0, 20, 300]]
+    assert stays(seen(0, 20, 20 + 6 * 60), []) == [[0, 20], [380]]
+
+
+def test_a_live_visit_keeps_old_clips_out_and_splits_them() -> None:
+    assert stays(seen(0, 100, 200), [(90, 120)]) == [[0], [200]]
+    assert stays(seen(0, 85, 125, 200), [(90, 120)]) == [[0], [200]]
+    assert stays(seen(0, 100, 500), [(90, None)]) == [[0]]
