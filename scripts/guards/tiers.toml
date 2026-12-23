@@ -11,7 +11,7 @@ markers = []
 [tier.db]
 description = "Schema, migrations, query plans, the pipeline, worker, API and Open WebUI tool on PostgreSQL"
 runs = "TEST_DB_NAME=<name> .venv/bin/python -m pytest -m db tests/db (CI=1 makes a missing database fail)"
-needs = ["PostgreSQL 17 with pgvector at DB_HOST:DB_PORT (docker compose up -d db)"]
+needs = ["PostgreSQL 18 with pgvector and VectorChord (docker/postgres) at DB_HOST:DB_PORT (docker compose up -d db)"]
 paths = ["tests/db/**"]
 markers = ["db"]
 

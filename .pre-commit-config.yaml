@@ -88,7 +88,7 @@ repos:
         always_run: true
       - id: docs-vs-code
         name: Docs name only links, variables and routes that exist
-        entry: python3 -B scripts/guards/check_docs_vs_code.py
+        entry: python3 -B scripts/guards/check_docs_vs_code.py --openapi frontend/openapi.json
         language: system
         pass_filenames: false
         always_run: true
