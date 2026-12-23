@@ -20,7 +20,7 @@ tokens, ntfy topic, addresses and camera pictures.
 
 OpenRingDetector is for one household on a trusted network. It has no user accounts: `API_TOKEN` is
 the one sign-in, and without it everyone who can reach the app can use it. Do not expose the plain
-HTTP ports to the internet. [docs/security.md](docs/security.md) says who can do what and which
+HTTP ports to the internet. [The security model](docs-site/docs/operations/security.md) says who can do what and which
 settings change that.
 
 ## Scope

@@ -113,7 +113,7 @@ check_preflight() {
     }
   done
   [[ -x .venv/bin/python ]] || {
-    echo "preflight: no .venv (see README, Development and checks)" >&2
+    echo "preflight: no .venv (see README, Development)" >&2
     bad=1
   }
   free="$(df -BG --output=avail . | tail -1 | tr -dc '0-9')"

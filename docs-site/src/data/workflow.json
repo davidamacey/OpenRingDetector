@@ -1,0 +1,7 @@
+[
+  {"step": "Motion", "route": "Ring push and history", "desc": "Ring sends a push message when the camera sees motion. Ring history is also read every few minutes, so a lost push loses nothing."},
+  {"step": "Frames", "route": "worker", "desc": "The worker saves the clip and picks up to 12 pictures from it."},
+  {"step": "Recognition", "route": "worker", "desc": "It finds people, vehicles and animals, and compares vehicles with the ones you named."},
+  {"step": "Visits and alerts", "route": "ntfy or email", "desc": "It updates visits (arrived, left) and sends alerts."},
+  {"step": "Description", "route": "vision model, optional", "desc": "If you set up a vision model, it then writes a sentence about the clip and checks for an incident."}
+]

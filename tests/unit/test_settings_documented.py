@@ -1,4 +1,4 @@
-"""Every setting the code reads can be found by an owner: in `.env.example` and in the README."""
+"""Every setting the code reads can be found by an owner: in `.env.example` and in the docs site."""
 
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ def test_every_setting_is_in_the_example() -> None:
     assert not NAMES - SET_BY_COMPOSE - shown
 
 
-def test_every_setting_is_in_the_readme() -> None:
-    # In backticks: a row of a Settings table, or the step that explains it.
-    text = Path("README.md").read_text(encoding="utf-8")
+def test_every_setting_is_on_the_settings_page() -> None:
+    # In backticks: a row of a table, or the list of what Compose sets.
+    text = Path("docs-site/docs/configuration/settings.md").read_text(encoding="utf-8")
     shown = set(re.findall(r"`([A-Z0-9_]+)[`=]", text))
     assert not NAMES - SET_BY_COMPOSE - shown

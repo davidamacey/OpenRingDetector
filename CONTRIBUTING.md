@@ -52,7 +52,7 @@ ledger in `tests/parity/`. The numbers in `scripts/guards/baselines/` only go do
 ## Pull requests
 
 1. Fork and branch from `main`.
-2. Keep one concern to a change. Update the docs in the same change.
+2. Keep one concern to a change. Update the docs (`docs-site/`) in the same change.
 3. After an API change, regenerate the contract and the frontend types:
    `.venv/bin/ringd openapi > frontend/openapi.json && npm --prefix frontend run gen:api`.
 4. Use [Conventional Commits](https://www.conventionalcommits.org/), for example

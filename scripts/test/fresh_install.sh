@@ -1,5 +1,5 @@
 #!/bin/bash
-# A new install as the README describes it, from a clean clone of HEAD, beside any running instance:
+# A new install as docs-site/docs/getting-started/install.md describes it, from a clean clone of HEAD, beside any running instance:
 # its own compose project, ports and image names, all purged at the end. With --stack it brings up the
 # images the round already built, without models: database, migrations, API, web app and ntfy.
 #

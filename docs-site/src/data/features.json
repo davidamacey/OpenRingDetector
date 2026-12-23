@@ -1,0 +1,32 @@
+[
+  {
+    "title": "Known visitors",
+    "icon": "user",
+    "desc": "Name a car or a person once. You are told when they arrive and leave, and a pay log shows which visits are still to pay."
+  },
+  {
+    "title": "Wildlife, snow and more",
+    "icon": "paw",
+    "desc": "A bear, snow on the ground, the doorbell, or anything you describe in words."
+  },
+  {
+    "title": "Video timeline",
+    "icon": "film",
+    "desc": "Search every clip, and see each day or week at a glance on the Activity page."
+  },
+  {
+    "title": "Accidents and descriptions",
+    "icon": "text",
+    "desc": "Optional. A vision model of your choice writes what happened: your own server, Claude or OpenAI."
+  },
+  {
+    "title": "Open WebUI tool",
+    "icon": "chat",
+    "desc": "Optional and read-only. Ask whether the housekeeper came this week, or whether there were bears."
+  },
+  {
+    "title": "Runs on your computer",
+    "icon": "chip",
+    "desc": "The analysis runs on the processor. No graphics card is needed. Useful footage is kept and the rest is deleted after a while."
+  }
+]

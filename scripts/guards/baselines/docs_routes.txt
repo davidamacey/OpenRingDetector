@@ -1,2 +1,2 @@
 # key<TAB>value<TAB>reason. May only shrink: remove a line when the doc stops naming the route.
-README.md::/api/docs	1	the Swagger page FastAPI serves (docs_url in api/app.py); not an operation in openapi.json
+docs-site/docs/configuration/settings.md::/api/docs	1	the Swagger page FastAPI serves (docs_url in api/app.py); not an operation in openapi.json

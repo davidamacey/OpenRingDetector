@@ -198,7 +198,7 @@ def _ntfy_problem(settings: Settings) -> tuple[str, str] | None:
     if phone.scheme != "https" or phone.hostname in ("localhost", "127.0.0.1"):
         return (
             "Alerts work only at home: the ntfy address your phone uses is not https",
-            "Set NTFY_BASE_URL in .env to the https address of your ntfy server (see README.md)",
+            "Set NTFY_BASE_URL in .env to the https address of your ntfy server (see the docs)",
         )
     return None
 

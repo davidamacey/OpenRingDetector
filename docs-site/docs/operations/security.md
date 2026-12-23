@@ -1,3 +1,7 @@
+---
+description: Who can do what, and how to expose OpenRingDetector safely.
+---
+
 # Security model
 
 OpenRingDetector is meant for one household on a trusted home network. This page says who can
