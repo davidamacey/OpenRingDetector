@@ -40,8 +40,8 @@ LOST_CONTACT = timedelta(hours=6)
 STUCK_S = 1800  # no step takes this long
 MAX_DESCRIPTIONS = 8  # over half a day
 KEEP_SENDING = timedelta(hours=24)
-FIRST_LOOK_BACK = timedelta(hours=48)
-LONGEST_LOOK_BACK = timedelta(days=14)
+FIRST_LOOK_BACK = timedelta(days=14)  # a new install shows the last two weeks; old news is not sent
+LONGEST_LOOK_BACK = FIRST_LOOK_BACK
 HISTORY_OVERLAP = timedelta(hours=1)
 
 
