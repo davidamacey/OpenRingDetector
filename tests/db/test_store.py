@@ -69,13 +69,13 @@ def test_search_lists_descriptions_and_labels_newest_first(happen: Happen) -> No
         assert [event.id for event, _ in hits] == [newer.id, said.id]
 
 
-def test_a_summary_is_for_a_day_or_a_visit(database: None) -> None:
+def test_a_summary_is_for_one_day_visit_or_stay(database: None) -> None:
     times = {"starts_at": NOON, "ends_at": NOON + timedelta(hours=1)}
-    with pytest.raises(IntegrityError, match="ck_summaries_day_or_visit"), session_scope() as db:
+    with pytest.raises(IntegrityError, match="ck_summaries_one_subject"), session_scope() as db:
         summaries.add(db, [{**times, "day": None, "visit_id": None}])
     with session_scope() as db:
         both = {**times, "day": date(2026, 1, 10), "visit_id": visit_row(db, NOON).id}
-        with pytest.raises(IntegrityError, match="ck_summaries_day_or_visit"):
+        with pytest.raises(IntegrityError, match="ck_summaries_one_subject"):
             summaries.add(db, [both])
 
 

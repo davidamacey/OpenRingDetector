@@ -255,7 +255,7 @@ class Zone(Row):
         Index("ix_zones_camera_id_id", "camera_id", "id"),
     )
 
-    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"), index=True)
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"))
     kind: Mapped[str]  # ignore | parking
     # [[x, y], ...], fractions of the picture from its top left.
     points: Mapped[list[list[float]]] = mapped_column(JSONB)
