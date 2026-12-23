@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import signal
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -34,8 +35,14 @@ log = logging.getLogger(__name__)
 HOLD = timedelta(minutes=10)
 RETRY_CLIP = timedelta(seconds=15)
 MAX_CRASHES = 3
-MAX_SENDS = 6
+KEEP_FETCHING = timedelta(hours=24)
+LOST_CONTACT = timedelta(hours=6)
+STUCK_S = 1800  # no step takes this long
+MAX_DESCRIPTIONS = 8  # over half a day
+KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(hours=48)
+LONGEST_LOOK_BACK = timedelta(days=14)
+HISTORY_OVERLAP = timedelta(hours=1)
 
 
 def now() -> datetime:
@@ -54,7 +61,11 @@ class Worker:
         self._new_event = asyncio.Event()
         self._connected = asyncio.Event()
         self._tasks: set[asyncio.Task[Any]] = set()
-        self._crashes: dict[int, int] = {}
+        self._busy: dict[str, float] = {}  # when each running step began, on the loop's clock
+        self._last_contact = now()
+        # Ring may know of clips that are not in the database yet.
+        self._behind = True
+        self._read_until: datetime | None = None  # the history is complete up to here
 
     # --- Running ---
 
@@ -81,10 +92,12 @@ class Worker:
         """Runs a step again at once while it reports work done, else after a pause."""
         while not self._stop.is_set():
             again = False
+            self._busy[name] = asyncio.get_running_loop().time()
             try:
                 again = await step()
             except Exception:  # one failing loop must not stop the others
                 log.exception("%s failed; trying again", name)
+            del self._busy[name]
             if not again:
                 await self._pause(every, wake=self._new_event if name == "events" else None)
 
@@ -102,24 +115,38 @@ class Worker:
         if not self._connected.is_set():
             try:
                 await self._account.connect()
-            except NotSignedIn as err:
-                await asyncio.to_thread(
-                    self._save, "ring", {"state": "signed_out", "detail": str(err)}
-                )
-                return False
-            except (RingError, OSError) as err:
-                await asyncio.to_thread(
-                    self._save, "ring", {"state": "offline", "detail": str(err)}
-                )
+            except (NotSignedIn, RingError, OSError, ValueError) as err:
+                await asyncio.to_thread(self._no_contact, err)
                 return False
             self._connected.set()
             await asyncio.to_thread(self._sync_cameras)
         if not self._account.listening:
-            started = await self._account.listen(self._on_push)
-            log.info("Push listener %s", "started" if started else "did not start")
+            try:
+                started = await self._account.listen(self._on_push)
+                log.info("Push listener %s", "started" if started else "did not start")
+            except Exception:
+                log.exception("Push listener did not start; the history brings the events")
+        self._last_contact = now()
         state = "listening" if self._account.listening else "polling"
         await asyncio.to_thread(self._save, "ring", {"state": state, "detail": ""})
         return False
+
+    def _no_contact(self, err: Exception) -> None:
+        signed_out = isinstance(err, NotSignedIn)
+        self._save("ring", {"state": "signed_out" if signed_out else "offline", "detail": str(err)})
+        with session_scope() as db:
+            if signed_out:
+                self._behind = False  # nothing more will come
+                if self._settings.ring_token_path.is_file():
+                    self._pipeline.trouble(
+                        db,
+                        "Ring needs you to sign in again",
+                        "Nothing is watched until you do: docker compose run --rm worker auth",
+                    )
+            elif now() - self._last_contact > LOST_CONTACT:
+                self._pipeline.trouble(
+                    db, "No contact with Ring", f"For more than 6 hours. The last answer: {err}"
+                )
 
     def _save(self, key: str, value: dict[str, Any]) -> None:
         with session_scope() as db:
@@ -145,11 +172,12 @@ class Worker:
 
     def _ingest(self, moments: list[RingMoment]) -> int:
         new = 0
+        wanted = self._settings.camera_names
         with session_scope() as db:
             by_ring_id = {c.ring_id: c for c in ev.cameras(db)}
             for m in moments:
                 camera = by_ring_id.get(m.camera_id)
-                if camera is None:
+                if camera is None or camera.name not in (wanted or {camera.name}):
                     continue
                 event_id = ev.add_event(db, camera.id, m.event_id, m.kind, m.at, m.description)
                 if event_id is None:
@@ -163,25 +191,34 @@ class Worker:
 
     async def _read_history(self) -> bool:
         """Finds events whose push never came."""
+        if self._read_until is None:  # before the first push can bring a newer event
+            self._read_until = await asyncio.to_thread(self._last_known)
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=30)
         except TimeoutError:
             return False
         try:
             cameras = await self._account.refresh()
-            for camera in cameras:
-                moments = await self._account.history(camera.ring_id)
-                recent = [m for m in moments if now() - m.at < FIRST_LOOK_BACK]
-                new = await asyncio.to_thread(self._ingest, recent)
-                if new:
-                    log.info("%s: %d event(s) found in the history", camera.name, new)
-                    self._new_event.set()
             await asyncio.to_thread(self._sync_cameras)
+            started = now()
+            since = max(self._read_until - HISTORY_OVERLAP, started - LONGEST_LOOK_BACK)
+            # All of it before the first is worked on, so that visits are followed in order.
+            moments = [m for c in cameras for m in await self._account.history(c.ring_id, since)]
+            new = await asyncio.to_thread(self._ingest, moments)
+            self._read_until, self._behind = started, False
+            if new:
+                log.info("%d event(s) found in the history", new)
+                self._new_event.set()
         except (RingError, OSError) as err:
             log.warning("Ring history: %s", err)
             self._connected.clear()
+            self._behind = True
             await self._account.close()
         return False
+
+    def _last_known(self) -> datetime:
+        with session_scope() as db:
+            return min(ev.newest_from_ring(db) or now(), now() - FIRST_LOOK_BACK)
 
     # --- Events ---
 
@@ -190,16 +227,16 @@ class Worker:
         if event is None:
             return False
         try:
-            ready = event.clip_path is not None or await self._fetch(event)
-            if ready:
+            if event.clip_path and event.attempts > MAX_CRASHES:
+                raise ClipError("the worker stopped each time it analysed this clip")
+            if event.clip_path or await self._fetch(event):
                 await asyncio.to_thread(self._analyze, event)
-                self._crashes.pop(event.id, None)
         except ClipError as err:
             await asyncio.to_thread(self._fail, event, str(err))
         except Exception as err:
             log.exception("Event %s failed", event.uuid)
-            crashes = self._crashes[event.id] = self._crashes.get(event.id, 0) + 1
-            if crashes >= MAX_CRASHES:
+            old = now() - event.created_at > KEEP_FETCHING
+            if event.attempts >= MAX_CRASHES if event.clip_path else old:
                 await asyncio.to_thread(self._fail, event, f"{type(err).__name__}: {err}")
         return True
 
@@ -213,7 +250,7 @@ class Worker:
         if ring_id is None or ring_event is None:
             raise ClipError("this event has no recording")
         give_up = event.occurred_at + timedelta(minutes=self._settings.clip_wait_minutes)
-        why = "no Ring subscription"
+        why = "Ring has none"
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=5)
             if self._account.has_recordings(ring_id):
@@ -221,20 +258,22 @@ class Worker:
                 if data:
                     await asyncio.to_thread(self._save_clip, event, data)
                     return True
-                why = "Ring sent an empty recording"
             else:
-                give_up = now()
-        except TimeoutError:
-            why = "not connected to Ring"
-            give_up = max(give_up, now() + RETRY_CLIP)
-        except (RingError, OSError) as err:
-            why = str(err)
-        # After an outage an old clip still deserves a few tries.
+                give_up, why = now(), "no Ring subscription"
+        except (RingError, OSError) as err:  # OSError: no connection yet, or a full disk
+            # That says nothing about the clip, so it waits. The claim ends in ten minutes.
+            if now() - event.created_at > KEEP_FETCHING:
+                raise ClipError(f"no recording: {err or 'not connected to Ring'}") from err
+            if now() < give_up or not self._connected.is_set():
+                await asyncio.to_thread(self._retry_later, event)
+            return False
         if now() < give_up or event.attempts < 4:
             await asyncio.to_thread(self._retry_later, event)
             return False
         if now() - event.occurred_at < timedelta(minutes=self._settings.clip_wait_minutes + 5):
-            data = await self._account.snapshot(ring_id)
+            data = None
+            with contextlib.suppress(RingError, OSError):
+                data = await self._account.snapshot(ring_id)
             if data:
                 await asyncio.to_thread(self._analyze_snapshot_event, event, data)
                 return False
@@ -243,10 +282,10 @@ class Worker:
     def _save_clip(self, event: Event, data: bytes) -> None:
         path = self._archive.clip(event.camera.name, event.occurred_at, event.uuid)
         self._archive.write(path, data)
-        event.clip_path, event.clip_bytes = path, len(data)
         with session_scope() as db:
-            row = db.get_one(Event, event.id)
-            row.clip_path, row.clip_bytes = path, len(data)
+            for row in (event, db.get_one(Event, event.id)):
+                row.clip_path, row.clip_bytes = path, len(data)
+                row.attempts = 0  # from here they count analyses
 
     def _retry_later(self, event: Event) -> None:
         with session_scope() as db:
@@ -284,7 +323,7 @@ class Worker:
 
     def _describe(self) -> bool:
         with session_scope() as db:
-            event = ev.next_to_describe(db)
+            event = ev.next_to_describe(db, now())
             if event is None:
                 return False
             sheet, notes = self._pipeline.sheet(event), self._pipeline.notes(db, event)
@@ -296,7 +335,7 @@ class Worker:
             row = db.get_one(Event, event.id)
             if answer:
                 self._pipeline.described(db, row, *answer)
-            else:
+            elif not sheet or row.attempts >= MAX_DESCRIPTIONS:
                 row.describe_status = "failed"
         return True
 
@@ -334,7 +373,7 @@ class Worker:
             saved.error = error
             if error is None:
                 saved.status, saved.sent_at = "sent", now()
-            elif saved.attempts >= MAX_SENDS:
+            elif now() - saved.created_at > KEEP_SENDING:
                 saved.status = "failed"
         return True
 
@@ -357,7 +396,8 @@ class Worker:
         data, error = None, "The camera did not answer. Battery cameras refuse while recording."
         try:
             data = await self._account.snapshot(ring_id)
-        except (RingError, NotSignedIn, OSError) as err:
+        except Exception as err:  # the request must end, or it is repeated every few seconds
+            log.exception("No snapshot from camera %s", ring_id)
             error = str(err)
         return await asyncio.to_thread(self._save_snapshot, uuid, data, error)
 
@@ -379,9 +419,10 @@ class Worker:
         """While someone is there, look now and then: leaving does not always trigger motion."""
         if self._connected.is_set():
             for uuid, ring_id in await asyncio.to_thread(self._visited_cameras):
+                asked = now()
                 path = await self._take_snapshot(uuid, ring_id)
                 if path:
-                    await asyncio.to_thread(self._look_at_snapshot, uuid, path)
+                    await asyncio.to_thread(self._look_at_snapshot, uuid, path, asked)
         return False
 
     def _visited_cameras(self) -> list[tuple[Any, int]]:
@@ -389,7 +430,7 @@ class Worker:
             cameras = {v.camera.uuid: v.camera.ring_id for v in people.open_visits(db)}
         return [(uuid, ring_id) for uuid, ring_id in cameras.items() if ring_id is not None]
 
-    def _look_at_snapshot(self, uuid: Any, path: str) -> None:
+    def _look_at_snapshot(self, uuid: Any, path: str, at: datetime) -> None:
         with session_scope() as db:
             known = people.load_known(db)
         analysis = self._analyzer.snapshot(self._archive.path(path), known)
@@ -398,7 +439,7 @@ class Worker:
             for visit in people.open_visits(db):
                 if visit.camera.uuid == uuid:
                     here = visit.subject_id in seen
-                    look = Look(now(), here, here)
+                    look = Look(at, here, here)
                     self._pipeline.look(db, visit.subject, visit.camera_id, look, None)
 
     # --- Upkeep ---
@@ -409,14 +450,22 @@ class Worker:
 
     def _tidy(self) -> None:
         with session_scope() as db:
-            self._pipeline.sweep(db, now())
-            freed = apply_retention(db, self._settings, self._archive, now())
+            waiting = self._behind or ev.pending_count(db) > 0
+            self._pipeline.sweep(db, now(), complete=not waiting)
             local = now().astimezone(self._settings.tz)
             if self._settings.digest_hour is not None and local.hour == self._settings.digest_hour:
                 self._pipeline.digest(db, now())
+        with session_scope() as db:
+            freed = apply_retention(db, self._settings, self._archive, now())
         if freed:
             log.info("Removed %.1f GB of old footage", freed / 1e9)
 
     async def _heartbeat(self) -> bool:
+        """Docker restarts a process that ended, not one that hangs."""
+        time = asyncio.get_running_loop().time()
+        stuck = [name for name, since in self._busy.items() if time - since > STUCK_S]
+        if stuck:
+            log.critical("Stuck, so ending the process: %s", ", ".join(stuck))
+            os._exit(1)  # a normal exit would wait for the stuck thread
         await asyncio.to_thread(self._save, "heartbeat", {"at": now().isoformat()})
         return False

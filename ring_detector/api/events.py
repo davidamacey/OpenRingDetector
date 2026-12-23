@@ -91,6 +91,7 @@ def describe_event(uuid: UUID, db: Db, settings: Config) -> schemas.EventOut:
     if event.poster_frame_id is None:
         raise HTTPException(409, "This event has no pictures")
     event.describe_status = "pending"
+    event.attempts, event.next_try_at = 0, datetime.now(UTC)
     return present.events(db, [event])[0]
 
 

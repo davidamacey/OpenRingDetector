@@ -28,7 +28,8 @@ class Put:
 
     def __call__(self, url: str, content: bytes, headers: dict[str, str], timeout: float) -> Any:
         self.headers, self.content = headers, content
-        return httpx.Response(self.status, request=httpx.Request("PUT", url))
+        status = 400 if content == b"unwanted" else self.status
+        return httpx.Response(status, request=httpx.Request("PUT", url))
 
 
 def test_ntfy_headers_survive_accents_and_newlines(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -43,6 +44,28 @@ def test_ntfy_headers_survive_accents_and_newlines(monkeypatch: pytest.MonkeyPat
     assert put.headers["Title"].startswith("=?UTF-8?B?")
     assert put.headers["Actions"] == "view, Open, http://x/1; view, Pay now, https://pay.test"
     assert put.content == b"jpg"
+
+
+def test_a_server_without_attachments_gets_the_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    put = Put()
+    monkeypatch.setattr(httpx, "put", put)
+    message = notify.Message("Bear", "Porch, 9:14 PM", picture=b"unwanted")
+    notify.send(settings(ntfy_url="http://ntfy.test/ring"), "ntfy", message)
+    assert put.content == b"Porch, 9:14 PM"
+    assert "Filename" not in put.headers
+
+
+def test_a_payment_link_with_a_comma_stays_one_action(monkeypatch: pytest.MonkeyPatch) -> None:
+    put = Put()
+    monkeypatch.setattr(httpx, "put", put)
+    message = notify.Message("a", "b", action_label="Pay", action_url="https://p.test/?n=a,b;c")
+    notify.send(settings(ntfy_url="http://ntfy.test/ring"), "ntfy", message)
+    assert put.headers["Actions"] == "view, Pay, https://p.test/?n=a%2Cb%3Bc"
+
+
+def test_a_mistyped_address_is_reported() -> None:
+    with pytest.raises(notify.SendError):
+        notify.send(settings(ntfy_url="http://ntfy:port/x"), "ntfy", notify.Message("a", "b"))
 
 
 def test_a_refused_alert_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:

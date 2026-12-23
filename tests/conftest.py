@@ -11,7 +11,8 @@ import pytest
 os.environ.update(API_TOKEN="", READ_TOKEN="", NTFY_URL="", SMTP_HOST="", VLM_URL="")
 os.environ.update(ANTHROPIC_API_KEY="", TIMEZONE="America/New_York", PUBLIC_URL="http://ring.test")
 
-TEST_DB = "ring_pytest"
+# Two checkouts can test at once on one server when each sets its own name.
+TEST_DB = os.environ.get("TEST_DB_NAME", "ring_pytest")
 
 
 def pytest_configure() -> None:

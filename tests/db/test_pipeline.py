@@ -101,6 +101,63 @@ def test_a_look_at_another_camera_says_nothing(happen: Happen, pipeline: Pipelin
         assert people.open_visits(db)
 
 
+def test_the_visit_follows_the_car_to_the_camera_that_sees_it_parked(
+    database: None, pipeline: Pipeline
+) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        road, porch = ev.upsert_camera(db, 1, "Road"), ev.upsert_camera(db, 2, "Porch")
+        start = datetime.now(UTC) - timedelta(minutes=90)
+        pipeline.look(db, her, road.id, Look(start, True, False), None)
+        parked = Look(start + timedelta(minutes=1), True, True)
+        pipeline.look(db, her, porch.id, parked, None)
+        for minutes in (20, 40):  # the postman passes the road camera
+            event = Event(
+                camera=road, kind="motion", occurred_at=start + timedelta(minutes=minutes)
+            )
+            db.add(event)
+            db.flush()
+            pipeline._visits(db, event, clip([], []))
+        assert people.open_visits(db)
+
+
+def _visit(db: Session, pipeline: Pipeline, her: Subject, came: datetime, hours: float) -> Visit:
+    camera = ev.upsert_camera(db, 1, "Porch")
+    pipeline.look(db, her, camera.id, Look(came, True, True), None)
+    visit = people.open_visits(db)[0]
+    pipeline.look(db, her, camera.id, Look(came + timedelta(hours=hours), True, False), None)
+    return visit
+
+
+def test_going_out_for_supplies_is_one_payment(database: None, pipeline: Pipeline) -> None:
+    ten = datetime(2026, 1, 10, 15, tzinfo=UTC)
+    with session_scope() as db:
+        her = housekeeper(db)
+        due = [
+            _visit(db, pipeline, her, ten + timedelta(hours=h), 1).payment_due for h in (0, 2, 24)
+        ]
+        assert due == [True, False, True]
+        assert "Time to pay" not in db.scalars(select(Notification.body)).all()[1]
+
+
+def test_what_the_owner_set_on_an_open_visit_stays(database: None, pipeline: Pipeline) -> None:
+    ten = datetime(2026, 1, 10, 15, tzinfo=UTC)
+    with session_scope() as db:
+        her = housekeeper(db)
+        camera = ev.upsert_camera(db, 1, "Porch")
+        for day, change in enumerate(({"paid_at": ten}, {"amount": Decimal("200")})):
+            at = ten + timedelta(days=day)
+            pipeline.look(db, her, camera.id, Look(at, True, True), None)
+            visit = people.open_visits(db)[0]
+            for key, value in change.items():
+                setattr(visit, key, value)
+            leaving = Look(at + timedelta(hours=2), True, False)
+            pipeline.look(db, her, camera.id, leaving, None)
+        paid, more = db.scalars(select(Notification.body).order_by(Notification.id))
+        assert "Time to pay" not in paid
+        assert "Time to pay $200.00" in more
+
+
 def test_a_retried_event_alerts_once(happen: Happen, pipeline: Pipeline) -> None:
     with session_scope() as db:
         her = housekeeper(db)
@@ -136,6 +193,25 @@ def test_snow_alerts_when_it_starts_not_every_clip(happen: Happen) -> None:
         happen(db, 30, clip([], [], scene="a photo of a driveway at night"))
         happen(db, 40, clip([], [], scene=snow))
         assert titles(db) == ["Snow on the ground"] * 2
+
+
+def test_old_snow_does_not_use_up_the_alert(happen: Happen) -> None:
+    snow = "a photo of a yard and driveway covered in snow"
+    with session_scope() as db:
+        happen(db, 0, clip([], [], scene=snow), days_ago=1)
+        happen(db, 0, clip([], [], scene=snow))
+        assert titles(db) == ["Snow on the ground"]
+
+
+def test_a_likely_accident_is_told_right_after_a_possible_one(
+    happen: Happen, pipeline: Pipeline
+) -> None:
+    with session_scope() as db:
+        for minutes, sure in ((0, "possible"), (2, "likely")):
+            event = happen(db, minutes, clip([thing("person")]))
+            said = Description(summary="A fall.", incident=sure, incident_reason="A fall.")
+            pipeline.described(db, event, said, "test")
+        assert titles(db) == ["Please check this clip", "Accident or damage"]
 
 
 def test_an_incident_is_told_after_the_description(happen: Happen, pipeline: Pipeline) -> None:

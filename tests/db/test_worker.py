@@ -1,0 +1,400 @@
+"""The worker's loops, with Ring, the models and the clock replaced."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from ring_doorbell import RingError
+from sqlalchemy import select
+
+from ring_detector import worker as module
+from ring_detector.config import Settings
+from ring_detector.db import alerts
+from ring_detector.db import events as ev
+from ring_detector.db.models import Event, Notification, Subject
+from ring_detector.db.session import session_scope
+from ring_detector.ring_client import NotSignedIn, RingCamera, RingMoment
+from ring_detector.services import notify
+from ring_detector.services.analysis import Analysis
+from ring_detector.services.describe import DescribeError, Description
+from ring_detector.worker import Worker
+
+from .conftest import Words, clip, thing, vehicle
+
+pytestmark = pytest.mark.db
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.at = datetime.now(UTC)
+
+    def __call__(self) -> datetime:
+        return self.at
+
+    def forward(self, **by: float) -> None:
+        self.at += timedelta(**by)
+
+
+class Models:
+    """Stands in for the Analyzer."""
+
+    text = Words()
+
+    def __init__(self, settings: Settings) -> None: ...
+
+    def clip(self, *_: Any) -> Analysis:
+        return clip([thing("person")])
+
+
+class Ring:
+    """Stands in for the account. `trouble` is what every call to Ring runs into."""
+
+    def __init__(self) -> None:
+        self.trouble: Exception | None = None
+        self.push_trouble: Exception | None = None
+        self.moments: list[RingMoment] = []
+        self.since: datetime | None = None
+        self.listening = False
+
+    def _ask(self) -> None:
+        if self.trouble:
+            raise self.trouble
+
+    async def connect(self) -> None:
+        self._ask()
+
+    async def close(self) -> None: ...
+
+    async def listen(self, _: object) -> bool:
+        if self.push_trouble:
+            raise self.push_trouble
+        self.listening = True
+        return True
+
+    def cameras(self) -> list[RingCamera]:
+        return [RingCamera(1, "Porch", "", None)]
+
+    async def refresh(self) -> list[RingCamera]:
+        self._ask()
+        return self.cameras()
+
+    async def history(self, ring_id: int, since: datetime) -> list[RingMoment]:
+        self.since = since
+        return self.moments
+
+    def has_recordings(self, ring_id: int) -> bool:
+        return True
+
+    async def clip(self, ring_id: int, event_id: int) -> bytes:
+        self._ask()
+        return b"video"
+
+    async def snapshot(self, ring_id: int) -> bytes | None:
+        self._ask()
+        return None
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(module, "now", clock)
+    return clock
+
+
+@pytest.fixture
+def worker(monkeypatch: pytest.MonkeyPatch, config: Settings, clock: Clock) -> Worker:
+    monkeypatch.setattr(module, "Analyzer", Models)
+    worker = Worker(config)
+    worker._account = Ring()  # type: ignore[assignment]
+    worker._connected.set()
+    return worker
+
+
+@pytest.fixture
+def ring(worker: Worker) -> Any:
+    return worker._account
+
+
+def minutes_pass(worker: Worker, clock: Clock, minutes: int) -> None:
+    async def go() -> None:
+        for _ in range(minutes):
+            await worker._next_event()
+            clock.forward(minutes=1)
+
+    asyncio.run(go())
+
+
+def motion(clock: Clock, *, hours_ago: float = 0) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        ev.add_event(db, camera.id, 7, "motion", clock.at - timedelta(hours=hours_ago))
+    clock.forward(minutes=1)  # past the database's own now()
+
+
+def status() -> str:
+    with session_scope() as db:
+        return db.scalars(select(Event.status)).one()
+
+
+def titles() -> list[str]:
+    with session_scope() as db:
+        return list(db.scalars(select(Notification.title).order_by(Notification.id)))
+
+
+# --- Ring in trouble ---
+
+
+def test_an_hour_of_ring_errors_does_not_cost_the_clip(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.trouble = RingError("HTTP error with status code 503")
+    minutes_pass(worker, clock, 60)
+    assert status() == "pending"
+    ring.trouble = None
+    minutes_pass(worker, clock, 15)
+    assert status() == "done"
+
+
+def test_a_clip_that_waited_for_the_connection_survives_a_first_error(
+    worker: Worker, ring: Ring, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    motion(clock)
+    worker._connected.clear()
+
+    async def no_wait(waiting: Any, timeout: float) -> None:
+        waiting.close()
+        if not worker._connected.is_set():
+            raise TimeoutError
+
+    monkeypatch.setattr(module.asyncio, "wait_for", no_wait)
+    minutes_pass(worker, clock, 60)
+    worker._connected.set()
+    ring.trouble = RingError("timeout")
+    minutes_pass(worker, clock, 1)
+    ring.trouble = None
+    minutes_pass(worker, clock, 15)
+    assert status() == "done"
+
+
+def test_a_clip_that_kills_the_worker_is_given_up(worker: Worker, clock: Clock) -> None:
+    motion(clock)
+    with session_scope() as db:
+        db.scalars(select(Event)).one().clip_path = "clips/killer.mp4"
+    for _ in range(3):  # claimed, then the process died
+        assert worker._claim()
+        clock.forward(minutes=11)
+    asyncio.run(worker._next_event())
+    assert status() == "failed"
+
+
+def test_the_history_is_read_back_to_the_last_known_event(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock, hours_ago=5 * 24)
+    ring.moments = [RingMoment(1, 8, "motion", clock.at - timedelta(hours=70))]
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since <= clock.at - timedelta(days=5)
+    with session_scope() as db:
+        assert ev.pending_count(db) == 2
+    asyncio.run(worker._read_history())
+    assert ring.since > clock.at - timedelta(hours=2)
+
+
+def test_only_the_chosen_cameras_make_events(worker: Worker, clock: Clock) -> None:
+    with session_scope() as db:
+        ev.upsert_camera(db, 1, "Porch")
+        ev.upsert_camera(db, 2, "Bedroom")
+    worker._settings.ring_camera_name = "Porch"
+    worker._ingest([RingMoment(n, n, "motion", clock.at) for n in (1, 2)])
+    with session_scope() as db:
+        assert ev.pending_count(db) == 1
+
+
+def test_a_refused_sign_in_is_told_once_a_day(worker: Worker, ring: Ring, clock: Clock) -> None:
+    worker._connected.clear()
+    worker._settings.ring_token_path = worker._settings.archive_dir / "token"
+    ring.trouble = NotSignedIn("Not signed in to Ring yet")
+    asyncio.run(worker._keep_connected())
+    assert titles() == []  # nothing is set up yet
+    worker._settings.ring_token_path.write_text("{}")
+    for _ in range(3):
+        asyncio.run(worker._keep_connected())
+    assert titles() == ["Ring needs you to sign in again"]
+
+
+def test_a_long_silence_from_ring_is_told(worker: Worker, ring: Ring, clock: Clock) -> None:
+    worker._connected.clear()
+    ring.trouble = RingError("HTTP error with status code 410")
+    asyncio.run(worker._keep_connected())
+    assert titles() == []
+    clock.forward(hours=7)
+    asyncio.run(worker._keep_connected())
+    assert titles() == ["No contact with Ring"]
+
+
+def test_without_push_the_state_says_polling(worker: Worker, ring: Ring) -> None:
+    ring.push_trouble = RuntimeError("blocked")
+    asyncio.run(worker._keep_connected())
+    with session_scope() as db:
+        state = alerts.get_state(db, "ring")
+        assert state
+        assert state.value["state"] == "polling"
+
+
+def test_a_failed_look_is_not_asked_for_again(worker: Worker, ring: Ring) -> None:
+    with session_scope() as db:
+        ev.upsert_camera(db, 1, "Porch").snapshot_requested_at = datetime.now(UTC)
+    ring.trouble = ValueError("not JSON")
+    asyncio.run(worker._requested_snapshots())
+    with session_scope() as db:
+        [camera] = ev.cameras(db)
+        assert camera.snapshot_requested_at is None
+        assert camera.snapshot_error
+
+
+# --- Upkeep ---
+
+
+def _open_visit(worker: Worker, clock: Clock) -> None:
+    with session_scope() as db:
+        her = Subject(name="Housekeeper", kind="vehicle", pay_on_departure=True)
+        db.add(her)
+        camera = ev.upsert_camera(db, 1, "Porch")
+        db.flush()
+        look = module.Look(clock.at - timedelta(hours=7), True, True)
+        worker._pipeline.look(db, her, camera.id, look, None)
+
+
+def test_a_visit_is_not_timed_out_before_the_missed_clips_are_read(
+    worker: Worker, clock: Clock
+) -> None:
+    _open_visit(worker, clock)
+    worker._tidy()
+    assert titles() == []
+    asyncio.run(worker._read_history())
+    worker._tidy()
+    assert titles() == ["Housekeeper probably left"]
+
+
+def test_a_look_counts_from_when_it_was_asked_for(
+    worker: Worker, ring: Ring, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _open_visit(worker, clock)
+    asked = clock.at
+    with session_scope() as db:
+        her = db.scalars(select(Subject.id)).one()
+
+    async def slow(_: int) -> bytes:
+        clock.forward(seconds=20)
+        return b"jpg"
+
+    monkeypatch.setattr(ring, "snapshot", slow)
+    parked = clip([vehicle(subject=her)])
+    monkeypatch.setattr(Models, "snapshot", lambda *_: parked, raising=False)
+    asyncio.run(worker._check_visits())
+    with session_scope() as db:  # she drove off while the camera took the picture
+        leaving = module.Look(asked + timedelta(seconds=5), True, False)
+        her_row = db.get_one(Subject, her)
+        worker._pipeline.look(db, her_row, ev.cameras(db)[0].id, leaving, None)
+    assert titles() == ["Housekeeper left"]
+
+
+def test_a_file_that_cannot_be_removed_does_not_stop_the_reminders(
+    worker: Worker, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: Any) -> int:
+        raise PermissionError("read-only file system")
+
+    _open_visit(worker, clock)
+    asyncio.run(worker._read_history())
+    monkeypatch.setattr(module, "apply_retention", refuse)
+    with pytest.raises(PermissionError):
+        worker._tidy()
+    assert titles() == ["Housekeeper probably left"]
+
+
+def test_a_stuck_loop_ends_the_process(worker: Worker, monkeypatch: pytest.MonkeyPatch) -> None:
+    ended: list[int] = []
+    monkeypatch.setattr("os._exit", ended.append)
+
+    async def go() -> None:
+        loop = asyncio.get_running_loop()
+        hang = asyncio.Event()
+
+        async def step() -> bool:
+            await hang.wait()
+            return False
+
+        task = asyncio.create_task(worker._repeat("events", step, 5))
+        await asyncio.sleep(0)
+        await worker._heartbeat()
+        assert ended == []
+        real = loop.time
+        loop.time = lambda: real() + 3600  # type: ignore[method-assign]
+        await worker._heartbeat()
+        loop.time = real  # type: ignore[method-assign]
+        worker._stop.set()
+        hang.set()
+        await task
+
+    asyncio.run(go())
+    assert ended == [1]
+
+
+# --- Vision model and channels ---
+
+
+def test_a_clip_is_described_once_the_vision_model_is_back(
+    worker: Worker, clock: Clock, happen: Callable[..., Event]
+) -> None:
+    class Vision:
+        name = "vision"
+        down = True
+
+        def describe(self, sheet: bytes, notes: str) -> Description:
+            if self.down:
+                raise DescribeError("connection refused")
+            return Description(summary="A crash.", incident="likely", incident_reason="A crash.")
+
+    vision = Vision()
+    worker._providers = [vision]
+    with session_scope() as db:
+        happen(db, 60, clip([thing("person")])).describe_status = "pending"
+    for _ in range(10):
+        clock.forward(minutes=1)
+        worker._describe()
+    vision.down = False
+    clock.forward(minutes=30)
+    worker._describe()
+    with session_scope() as db:
+        assert db.scalars(select(Event.incident)).one() == "likely"
+        assert db.scalars(select(Notification.title)).one() == "Accident or damage"
+
+
+def test_an_alert_waits_out_a_long_outage(
+    worker: Worker, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    down = True
+
+    def send(*_: Any) -> None:
+        if down:
+            raise notify.SendError("no route to host")
+
+    monkeypatch.setattr(notify, "send", send)
+    with session_scope() as db:
+        row = {"channel": "ntfy", "dedupe_key": "a", "title": "Time to pay", "body": ""}
+        alerts.enqueue(db, [row])
+    for _ in range(5 * 60):
+        worker._send_one()
+        clock.forward(minutes=1)
+    down = False
+    clock.forward(minutes=30)
+    assert worker._send_one()
+    with session_scope() as db:
+        assert db.scalars(select(Notification.status)).one() == "sent"

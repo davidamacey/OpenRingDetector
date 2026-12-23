@@ -49,8 +49,12 @@ def decide(
     if visit is None:
         if not look.seen:
             return Decision("none")
-        # The clip after a departure can still show the car rolling away.
-        if last_departure and not look.at_end and look.at - last_departure < rules.settle:
+        # A clip from before the departure may finish late, and the one after it can still show the
+        # car rolling away.
+        if last_departure and (
+            look.at <= last_departure
+            or (not look.at_end and look.at - last_departure < rules.settle)
+        ):
             return Decision("none")
         return Decision("arrive", parked=look.at_end)
 

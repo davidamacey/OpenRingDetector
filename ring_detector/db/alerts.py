@@ -38,7 +38,7 @@ def due(db: Session, now: datetime) -> Notification | None:
     )
     if row:
         row.attempts += 1
-        row.next_try_at = now + timedelta(minutes=2**row.attempts)
+        row.next_try_at = now + timedelta(minutes=min(2**row.attempts, 30))
     return row
 
 
