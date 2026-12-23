@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Stands in for docker: keeps its arguments, and makes the file the model export would make.
+set -euo pipefail
+echo "docker $*" >> "$FAKE_LOG"
+while [[ $# -gt 0 ]]; do
+  if [[ ("$1" == "--volume" || "$1" == "-v") && "${2:-}" == *:/work ]]; then
+    printf '%s' "$FAKE_PAYLOAD" > "${2%:/work}/yolo26s.onnx"
+  fi
+  shift
+done

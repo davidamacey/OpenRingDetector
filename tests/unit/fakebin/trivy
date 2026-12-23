@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Stands in for trivy: keeps its arguments and finds nothing.
+set -euo pipefail
+echo "trivy $*" >> "$FAKE_LOG"

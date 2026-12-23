@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stands in for curl: keeps its arguments, and writes a known payload to the --output file.
+set -euo pipefail
+echo "curl $*" >> "$FAKE_LOG"
+while [[ "$1" != "--output" ]]; do shift; done
+printf '%s' "${FAKE_DOWNLOAD:-$FAKE_PAYLOAD}" > "$2"
