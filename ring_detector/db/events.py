@@ -18,7 +18,6 @@ from sqlalchemy import (
     literal_column,
     or_,
     select,
-    text,
     true,
     tuple_,
     update,
@@ -232,12 +231,6 @@ def notable(db: Session, limit: int) -> list[Event]:
     )
 
 
-def _scan_on(db: Session) -> None:
-    """An HNSW scan stops after 40 rows, before any filter, unless it may go on.
-    https://github.com/pgvector/pgvector/tree/v0.8.2#iterative-index-scans"""
-    db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-
-
 def search(
     db: Session, words: str, vector: np.ndarray, f: EventFilter, limit: int, min_similarity: float
 ) -> list[tuple[Event, Match]]:
@@ -264,8 +257,12 @@ def search(
     hits = [e for where in (described, otherwise) for e in db.scalars(newest.where(where))]
     said = sorted(hits, key=lambda e: e.occurred_at, reverse=True)
     found: dict[int, tuple[Event, Match]] = {e.id: (e, "words") for e in said}
-    _scan_on(db)
     best: dict[int, float] = {}
+    # The vchordrq indexes have one list (`lists = []`), so a scan reads every row nearest first and
+    # filters until LIMIT is met; no setting like HNSW's iterative scan is needed
+    # (https://vchord.pgsty.com/docs/vchord/usage/filtering/). Rows come back nearly sorted; the
+    # 12-fold overfetch ranked here by exact distance is the docs' pattern for strict order
+    # (https://vchord.pgsty.com/docs/vchord/usage/indexing/, "Result order").
     for table in (Frame, Detection):
         distance = table.embedding.cosine_distance(vector)
         near = _apply(
@@ -309,8 +306,10 @@ def get_detection(db: Session, uuid: UUID) -> tuple[Detection, Frame] | None:
 
 
 def similar(db: Session, detection: Detection, limit: int) -> list[tuple[Detection, Event, float]]:
-    """The closest crop of each of the nearest other events."""
-    _scan_on(db)
+    """The closest crop of each of the nearest other events.
+
+    Overfetched, then ordered by exact distance: vchordrq returns rows only nearly sorted
+    (https://vchord.pgsty.com/docs/vchord/usage/indexing/, "Result order")."""
     distance = Detection.embedding.cosine_distance(detection.embedding)
     near = (
         select(Detection.id, distance.label("d"))

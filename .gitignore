@@ -30,6 +30,7 @@ models/*
 !models/.gitkeep
 
 # Data directories (large / local)
+backups/
 datasets/
 images/
 videos/

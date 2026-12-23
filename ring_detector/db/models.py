@@ -150,9 +150,9 @@ class Frame(Row):
     __tablename__ = "frames"
     __table_args__ = (
         Index(
-            "ix_frames_embedding",
+            "ix_frames_embedding_vchordrq",
             "embedding",
-            postgresql_using="hnsw",
+            postgresql_using="vchordrq",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
     )
@@ -188,9 +188,9 @@ class Detection(Row):
     __table_args__ = (
         # "Find similar" searches crops.
         Index(
-            "ix_detections_embedding",
+            "ix_detections_embedding_vchordrq",
             "embedding",
-            postgresql_using="hnsw",
+            postgresql_using="vchordrq",
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
         Index("ix_detections_subject_id_event_id", "subject_id", "event_id"),
