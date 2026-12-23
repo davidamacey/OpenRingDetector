@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from alembic.config import Config
@@ -12,8 +12,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
+from ring_detector.db import alerts, people, summaries
 from ring_detector.db import events as ev
-from ring_detector.db import people
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Watch
 from ring_detector.db.session import get_engine, session_scope
@@ -42,6 +42,37 @@ def test_down_and_up_again(database: None) -> None:
         assert len(db.scalars(select(Watch)).all()) == 6
 
 
+def test_a_database_with_rows_gets_the_summaries_and_back(database: None) -> None:
+    command.downgrade(ALEMBIC, "0100")
+    try:
+        with get_engine().begin() as conn:
+            for sql in (
+                "INSERT INTO cameras (name) VALUES ('Porch')",
+                "INSERT INTO events (camera_id, kind, occurred_at, summary, ring_description)"
+                " SELECT id, 'motion', now(), 'A person carries two boxes', 'A dog barks'"
+                " FROM cameras",
+                "INSERT INTO notifications (channel, title, body, dedupe_key)"
+                " VALUES ('ntfy', 't', 'b', 'k')",
+            ):
+                conn.execute(text(sql))
+        for _ in range(2):
+            command.upgrade(ALEMBIC, "head")
+            command.check(ALEMBIC)
+            with get_engine().connect() as conn:
+                found = conn.scalar(
+                    text(
+                        "SELECT count(*) FROM events WHERE words @@"
+                        " websearch_to_tsquery('english', 'carrying a box, dogs barking')"
+                    )
+                )
+                assert found == 1
+                assert conn.scalar(text("SELECT replaces FROM notifications")) is None
+            command.downgrade(ALEMBIC, "0100")
+            assert "summaries" not in inspect(get_engine()).get_table_names()
+    finally:
+        command.upgrade(ALEMBIC, "head")
+
+
 def test_a_v2_database_is_set_aside_with_its_rows(database: None) -> None:
     recreate_database()
     with get_engine().begin() as conn:
@@ -60,14 +91,17 @@ def test_a_v2_database_is_set_aside_with_its_rows(database: None) -> None:
         assert conn.scalar(text("SELECT count(*) FROM detections")) == 0
 
 
-def plan(run: Callable[..., object]) -> str:
-    """The plan of the last SELECT that `run` sends, with sequential scans discouraged."""
+def plan(run: Callable[..., object], *, forced: bool = True) -> str:
+    """The plan of the first query of a table that `run` sends.
+
+    Forced: with sequential scans and sorts discouraged, as the tables here are nearly empty.
+    """
     from sqlalchemy import event
 
     seen: list[tuple[str, object]] = []
 
     def note(_c: object, _cur: object, sql: str, args: object, *_: object) -> None:
-        if sql.lstrip().upper().startswith("SELECT"):
+        if sql.lstrip().upper().startswith(("SELECT", "UPDATE")):
             seen.append((sql, args))
 
     engine = get_engine()
@@ -77,10 +111,12 @@ def plan(run: Callable[..., object]) -> str:
             run(db)
     finally:
         event.remove(engine, "before_cursor_execute", note)
-    sql, args = next(s for s in seen if "events" in s[0] or "frames" in s[0] or "visits" in s[0])
+    tables = ("events", "frames", "visits", "summaries", "notifications")
+    sql, args = next(s for s in seen if any(t in s[0] for t in tables))
     with engine.connect() as conn:
-        conn.exec_driver_sql("SET enable_seqscan = off")
-        conn.exec_driver_sql("SET enable_sort = off")
+        if forced:
+            conn.exec_driver_sql("SET enable_seqscan = off")
+            conn.exec_driver_sql("SET enable_sort = off")
         rows = conn.exec_driver_sql("EXPLAIN " + sql, args)  # type: ignore[call-overload]
         return "\n".join(r[0] for r in rows)
 
@@ -98,6 +134,36 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
     "visits": (lambda db: people.visits(db), "ix_visits_arrived_at_id"),
     "open visit": (lambda db: people.open_visit(db, 1), "visits_.*subject"),
+    "clips of a time": (
+        lambda db: ev.worth_telling(db, NOW - timedelta(days=1), NOW, 120),
+        "ix_events_occurred_at_id",
+    ),
+    "counts of a time": (
+        lambda db: ev.counts_since(db, NOW - timedelta(days=1), NOW),
+        "ix_events_(category_)?occurred_at_id",
+    ),
+    "queue descriptions": (
+        lambda db: ev.queue_descriptions(db, NOW),
+        "ix_events_occurred_at_id",
+    ),
+    "undescribed": (lambda db: ev.undescribed(db, NOW), "ix_events_occurred_at_id"),
+    "describe waiting": (lambda db: ev.describe_waiting(db), "ix_events_describe_queue"),
+    "day list": (
+        lambda db: summaries.days(db, date(2026, 1, 1), date(2026, 1, 31)),
+        "uq_summaries_day",
+    ),
+    "latest day": (lambda db: summaries.latest_day(db), "uq_summaries_day"),
+    "reopen": (lambda db: summaries.reopen(db, NOW), "ix_summaries_ends_at"),
+    "pending summaries": (lambda db: summaries.pending(db, 20), "ix_summaries_queue"),
+    "next summary": (lambda db: summaries.next_to_write(db), "ix_summaries_queue"),
+    "visits of a time": (
+        lambda db: summaries.visits_between(db, NOW - timedelta(days=1), NOW),
+        "ix_visits_arrived_at_id",
+    ),
+    "alerts by key": (
+        lambda db: alerts.by_keys(db, ["a", "b"], NOW),
+        "uq_notifications_dedupe_key",
+    ),
     "similar pictures": (
         lambda db: db.execute(
             select(ev.Frame.event_id)
@@ -114,3 +180,26 @@ def test_query_uses_its_index(database: None, name: str) -> None:
     run, index = QUERIES[name]
     shown = plan(run)
     assert re.search(index, shown), shown
+
+
+def test_search_of_descriptions_uses_its_index_at_a_years_size(database: None) -> None:
+    """A year of clips, planned as the server would: nothing is forced."""
+    with get_engine().begin() as conn:
+        conn.execute(text("INSERT INTO cameras (name) VALUES ('Porch')"))
+        conn.execute(
+            text(
+                "INSERT INTO events (camera_id, kind, occurred_at, status, summary)"
+                " SELECT c.id, 'motion', now() - n * interval '30 minutes', 'done',"
+                " CASE WHEN n % 1000 = 0 THEN 'A person carries two boxes'"
+                " ELSE 'A car drives past the house number ' || n END"
+                " FROM cameras c, generate_series(1, 20000) n"
+            )
+        )
+    with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        # As autovacuum leaves it: statistics taken, the GIN pending list merged.
+        conn.execute(text("VACUUM ANALYZE events"))
+    shown = plan(
+        lambda db: ev.search(db, "carrying boxes", direction("x"), ev.EventFilter(), 30, 1.1),
+        forced=False,
+    )
+    assert "ix_events_words" in shown, shown

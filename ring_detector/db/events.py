@@ -8,7 +8,19 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import Select, and_, exists, func, or_, select, text, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    exists,
+    func,
+    literal_column,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import array, insert
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -189,21 +201,17 @@ def search(
         Detection.event_id == Event.id,
         Detection.subject_id.in_(select(Subject.id).where(Subject.name.ilike(like))),
     )
-    texts = _apply(select(Event), f).where(
-        or_(
-            Event.labels.has_any(array(sorted(names))),
-            Event.summary.ilike(like),
-            Event.ring_description.ilike(like),
-            func.array_to_string(Event.alerts, " ").ilike(like),
-            named,
-        )
+    described = Event.words.op("@@")(func.websearch_to_tsquery(literal_column("'english'"), words))
+    otherwise = or_(
+        Event.labels.has_any(array(sorted(names))),
+        func.array_to_string(Event.alerts, " ").ilike(like),
+        named,
     )
-    found = {
-        e.id: (e, 1.0)
-        for e in db.scalars(
-            texts.options(joinedload(Event.camera)).order_by(Event.occurred_at.desc()).limit(limit)
-        )
-    }
+    newest = _apply(select(Event), f).options(joinedload(Event.camera))
+    newest = newest.order_by(Event.occurred_at.desc()).limit(limit)
+    # Two queries: in one OR, the branches without an index would keep it from the words' index.
+    hits = [e for where in (described, otherwise) for e in db.scalars(newest.where(where))]
+    found = {e.id: (e, 1.0) for e in sorted(hits, key=lambda e: e.occurred_at, reverse=True)}
     _scan_on(db)
     best: dict[int, float] = {}
     for table in (Frame, Detection):
@@ -303,13 +311,50 @@ def events_by_id(db: Session, ids: list[int]) -> dict[int, Event]:
     return {e.id: e for e in db.scalars(query)}
 
 
-def counts_since(db: Session, since: datetime) -> dict[str, int]:
-    rows = db.execute(
-        select(Event.category, func.count())
-        .where(Event.occurred_at >= since, Event.status != "pending")
-        .group_by(Event.category)
+def counts_since(db: Session, since: datetime, until: datetime | None = None) -> dict[str, int]:
+    query = select(Event.category, func.count()).where(
+        Event.occurred_at >= since, Event.status != "pending"
     )
-    return {category: n for category, n in rows}
+    if until:
+        query = query.where(Event.occurred_at < until)
+    return {category: n for category, n in db.execute(query.group_by(Event.category))}
+
+
+def worth_telling(db: Session, since: datetime, until: datetime, limit: int) -> list[Event]:
+    """The newest clips of this time that are not quiet or set off an alert, oldest first."""
+    query = _apply(select(Event), EventFilter(since=since, until=until))
+    query = query.where(or_(Event.category != "quiet", func.cardinality(Event.alerts) > 0))
+    query = query.order_by(Event.occurred_at.desc(), Event.id.desc()).limit(limit)
+    return list(db.scalars(query.options(joinedload(Event.camera))))[::-1]
+
+
+def _undescribed(since: datetime) -> ColumnElement[bool]:
+    """Analyzed, never described or given up on, and the picture to describe is still there."""
+    return and_(
+        Event.occurred_at >= since,
+        Event.status != "pending",
+        Event.describe_status.in_(["none", "failed"]),
+        exists().where(Frame.id == Event.poster_frame_id, Frame.path.is_not(None)),
+    )
+
+
+def undescribed(db: Session, since: datetime) -> int:
+    return db.scalar(select(func.count()).select_from(Event).where(_undescribed(since))) or 0
+
+
+def queue_descriptions(db: Session, since: datetime) -> int:
+    """Puts them in the describe queue with all their tries, and says how many."""
+    queued = (
+        update(Event)
+        .where(_undescribed(since))
+        .values(describe_status="pending", attempts=0, next_try_at=func.now())
+        .returning(Event.id)
+    )
+    return len(db.scalars(queued).all())
+
+
+def describe_waiting(db: Session) -> int:
+    return db.scalar(select(func.count()).where(Event.describe_status == "pending")) or 0
 
 
 def pending_count(db: Session) -> int:

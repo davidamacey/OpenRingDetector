@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid as uuidlib
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, ClassVar
 
@@ -11,6 +11,8 @@ from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     ARRAY,
     BigInteger,
+    CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     Identity,
@@ -22,7 +24,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 EMBED_DIM = 512
@@ -36,6 +38,7 @@ class Base(DeclarativeBase):
             "uq": "uq_%(table_name)s_%(column_0_N_name)s",
             "fk": "fk_%(table_name)s_%(column_0_name)s",
             "pk": "pk_%(table_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
         }
     )
     type_annotation_map: ClassVar = {
@@ -88,6 +91,7 @@ class Event(Row):
             text("id DESC"),
             postgresql_where=text("important"),
         ),
+        Index("ix_events_words", "words", postgresql_using="gin"),
         # Retention reads the oldest footage.
         Index("ix_events_footage", "occurred_at", postgresql_where=text("clip_path IS NOT NULL")),
     )
@@ -119,6 +123,16 @@ class Event(Row):
     summary: Mapped[str | None]
     incident: Mapped[str | None]  # none | possible | likely
     described_by: Mapped[str | None]
+    # What search reads in the descriptions, kept by the database.
+    words: Mapped[Any] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english', coalesce(summary, '') || ' ' || "
+            "coalesce(ring_description, ''))",
+            persisted=True,
+        ),
+        deferred=True,
+    )
 
     camera: Mapped[Camera] = relationship()
     frames: Mapped[list[Frame]] = relationship(order_by="Frame.t_s", viewonly=True)
@@ -250,6 +264,33 @@ class Visit(Row):
     camera: Mapped[Camera] = relationship()
     arrival_event: Mapped[Event | None] = relationship(foreign_keys=[arrival_event_id])
     departure_event: Mapped[Event | None] = relationship(foreign_keys=[departure_event_id])
+    # Loaded in one more query for all the visits of a list.
+    summary: Mapped[Summary | None] = relationship(lazy="selectin", viewonly=True)
+
+
+class Summary(Row):
+    """A day at the house, or one visit, told in a few sentences."""
+
+    __tablename__ = "summaries"
+    __table_args__ = (
+        CheckConstraint("num_nonnulls(day, visit_id) = 1", name="day_or_visit"),
+        Index("ix_summaries_queue", "ends_at", postgresql_where=text("status = 'pending'")),
+    )
+
+    day: Mapped[date | None] = mapped_column(unique=True)  # at the house
+    visit_id: Mapped[int | None] = mapped_column(
+        ForeignKey("visits.id", ondelete="CASCADE"), unique=True
+    )
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime] = mapped_column(index=True)  # not included
+    facts: Mapped[str] = mapped_column(server_default="")  # written by code
+    text: Mapped[str | None]  # written by the model
+    written_by: Mapped[str | None]
+    written_at: Mapped[datetime | None]
+    status: Mapped[str] = mapped_column(server_default="pending")  # pending | done
+    attempts: Mapped[int] = mapped_column(server_default="0")  # bad answers so far
+
+    visit: Mapped[Visit | None] = relationship(viewonly=True)
 
 
 class Watch(Row):
@@ -295,6 +336,7 @@ class Notification(Row):
     next_try_at: Mapped[datetime] = mapped_column(server_default=func.now())
     sent_at: Mapped[datetime | None]
     error: Mapped[str | None]
+    replaces: Mapped[uuidlib.UUID | None]  # the notification this one updates
 
 
 class WorkerState(Base):
