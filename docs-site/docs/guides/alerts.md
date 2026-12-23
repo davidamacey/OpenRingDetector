@@ -23,4 +23,12 @@ On **Alerts**, press **New alert**, choose **Anything, in words**, and describe 
 
 ## When they are sent
 
-An alert stays quiet for a set time after it fires. Arrival and new-event alerts older than three hours are not sent. Set `DIGEST_HOUR` (0 to 23) for a short daily summary. Alerts go to ntfy and email, as set up at [first start](../getting-started/first-start.md#set-up-alerts-on-your-phone).
+An alert stays quiet for a set time after it fires. Arrival and new-event alerts older than three hours are not sent; an accident found in a clip is still told for two days, with its day. Alerts go to ntfy and email, as set up at [first start](../getting-started/first-start.md#set-up-alerts-on-your-phone).
+
+## The daily brief
+
+Set `DIGEST_HOUR` to a morning hour, for example `8`, to get one alert a day called **Yesterday at the house**. It tells yesterday, then today so far if anything happened since midnight, then the visits still to pay.
+
+Without a [vision model](descriptions.md) it gives the facts: how many clips of what, who came and when, and which alerts fired. With one, a few sentences tell the day instead. If they are not written yet, the alert waits until half past the hour and then sends the facts.
+
+The same days are on the **Overview** and **Timeline** pages.

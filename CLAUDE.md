@@ -18,7 +18,7 @@ SvelteKit app and an Open WebUI tool read the results through the API.
 | `ring_detector/config.py` | Every setting, one `pydantic-settings` class (`.env`) |
 | `ring_detector/ring_client.py` | Ring sign-in, push events, history, clips and snapshots (`ring-doorbell`) |
 | `ring_detector/worker/` | The background process: listens, analyses, sends, tidies up |
-| `ring_detector/services/` | Analysis, pipeline, visits, teaching, notifications, descriptions, storage, status |
+| `ring_detector/services/` | Analysis, pipeline, visits, teaching, notifications, descriptions, summaries of days and visits (the daily brief), storage, status |
 | `ring_detector/vision/` | YOLO26 detector, CLIP, plates (fast-alpr), faces (SCRFD + ArcFace), frames |
 | `ring_detector/db/` | SQLAlchemy models and the only SQL (`events`, `activity`, `people`, `alerts`, `summaries`), session, migrate |
 | `ring_detector/api/` | FastAPI routes (thin), schemas, presenters, token auth |

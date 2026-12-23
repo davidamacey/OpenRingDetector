@@ -4,14 +4,15 @@ description: A read-only Open WebUI tool that answers questions about your visit
 
 # Open WebUI tool
 
-A read-only tool lets a model in Open WebUI answer questions such as "was the housekeeper there this week, and did I pay?", "any bears lately?" or "what does the driveway look like?". Every event comes with a link that opens it in the app. The same links are sent as [citations](https://docs.openwebui.com/reference/plugins/events-and-ui) under the answer (at most 30 per call), so they are there whatever the model writes.
+A read-only tool lets a model in Open WebUI answer questions such as "was the housekeeper there this week, and did I pay?", "what happened on Saturday?", "any bears lately?" or "what does the driveway look like?". Every event comes with a link that opens it in the app. The same links are sent as [citations](https://docs.openwebui.com/reference/plugins/events-and-ui) under the answer (at most 30 per call), so they are there whatever the model writes.
 
 | Function | Answers |
 | --- | --- |
-| `house_status` | Who is there now, unpaid visits, snow, today's events. |
+| `house_status` | The newest day told, who is there now, unpaid visits, snow, today's events. |
+| `read_summaries` | What happened on each day, with a link to it. |
 | `find_events` | Clips by words, kind and period; pictures that only look like the words are listed apart. |
 | `show_event` | One clip, with its picture. |
-| `list_visits` | Arrivals, departures and payments; unpaid and current visits of any age. |
+| `list_visits` | Arrivals, departures and payments, with what happened in a visit; unpaid and current visits of any age. |
 | `show_camera` | The last requested picture. |
 
 `show_event` and `show_camera` put the picture into the chat for the person, as a [Rich UI embed](https://docs.openwebui.com/reference/plugins/events-and-ui): a small page with the picture, the camera, the time and, for a clip, its summary. The model gets the text only, not the picture, so it cannot describe more than the text says. If you pasted an earlier copy of the tool, paste it again.
