@@ -17,7 +17,7 @@ from ring_detector.config import get_settings
 from ring_detector.db import events as ev
 from ring_detector.db import people
 from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
-from ring_detector.services.days import day_bounds
+from ring_detector.services.days import day_bounds, now
 
 
 def camera(c: Camera, seen: tuple[UUID, datetime] | None) -> s.CameraOut:
@@ -221,7 +221,7 @@ VISIT_CLIPS = 200
 
 
 def visit_detail(db: Session, v: Visit) -> s.VisitDetail:
-    end = v.departed_at or datetime.now(UTC)
+    end = v.departed_at or now()
     rows = ev.clips_between(
         db, v.camera_id, v.subject_id, v.arrived_at - AROUND, end + AROUND, VISIT_CLIPS + 1
     )
@@ -256,7 +256,7 @@ def visit_detail(db: Session, v: Visit) -> s.VisitDetail:
 
 
 def visit(v: Visit) -> s.VisitOut:
-    end = v.departed_at or datetime.now(UTC)
+    end = v.departed_at or now()
     return s.VisitOut(
         uuid=v.uuid,
         subject=v.subject.name,

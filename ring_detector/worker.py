@@ -12,7 +12,7 @@ import os
 import signal
 import threading
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -27,6 +27,7 @@ from ring_detector.ring_client import READY, NotSignedIn, RingAccount, RingMomen
 from ring_detector.services import describe as desc
 from ring_detector.services import notify
 from ring_detector.services.analysis import Analysis, Analyzer, Known
+from ring_detector.services.days import now
 from ring_detector.services.pipeline import Pipeline, apply_retention
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Look
@@ -51,10 +52,6 @@ HISTORY_OVERLAP = timedelta(hours=1)
 RETRY_MAX_DOUBLINGS = 5  # after errors a clip waits 30 s, then longer, at most 8 minutes
 AHEAD_BYTES = 2 * 10**9  # old clips downloaded ahead of their analysis, at most
 BACKFILL_IDLE = timedelta(minutes=30)  # a longer pause between old clips is not their pace
-
-
-def now() -> datetime:
-    return datetime.now(UTC)
 
 
 class Worker:

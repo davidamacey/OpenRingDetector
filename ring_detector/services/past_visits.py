@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
 from ring_detector.db import events as ev
 from ring_detector.db import people
 from ring_detector.db.models import Subject, Visit
+from ring_detector.services.days import now
 from ring_detector.services.visits import Rules, Sighting, past_visits
 
 
@@ -26,7 +27,7 @@ def rebuild(
     whether a visit from last spring was paid, and a reminder for each would bury the new ones.
     A paid one stays as the record of the payment even when no clip shows it any more.
     """
-    before = datetime.now(UTC) - ev.STALE
+    before = now() - ev.STALE
     wanted = None if subject_ids is None else set(subject_ids)
     written = 0
     for subject in people.subjects(db):

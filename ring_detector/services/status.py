@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import shutil
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -15,6 +15,7 @@ from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.services import describe, notify
+from ring_detector.services.days import now
 from ring_detector.services.pipeline import span
 from ring_detector.vision import clip, detector, onnx
 
@@ -66,7 +67,7 @@ def checks(db: Session, settings: Settings) -> list[Check]:
 
 def worker_alive(db: Session) -> bool:
     beat = alerts.get_state(db, "heartbeat")
-    return bool(beat and (datetime.now(UTC) - beat.updated_at).total_seconds() < 90)
+    return bool(beat and (now() - beat.updated_at).total_seconds() < 90)
 
 
 def _worker(db: Session) -> Check:
@@ -79,7 +80,7 @@ def _worker(db: Session) -> Check:
 
 def backlog(db: Session) -> Backlog | None:
     """The old events from Ring's history (`ringd history`), while any of them waits."""
-    counts = ev.backlog(db, datetime.now(UTC))
+    counts = ev.backlog(db, now())
     if counts is None:
         return None
     pace = alerts.get_state(db, "backfill")

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import cv2
@@ -14,6 +14,7 @@ from ring_detector.config import Settings
 from ring_detector.db import people
 from ring_detector.db.models import Detection, Frame, Subject, SubjectExample
 from ring_detector.services import past_visits
+from ring_detector.services.days import now
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Rules
 from ring_detector.vision.frames import encode_jpeg
@@ -173,7 +174,7 @@ class Unnamed:
 
 def unnamed(db: Session, settings: Settings, kind: str) -> list[Unnamed]:
     """Vehicles or faces of the last 30 days that are nobody known, the most often seen first."""
-    rows = people.unnamed(db, kind, datetime.now(UTC) - UNNAMED_SINCE, UNNAMED_ROWS)
+    rows = people.unnamed(db, kind, now() - UNNAMED_SINCE, UNNAMED_ROWS)
     threshold = COSINE_ONLY_THRESHOLD if kind == "vehicle" else settings.face_threshold
     groups: list[tuple[np.ndarray, Unnamed]] = []
     for detection, event, at in rows:

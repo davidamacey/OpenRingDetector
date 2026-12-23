@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -18,7 +18,7 @@ from ring_detector.db import activity, alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
 from ring_detector.services import subjects, teach, visit_edits
-from ring_detector.services.days import day_bounds, day_start, week_start
+from ring_detector.services.days import day_bounds, day_start, now, week_start
 
 router = APIRouter()
 
@@ -32,8 +32,8 @@ def overview(db: Db, settings: Config) -> schemas.Overview:
     """Who is there now, what needs paying, what today brought and what mattered lately."""
     latest = ev.page(db, ev.EventFilter(), None, 1)
     pictures = ev.latest_pictures(db)
-    now = datetime.now(UTC)
-    today = now.astimezone(settings.tz).date()
+    at = now()
+    today = at.astimezone(settings.tz).date()
     since, until = day_bounds(today, settings.tz)
     week = day_start(week_start(today), settings.tz)
     return schemas.Overview(
@@ -50,7 +50,7 @@ def overview(db: Db, settings: Config) -> schemas.Overview:
             marks=present.marks(db, since, until, TODAY_MARKS)[0],
             visits=[present.visit_span(v) for v in activity.visits_during(db, since, until)],
         ),
-        notable=present.events(db, ev.notable(db, 12, now - NOTABLE)),
+        notable=present.events(db, ev.notable(db, 12, at - NOTABLE)),
         scenes=[
             w.name
             for w in alerts.watches(db, enabled_only=True)
@@ -75,7 +75,7 @@ def request_snapshot(uuid: UUID, db: Db) -> schemas.CameraOut:
     camera = found(ev.get_camera(db, uuid), "camera", uuid)
     if camera.ring_id is None:
         raise HTTPException(409, "This camera only has imported clips")
-    camera.snapshot_requested_at, camera.snapshot_error = datetime.now(UTC), None
+    camera.snapshot_requested_at, camera.snapshot_error = now(), None
     return present.camera(camera, ev.latest_pictures(db).get(camera.id))
 
 
@@ -162,7 +162,7 @@ def add_subject(new: schemas.SubjectEdit, db: Db, settings: Config) -> schemas.S
 def get_subject(uuid: UUID, db: Db, settings: Config) -> schemas.SubjectDetail:
     """One subject, with its visits this week and month and what is still to pay."""
     subject = found(people.get_subject(db, uuid), "subject", uuid)
-    today = datetime.now(settings.tz).date()
+    today = now().astimezone(settings.tz).date()
     month, week = (day_start(d, settings.tz) for d in (today.replace(day=1), week_start(today)))
     visits, this_week, unpaid, total = people.visit_totals(db, subject.id, month, week)
     return schemas.SubjectDetail(
@@ -180,7 +180,7 @@ def subject_stats(
 ) -> schemas.SubjectStats:
     """When it usually comes and how long it stays, over the last weeks."""
     subject = found(people.get_subject(db, uuid), "subject", uuid)
-    first_week = week_start(datetime.now(settings.tz).date()) - timedelta(weeks=weeks - 1)
+    first_week = week_start(now().astimezone(settings.tz).date()) - timedelta(weeks=weeks - 1)
     # The month's totals are whole, so they reach back to the first of the month.
     month = day_start(first_week.replace(day=1), settings.tz)
     days = people.visits_per_day(db, subject.id, settings.timezone, month)
