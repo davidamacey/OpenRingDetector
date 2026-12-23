@@ -8,11 +8,7 @@
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
-    try {
-      error = (await session.signIn(token)) ? '' : 'That is not the token.';
-    } catch {
-      error = 'The server cannot be reached.';
-    }
+    error = await session.signIn(token);
     busy = false;
   }
 </script>

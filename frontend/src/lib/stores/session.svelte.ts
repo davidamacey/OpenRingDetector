@@ -1,3 +1,5 @@
+import { api, ApiError, unwrap } from '#lib/api/client.js';
+
 /** Whether the app needs a token, and whether this browser has given it. */
 class Session {
   state = $state<'checking' | 'in' | 'out' | 'unreachable'>('checking');
@@ -5,9 +7,7 @@ class Session {
 
   async check() {
     try {
-      const response = await fetch('/api/session');
-      if (!response.ok) throw new Error();
-      const s: { required: boolean; signed_in: boolean } = await response.json();
+      const s = await unwrap(api.GET('/api/session'));
       this.required = s.required;
       this.state = s.signed_in ? 'in' : 'out';
     } catch {
@@ -15,19 +15,27 @@ class Session {
     }
   }
 
-  async signIn(token: string): Promise<boolean> {
-    const response = await fetch('/api/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
-    });
-    if (response.ok) this.state = 'in';
-    return response.ok;
+  /** Nothing when signed in, otherwise what went wrong in the reader's words. */
+  async signIn(token: string): Promise<string> {
+    try {
+      await unwrap(api.POST('/api/session', { body: { token } }));
+      this.state = 'in';
+      return '';
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) return 'That is not the token.';
+      return (err as Error).message;
+    }
   }
 
-  async signOut() {
-    await fetch('/api/session', { method: 'DELETE' });
-    this.state = 'out';
+  /** Signs out once the server has forgotten the session; the error otherwise. */
+  async signOut(): Promise<string> {
+    try {
+      await unwrap(api.DELETE('/api/session'));
+      this.state = 'out';
+      return '';
+    } catch (err) {
+      return (err as Error).message;
+    }
   }
 
   expired() {

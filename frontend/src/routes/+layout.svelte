@@ -10,6 +10,7 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import { system } from '#lib/stores/house.svelte.js';
   import { session } from '#lib/stores/session.svelte.js';
+  import { toast } from '#lib/stores/toast.svelte.js';
 
   let { children }: { children: Snippet } = $props();
 
@@ -48,7 +49,10 @@
             class="btn-sm btn-ghost btn-icon"
             aria-label="Sign out"
             title="Sign out"
-            onclick={() => session.signOut()}
+            onclick={async () => {
+              const failed = await session.signOut();
+              if (failed) toast.error(`Not signed out: ${failed}`);
+            }}
           >
             <Icon name="log-out" size={14} />
           </button>
