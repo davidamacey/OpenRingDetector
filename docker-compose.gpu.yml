@@ -1,7 +1,7 @@
 # Runs the worker's models on an NVIDIA card. Not needed: a clip takes seconds on the processor.
 services:
   worker:
-    image: open-ring-detector:3-gpu
+    image: davidamacey/openringdetector-gpu:${IMAGE_TAG:-latest}
     build:
       context: .
       args: { ORT: "onnxruntime-gpu[cuda,cudnn]" }

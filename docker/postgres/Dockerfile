@@ -48,6 +48,6 @@ COPY --from=vchord /out/usr/share/postgresql/18/extension/ /usr/share/postgresql
 RUN sed -i "s/^#shared_preload_libraries = ''/shared_preload_libraries = 'vchord'/" \
         /usr/share/postgresql/postgresql.conf.sample \
     && grep -q "^shared_preload_libraries = 'vchord'" /usr/share/postgresql/postgresql.conf.sample
-LABEL org.opencontainers.image.title="open-ring-detector-postgres" \
+LABEL org.opencontainers.image.title="openringdetector-postgres" \
       org.opencontainers.image.description="PostgreSQL 18 with pgvector 0.8.7 and VectorChord 1.5.0" \
       org.opencontainers.image.licenses="AGPL-3.0-only"

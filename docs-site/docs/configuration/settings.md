@@ -56,6 +56,12 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | `OPENAI_API_KEY` | empty | OpenAI. |
 | `OPENAI_MODEL` | `gpt-6-luna` | OpenAI model. |
 
+## Images
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `IMAGE_TAG` | `latest` | Release of the images `davidamacey/openringdetector-app`, `-gpu`, `-web` and `-postgres`, also the tag of what you build. |
+
 ## Storage
 
 | Setting | Default | Meaning |

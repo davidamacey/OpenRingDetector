@@ -14,3 +14,4 @@ frontend/src/lib/visit.test.ts::stop at the end of the day	tests/db/test_api.py:
 tests/unit/test_ring_client.py::test_the_history_says_whether_a_recording_is_ready	tests/unit/test_ring_client.py::test_the_newest_history_page_says_whether_a_recording_is_ready
 tests/unit/test_model_report.py::test_the_processor_by_choice_records_nothing	tests/unit/test_model_report.py::test_the_processor_by_choice_is_recorded_too
 tests/unit/test_settings_documented.py::test_every_setting_is_in_the_readme	tests/unit/test_settings_documented.py::test_every_setting_is_on_the_settings_page
+tests/unit/test_dockerfiles.py::test_compose_pins_what_it_pulls_and_versions_what_it_builds	tests/unit/test_dockerfiles.py::test_compose_builds_the_published_names_and_never_pulls_over_a_build

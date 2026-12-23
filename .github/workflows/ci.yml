@@ -125,7 +125,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: api
+          - name: app
             context: .
           - name: web
             context: frontend
@@ -143,18 +143,18 @@ jobs:
           tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$RUNNER_TEMP/bin" trivy
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
       - name: Build
-        run: docker build -t "open-ring-detector-${{ matrix.name }}:ci" "${{ matrix.context }}"
+        run: docker build -t "openringdetector-${{ matrix.name }}:ci" "${{ matrix.context }}"
       # Fails on HIGH and CRITICAL outside scripts/release/trivy-allowlist.txt. Findings Debian has no fix
       # for yet are left out: nothing in the image can change them, and the next base digest picks up the fix.
       - name: Scan
-        run: scripts/release/trivy_gate.sh --ignore-unfixed image "open-ring-detector-${{ matrix.name }}:ci"
+        run: scripts/release/trivy_gate.sh --ignore-unfixed image "openringdetector-${{ matrix.name }}:ci"
       - name: The image holds only what runs
-        if: matrix.name == 'api'
-        run: scripts/release/check_image_contents.sh open-ring-detector-api:ci
+        if: matrix.name == 'app'
+        run: scripts/release/check_image_contents.sh openringdetector-app:ci
       # The tree is the same for every image, so one leg of the matrix scans it.
       - name: Scan the lock files
-        if: matrix.name == 'api'
+        if: matrix.name == 'app'
         run: scripts/release/trivy_gate.sh fs .
       - name: Scan the Dockerfiles
-        if: matrix.name == 'api'
+        if: matrix.name == 'app'
         run: scripts/release/trivy_gate.sh config .
