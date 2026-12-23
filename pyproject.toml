@@ -14,6 +14,7 @@ dependencies = [
     "fast-alpr>=0.4,<0.5",
     "fastapi>=0.160",
     "httpx>=0.28",
+    "icalendar>=7,<8",
     "numpy>=2",
     "onnxruntime>=1.22",
     "opencv-python-headless>=4.12",
