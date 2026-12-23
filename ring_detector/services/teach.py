@@ -58,6 +58,18 @@ def teach(
     return rescan(db, settings, subject)
 
 
+def unteach(db: Session, archive: Archive, settings: Settings, example: SubjectExample) -> int:
+    """Forgets an example. Returns how many recent detections are the subject now."""
+    subject = db.get_one(Subject, example.subject_id)
+    crop = example.crop_path
+    db.delete(example)
+    db.flush()
+    n = rescan(db, settings, subject)
+    if crop:
+        archive.remove(crop)
+    return n
+
+
 def _save(
     db: Session,
     archive: Archive,
