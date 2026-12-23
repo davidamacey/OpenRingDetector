@@ -7,9 +7,14 @@ from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
+
+
+def _names(listed: str) -> list[str]:
+    """A comma-separated list in order, without repeats."""
+    return list(dict.fromkeys(n.strip().lower() for n in listed.split(",") if n.strip()))
 
 
 class Settings(BaseSettings):
@@ -71,12 +76,23 @@ class Settings(BaseSettings):
     email_to: str = ""
     digest_hour: int | None = None
 
-    # Descriptions: an OpenAI-compatible vision server first, then Claude
+    # Descriptions. Empty llm_provider asks every one set up: local, claude, openai
+    llm_provider: str = ""
     vlm_url: str = ""
     vlm_model: str = ""
     vlm_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     anthropic_model: str = "claude-haiku-5-5"
+    openai_api_key: SecretStr | None = None
+    openai_model: str = "gpt-6-luna"
+
+    @field_validator("llm_provider")
+    @classmethod
+    def known_providers(cls, value: str) -> str:
+        unknown = set(_names(value)) - {"local", "claude", "openai"}
+        if unknown:
+            raise ValueError(f"unknown: {', '.join(sorted(unknown))}; use local, claude or openai")
+        return value
 
     @property
     def database_url(self) -> URL:
@@ -96,6 +112,10 @@ class Settings(BaseSettings):
     @property
     def camera_names(self) -> set[str]:
         return {n.strip() for n in self.ring_camera_name.split(",") if n.strip()}
+
+    @property
+    def llm_providers(self) -> list[str]:
+        return _names(self.llm_provider)
 
     @property
     def email_enabled(self) -> bool:
