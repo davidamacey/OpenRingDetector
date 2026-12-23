@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     db_port: int = 9550
     db_name: str = "ring"
     db_user: str = "postgres"
-    db_password: SecretStr = SecretStr("postgres")
+    db_password: SecretStr = SecretStr("")  # no password works until one is set
 
     # App
     timezone: str = "America/New_York"
