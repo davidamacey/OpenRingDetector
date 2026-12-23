@@ -21,7 +21,8 @@ case "${1:-help}" in
       cp .env.example .env && echo "Made .env from .env.example: fill it in, then run ./ring setup again."; exit 0
     }
     mkdir -p "$(setting ARCHIVE_DIR ./archive)" "$(setting TOKENS_DIR ./tokens)" "$(setting MODELS_DIR ./models)"
-    bash scripts/download_models.sh
+    # As compose reads it: the shell's value, else the one in .env.
+    MODELS_DIR="${MODELS_DIR:-$(setting MODELS_DIR ./models)}" bash scripts/download_models.sh
     docker compose build
     echo "Next: ./ring login, then ./ring start"
     ;;

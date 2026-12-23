@@ -93,6 +93,26 @@ def test_the_next_setup_makes_the_folders_fetches_the_models_and_builds(
     assert docker[-1] == "docker compose build"
 
 
+@pytest.mark.parametrize("quote", ["", '"'], ids=["bare", "double"])
+def test_setup_puts_the_models_where_env_says(checkout: Checkout, quote: str) -> None:
+    elsewhere = checkout.tmp / "elsewhere"
+    checkout.configure(f"MODELS_DIR={quote}{elsewhere}{quote}")
+    checkout.ring("setup")
+    assert_models(elsewhere)
+    assert not (checkout.root / "models").exists()
+    fetched = checkout.calls("curl")
+    assert "have  clip_vision_int8.onnx" in checkout.ring("setup").stdout  # its checksum passes
+    assert checkout.calls("curl") == fetched
+
+
+def test_a_models_folder_named_in_the_shell_wins_over_env(checkout: Checkout) -> None:
+    checkout.configure(f"MODELS_DIR={checkout.tmp / 'from-env'}")
+    shell = checkout.tmp / "from-shell"  # compose mounts this one, so the models belong there
+    result = checkout.run(checkout.root / "ring", "setup", MODELS_DIR=str(shell))
+    assert result.returncode == 0, result.stderr
+    assert_models(shell)
+
+
 @pytest.mark.parametrize("command", ["login", "start", "restart", "update"])
 def test_nothing_runs_without_env(checkout: Checkout, command: str) -> None:
     result = checkout.run(checkout.root / "ring", command)
