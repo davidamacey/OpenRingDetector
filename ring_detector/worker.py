@@ -41,7 +41,6 @@ STUCK_S = 1800  # no step takes this long
 MAX_DESCRIPTIONS = 8  # over half a day
 KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(days=14)  # a new install shows the last two weeks; old news is not sent
-LONGEST_LOOK_BACK = FIRST_LOOK_BACK
 HISTORY_OVERLAP = timedelta(hours=1)
 
 
@@ -220,10 +219,11 @@ class Worker:
             cameras = await self._account.refresh()
             await asyncio.to_thread(self._sync_cameras)
             started = now()
-            since = max(self._read_until - HISTORY_OVERLAP, started - LONGEST_LOOK_BACK)
+            since = max(self._read_until - HISTORY_OVERLAP, started - FIRST_LOOK_BACK)
             # All of it before the first is worked on, so that visits are followed in order.
             moments = [m for c in cameras for m in await self._account.history(c.ring_id, since)]
             new = await asyncio.to_thread(self._ingest, moments)
+            await asyncio.to_thread(self._save, "history", {"until": started.isoformat()})
             self._read_until, self._behind = started, False
             if new:
                 log.info("%d event(s) found in the history", new)
@@ -236,8 +236,12 @@ class Worker:
         return False
 
     def _last_known(self) -> datetime:
+        """The mark survives a restart: a push may have brought a newer event across a gap."""
         with session_scope() as db:
-            return min(ev.newest_from_ring(db) or now(), now() - FIRST_LOOK_BACK)
+            mark = alerts.get_state(db, "history")
+            if mark:
+                return datetime.fromisoformat(mark.value["until"])
+            return ev.newest_from_ring(db) or now() - FIRST_LOOK_BACK
 
     # --- Events ---
 

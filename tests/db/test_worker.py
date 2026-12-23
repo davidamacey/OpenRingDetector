@@ -205,11 +205,24 @@ def test_the_history_is_read_back_to_the_last_known_event(
     ring.moments = [RingMoment(1, 8, "motion", clock.at - timedelta(hours=70))]
     asyncio.run(worker._read_history())
     assert ring.since
-    assert ring.since <= clock.at - timedelta(days=5)
+    last_known = clock.at - timedelta(days=5, minutes=1)
+    assert last_known - timedelta(hours=2) < ring.since <= last_known
     with session_scope() as db:
         assert ev.pending_count(db) == 2
     asyncio.run(worker._read_history())
     assert ring.since > clock.at - timedelta(hours=2)
+
+
+def test_a_restart_reads_only_what_it_has_not_read(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since <= clock.at - module.FIRST_LOOK_BACK  # a new install
+    clock.forward(hours=1)
+    worker._read_until = None  # the process started again
+    asyncio.run(worker._read_history())
+    assert ring.since >= clock.at - timedelta(hours=2, minutes=1)
 
 
 def test_the_history_is_read_as_soon_as_someone_signs_in(
