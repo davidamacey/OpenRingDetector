@@ -203,7 +203,7 @@ Merge order: G, P, T (without T1), D, then C. T1 and C3 come after the other lan
 - **D4, D5.**
   - `CLAUDE.md`: the `ringd` list with `history` and `visits`; the tables with `summaries`; one line
     per test tier.
-  - README: the `./ring` helper in the quick start, and `ringd visits --rebuild` with when to use it.
+  - README: the `./openringdetector.sh` launcher in the quick start, and `ringd visits --rebuild` with when to use it.
 - **S8.** Generalise `product_roadmap.md:13`, `summaries_plan.md:70` and `ux_audit_plan.md:415` (no
   private product names or local folder names). The remote push plan moved out of the repo (O6, done).
 - **D10.** Trim `.gitignore` to what v3 makes. Keep every secret pattern.

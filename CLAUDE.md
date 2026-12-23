@@ -1,7 +1,7 @@
 # CLAUDE.md — OpenRingDetector
 
-Guidance for coding agents in this repository. The user guide is [README.md](README.md); the design is
-[docs/design/v3_plan.md](docs/design/v3_plan.md).
+Guidance for coding agents in this repository. The user guide is the docs site (`docs-site/`, short
+version in [README.md](README.md)); the design is [docs/design/v3_plan.md](docs/design/v3_plan.md).
 
 ## What it is
 
@@ -25,6 +25,8 @@ SvelteKit app and an Open WebUI tool read the results through the API.
 | `alembic/` | Migrations; `ringd migrate` applies them |
 | `frontend/` | SvelteKit app; `src/lib/api/types.ts` is generated from `frontend/openapi.json` |
 | `integrations/openwebui/` | The Open WebUI tool, read-only token |
+| `docs-site/` | Docusaurus user guide, published to GitHub Pages (`.github/workflows/docs.yml`) |
+| `openringdetector.sh`, `setup-openringdetector.sh` | Launcher (setup, start, login, update, backup, …) and the one-line installer |
 | `scripts/` | `download_models.sh`, `lock-requirements.sh`, `upgrade_db_pg18.sh`, `guards/` (ratchet hooks), `release/` (Trivy gate, image checks), `test/` (release round, fresh install) |
 
 Tables: cameras, events, frames, detections, subjects, subject_examples, visits, watches,
@@ -33,7 +35,7 @@ notifications, summaries, worker_state. Integer keys inside, `uuid` columns outs
 ## Run
 
 ```bash
-./ring setup && ./ring login && ./ring start   # or docker compose up -d
+./openringdetector.sh setup && ./openringdetector.sh login && ./openringdetector.sh start   # or docker compose up -d
 ```
 
 Services: `db` (PostgreSQL 18 + pgvector 0.8.7 + VectorChord 1.5.0, built from `docker/postgres`,
@@ -70,10 +72,10 @@ TEST_DB_NAME=ring_<you>_test DB_PORT=9550 DB_PASSWORD=... .venv/bin/python -m py
 - The repo is public: no LAN addresses, ntfy topics, Ring device ids, emails or tokens in code, docs
   or tests. `.env`, `tokens/` and `archive/` are never read or committed.
 - Every setting the code reads is in `.env.example` (common ones, or the commented tuning tier) and
-  in the README; the `docs-vs-code` hook checks that the docs name only real ones.
+  in `docs-site/docs/configuration/settings.md`; the `docs-vs-code` hook checks that the docs name only real ones.
 - Settings Docker Compose sets itself (`DB_HOST`, `DB_PORT`, `RING_TOKEN_PATH`,
   `RING_FCM_CREDENTIALS_PATH`, `NTFY_URL`, `ONNX_DEVICE`, and `ARCHIVE_DIR` and `MODELS_DIR` inside
-  the containers) are listed in the README as such. Of these, only the two folders are in
+  the containers) are listed as such in the settings page. Of these, only the two folders are in
   `.env.example`, where they name the folders on the host.
 - `VERSION` is the version; `pyproject.toml`, `ring_detector/__init__.py` and the frontend packages
   follow it (`tests/unit/test_version.py`).
