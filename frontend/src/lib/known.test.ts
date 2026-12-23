@@ -29,9 +29,7 @@ const housekeeper = { subject: 'Housekeeper', subject_uuid: 's1', subject_score:
 describe('a recognised car or person', () => {
   it('is stated, not asked about', () => {
     const d = box(housekeeper);
-    expect(statement(d, { description: 'Red Alfa Romeo Stelvio' })).toBe(
-      'Housekeeper, Red Alfa Romeo Stelvio'
-    );
+    expect(statement(d, { description: 'Red SUV' })).toBe('Housekeeper, Red SUV');
     expect(statement(box({ ...housekeeper, subject_score: null }), { description: '' })).toBe(
       'Housekeeper'
     );

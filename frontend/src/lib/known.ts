@@ -20,7 +20,7 @@ export function likelihood(score: number): string {
   return score >= 0.75 ? 'Likely' : 'Maybe';
 }
 
-/** "Housekeeper, Red Alfa Romeo Stelvio" */
+/** "Housekeeper, Red SUV" */
 export function statement(d: Detection, subject?: Pick<Subject, 'description'>): string {
   return [d.subject, subject?.description].filter(Boolean).join(', ');
 }

@@ -205,7 +205,7 @@ Merge order: G, P, T (without T1), D, then C. T1 and C3 come after the other lan
     per test tier.
   - README: the `./ring` helper in the quick start, and `ringd visits --rebuild` with when to use it.
 - **S8.** Generalise `product_roadmap.md:13`, `summaries_plan.md:70` and `ux_audit_plan.md:415` (no
-  private product names or local folder names). `remote_push_plan.md` waits for owner decision O6.
+  private product names or local folder names). The remote push plan moved out of the repo (O6, done).
 - **D10.** Trim `.gitignore` to what v3 makes. Keep every secret pattern.
 - **D11.** A `VERSION` file, plus `tests/unit/test_version.py`: `VERSION`, `pyproject.toml`,
   `ring_detector/__init__.py` and `frontend/package.json` agree.
@@ -221,7 +221,7 @@ Merge order: G, P, T (without T1), D, then C. T1 and C3 come after the other lan
 | O3 | Merge v3 to `main` and push after the wave (and after O2 if rewriting) |
 | O4 | Publish images to Docker Hub; a published-image quick start and a release workflow |
 | O5 | Docusaurus `docs-site/` (optional for 3.0.0) |
-| O6 | Move `docs/design/remote_push_plan.md` out of the public repo |
+| O6 | Remote push plan moved out of the public repo (done) |
 | O7 | Copyright holder and contribution terms for `CONTRIBUTING.md` |
 | O8 | GitHub: private vulnerability reporting, Dependabot alerts and updates, branch protection on `main`, new description |
 | O9 | Models tier in CI (cached models) or in the release round only |

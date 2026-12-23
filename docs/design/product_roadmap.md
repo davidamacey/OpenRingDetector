@@ -2,7 +2,7 @@
 
 Status: review and plan, 2026-12-22. Nothing here is built yet unless it says "today".
 Read with: [v3_plan.md](v3_plan.md) (how it works), [summaries_plan.md](summaries_plan.md) (descriptions,
-daily summary), [remote_push_plan.md](remote_push_plan.md) (alerts away from home), [research](../research/README.md).
+daily summary), [remote push research](../research/remote-push.md) (alerts away from home), [research](../research/README.md).
 
 The product watches one Ring camera at a rented cabin. The owner wants these things:
 
@@ -10,7 +10,7 @@ The product watches one Ring camera at a rented cabin. The owner wants these thi
 2. Hear about bears, snow and accidents.
 3. Keep useful video, within reason, and not every guest unloading a car.
 4. "Ring or Google Lens like" understanding of each clip.
-5. Fast, light, professional and easy. The family can ask about the cabin in chat (Open WebUI).
+5. Fast, light, professional and easy. People in the house can ask about it in chat (Open WebUI).
 
 ## 0. Summary
 
@@ -38,7 +38,7 @@ a restart. The owner asked to choose and test the provider in the web app.
 | # | Item | Size |
 |---|---|---|
 | 1 | Replay and rebuild visits: run the visit rules over past clips, alerts held back, to prove the housekeeper loop | M |
-| 2 | Push to the iPhone away from home (carry out `remote_push_plan.md`) | M |
+| 2 | Push to the iPhone away from home (see `docs/research/remote-push.md`) | M |
 | 3 | Better alerts: the description replaces the first alert, clear wording, "Open clip", actions where the phone shows them | M |
 | 4 | Settings in the web app: vision provider (local, Claude, OpenAI) with a test button, alert channels, quiet hours | M |
 | 5 | Daily brief: yesterday in three sentences, pushed in the morning, on Overview and in chat (`summaries_plan.md`) | M |
@@ -227,7 +227,7 @@ that fails before the change; API types generated from the OpenAPI contract; SQL
 | # | Item | User value | Size | Touches | Depends on | How we test |
 |---|---|---|---|---|---|---|
 | N1 | **Replay and rebuild visits.** `import --replay` runs clips in time order through the visit rules with alerts held back. A "Rebuild visits" button on a Known card does the same for that vehicle over the last N days. Rebuilt visits are marked as rebuilt | See today, on old clips, that the housekeeper loop works | M | worker, `services/visits.py`, `db/`, Known and Visits pages, API | none | Table tests for replay order and held alerts; a database test that teach-then-rebuild gives one visit with arrival and departure; browser check of Visits |
-| N2 | **Push to the iPhone away from home.** Carry out `remote_push_plan.md`: one Cloudflare Tunnel and one ntfy with auth for the house, ntfy.sh only for the wake-up | Alerts with pictures on cellular, no VPN | M | compose overlay, `.env.example`, Setup checklist | the owner's domain on Cloudflare; owner steps in that plan | The plan's checks; "Send a test" arrives on cellular with the picture; Setup warns on `http` |
+| N2 | **Push to the iPhone away from home.** One Cloudflare Tunnel and one ntfy with auth for the house, ntfy.sh only for the wake-up | Alerts with pictures on cellular, no VPN | M | compose overlay, `.env.example`, Setup checklist | the owner's domain on Cloudflare; owner steps | The plan's checks; "Send a test" arrives on cellular with the picture; Setup warns on `http` |
 | N3 | **Better alerts.** Titles say who or what and where ("Bear at Side"); the body says what was seen; "Open clip" deep link; the description replaces the alert when ready (ntfy sequence id, `summaries_plan.md` decision 5); "Mark paid" and "Snooze 1 h" as ntfy `http` actions with a signed one-use link | Know what happened and act from the lock screen | M | `services/notify.py`, `services/pipeline.py`, a small signed-action route in `api/` | N2 for links that work away from home | Unit tests for wording and action headers; signed links expire and work once; test on a real iPhone and record what shows, because iOS support for ntfy actions and inline pictures is not documented |
 | N4 | **Settings in the web app.** Vision provider order (local, Claude, OpenAI) with "Test" (one stored frame, shows the answer and the time taken) and a line on what each sends out of the house; alert channels with "Send a test"; quiet hours. Stored in the database. Keys stay in `.env` and show only as "set" | Choose and check the model without editing files or restarting | M | `api/settings.py`, `db/` (migration), a Settings page, `services/describe.py` reads the stored order | none | API tests: the read token cannot change it, a key is never returned; describe test with a stand-in server; browser check |
 | N5 | **Daily brief.** Build `summaries_plan.md`: facts by code, three sentences by the model if one is on; pushed at `DIGEST_HOUR`; a card on Overview; `house_status` in chat reads it | One morning message instead of scrolling | M | worker, `pipeline.digest`, `db/summaries.py`, Overview, chat tool | N4 helps, not required | The plan's tests: facts with no model, text with a stand-in, a stopped model waits |
