@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Stands in for `sha256sum --check`: a file is right when it holds the known payload.
+set -euo pipefail
+echo "sha256sum $*" >> "$FAKE_LOG"
+while read -r sum file; do
+  [[ "$sum" =~ ^[0-9a-f]{64}$ && -f "$file" && "$(< "$file")" == "$FAKE_PAYLOAD" ]] || exit 1
+done

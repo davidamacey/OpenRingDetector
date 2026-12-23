@@ -3,28 +3,28 @@
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import MutableMapping
 
 import psycopg
 import pytest
 
 from ring_detector.config import Settings
 
-# The owner's .env must not decide how a test ends.
+# How the database tests find their server.
+_KEPT = {"DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME"}
+
+
+def clear_settings(environ: MutableMapping[str, str]) -> None:
+    """Drops every variable that would set a setting, in any case, as `Settings` reads them."""
+    settings = {name.upper() for name in Settings.model_fields} - _KEPT
+    for name in [n for n in environ if n.upper() in settings]:
+        del environ[name]
+
+
+# Neither the owner's .env nor the shell decides how a test ends.
 Settings.model_config["env_file"] = None
-for name in (
-    "API_TOKEN",
-    "READ_TOKEN",
-    "NTFY_URL",
-    "NTFY_TOKEN",
-    "NTFY_BASE_URL",
-    "ALLOWED_HOSTS",
-    "SMTP_HOST",
-    "VLM_URL",
-    "ANTHROPIC_API_KEY",
-    "OPENAI_API_KEY",
-    "LLM_PROVIDER",
-):
-    os.environ.pop(name, None)
+clear_settings(os.environ)
 os.environ.update(TIMEZONE="America/New_York", PUBLIC_URL="http://ring.test")
 
 # Two checkouts can test at once on one server when each sets its own name.
@@ -32,14 +32,28 @@ TEST_DB = os.environ.get("TEST_DB_NAME", "ring_pytest")
 
 
 def pytest_configure() -> None:
-    os.environ["REAL_DB_NAME"] = os.environ.get("DB_NAME", "ring")
+    # Any spelling: one left behind would send the tests to the live database.
+    real = {os.environ.pop(n) for n in [n for n in os.environ if n.upper() == "DB_NAME"]}
+    os.environ.setdefault("REAL_DB_NAME", real.pop() if real else "ring")
     os.environ["DB_NAME"] = TEST_DB
+
+
+def refuse_live_database() -> None:
+    """The tests drop `TEST_DB` with all its data, so it has to be a name only tests use."""
+    real = os.environ.get("REAL_DB_NAME", "ring")
+    named_for_tests = re.fullmatch(r"\w+_(pytest|ci|test)", TEST_DB.lower(), re.ASCII)
+    if not named_for_tests or TEST_DB.lower() == real.lower():
+        raise RuntimeError(
+            f"TEST_DB_NAME={TEST_DB!r} would be dropped. It has to end in _pytest, _ci or _test "
+            f"and differ from the real database, {real!r}."
+        )
 
 
 def recreate_database() -> None:
     from ring_detector.config import get_settings
     from ring_detector.db.session import get_engine
 
+    refuse_live_database()
     get_engine().dispose()
     s = get_settings()
     with psycopg.connect(
