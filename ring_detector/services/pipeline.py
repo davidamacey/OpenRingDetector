@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -265,12 +266,16 @@ class Pipeline:
             event=event,
         )
 
-    def sweep(self, db: Session, now: datetime) -> None:
-        """Visits nobody saw end, and payments still open."""
+    def sweep(self, db: Session, now: datetime, *, complete: bool = True) -> None:
+        """Visits nobody saw end, and payments still open.
+
+        While clips are missing (`complete` is false) one of them may show the car, so a visit ends
+        only after a day without a sighting."""
         limits = rules(self._settings)
+        patient = replace(limits, timeout=max(limits.timeout, timedelta(hours=24)))
         for visit in people.open_visits(db):
             state = OpenVisit(visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses)
-            if timed_out(state, now, limits):
+            if timed_out(state, now, limits if complete else patient):
                 self.depart(db, visit, visit.last_seen_at, "timeout", None)
         every = timedelta(hours=self._settings.payment_reminder_hours)
         for visit in people.visits(db, unpaid=True, limit=50):
@@ -401,6 +406,19 @@ class Pipeline:
                     None if sure else "high",
                     always=sure,  # a "possible" just before must not silence it
                 )
+
+    def trouble(self, db: Session, title: str, body: str) -> None:
+        """Once a day while it lasts: nobody looks at the System page of a quiet house."""
+        day = datetime.now(self._settings.tz)
+        self._queue(
+            db,
+            f"trouble:{title}:{day:%Y%m%d}",
+            title=title,
+            body=body,
+            priority="high",
+            tags="warning",
+            link=self._link("system"),
+        )
 
     # --- Digest ---
 
