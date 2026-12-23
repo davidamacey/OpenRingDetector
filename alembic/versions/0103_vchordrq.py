@@ -5,8 +5,8 @@ docker/postgres).
 Default vchordrq options (`lists = []`, one list), the documented choice under 100,000 rows:
 https://vchord.pgsty.com/docs/vchord/usage/indexing/
 
-Revision ID: 0102
-Revises: 0101
+Revision ID: 0103
+Revises: 0102
 Create Date: 2026-12-22 23:30:00
 
 """
@@ -16,8 +16,8 @@ from __future__ import annotations
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "0102"
-down_revision = "0101"
+revision = "0103"
+down_revision = "0102"
 branch_labels = None
 depends_on = None
 
