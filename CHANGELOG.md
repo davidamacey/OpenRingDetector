@@ -1,10 +1,12 @@
 # Changelog
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). No release has been tagged in git. For
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Releases are tagged in git from 3.0.0. For
 versions below 3.0.0, the date is when the version first appeared in `pyproject.toml`.
 
 ## [Unreleased]
+
+## [3.0.0] - 2026-12-23
 
 Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md).
 
@@ -118,6 +120,7 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 - ntfy alerts with snapshots, cooldown and duplicate removal.
 - Optional captions with a local Gemma 3 model, and a status command.
 
-[Unreleased]: https://github.com/davidamacey/OpenRingDetector/commits/main
+[Unreleased]: https://github.com/davidamacey/OpenRingDetector/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/davidamacey/OpenRingDetector/releases/tag/v3.0.0
 [2.1.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml
 [2.0.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml
