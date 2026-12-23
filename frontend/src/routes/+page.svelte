@@ -1,19 +1,19 @@
 <script lang="ts">
-  import { api, media, unwrap, type Camera } from '#lib/api/client.js';
+  import { api, unwrap } from '#lib/api/client.js';
   import EventCard from '#lib/components/EventCard.svelte';
+  import CameraTile from '#lib/components/overview/CameraTile.svelte';
+  import TodayCard from '#lib/components/overview/TodayCard.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
-  import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import VisitActions from '#lib/components/VisitActions.svelte';
-  import { CATEGORY } from '#lib/events.js';
-  import { ago, money, span } from '#lib/format.js';
+  import { money, span } from '#lib/format.js';
+  import { loadKnownLately, loadToday } from '#lib/overviewData.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import { system } from '#lib/stores/house.svelte.js';
-  import { toast } from '#lib/stores/toast.svelte.js';
 
   const overview = new Resource(() => unwrap(api.GET('/api/overview')));
   const view = $derived(overview.data);
@@ -21,30 +21,34 @@
   const pending = $derived(view?.cameras.some((c) => c.snapshot_pending) ?? false);
   $effect(() => overview.poll(pending ? 3 : 20));
 
-  const COUNTED = ['incident', 'wildlife', 'known', 'person', 'vehicle'] as const;
-  const todo = $derived(system.data?.checks.filter((c) => c.state === 'todo') ?? []);
+  // Read again with each overview, from it when the server sends them.
+  const today = new Resource(() => loadToday(overview.data!, house.clock));
+  const lately = new Resource(() => loadKnownLately(overview.data!, house.clock));
+  $effect(() => {
+    if (!view) return;
+    void today.load();
+    void lately.load();
+  });
 
-  async function look(camera: Camera) {
-    try {
-      const params = { path: { uuid: camera.uuid } };
-      await unwrap(api.POST('/api/cameras/{uuid}/snapshot', { params }));
-      await overview.load();
-    } catch (err) {
-      toast.error((err as Error).message);
-    }
+  const todo = $derived(system.data?.checks.filter((c) => c.state === 'todo') ?? []);
+  const WEEK = 7 * 86_400_000;
+  const notable = $derived(
+    view?.notable.filter((e) => Date.now() - Date.parse(e.occurred_at) < WEEK).slice(0, 4) ?? []
+  );
+
+  async function look(camera: string) {
+    await unwrap(api.POST('/api/cameras/{uuid}/snapshot', { params: { path: { uuid: camera } } }));
+    await overview.load();
   }
 </script>
 
 <PageShell title="Overview" wide>
-  <PageHeader
-    title="Overview"
-    description="The latest picture, who you named is at the house, and the clips worth a look."
-  />
+  <h1 class="mb-5 text-h1 font-semibold">Overview</h1>
   {#if overview.error}
     <div class="mb-4"><ErrorState message={overview.error} onretry={overview.load} /></div>
   {/if}
   {#if !view}
-    {#if !overview.error}<Skeleton shape="split" />{/if}
+    {#if !overview.error}<Skeleton shape="tile" />{/if}
   {:else}
     {#if todo.length}
       <a
@@ -60,69 +64,15 @@
       </a>
     {/if}
 
-    <div class="split-grid">
+    <div class="grid items-start gap-4 md:grid-cols-2 lg:grid-cols-12">
       <section
         aria-label="Cameras"
-        class="grid content-start gap-4 {view.cameras.length > 1 ? 'md:grid-cols-2' : ''}"
+        class="order-3 grid content-start gap-4 md:order-none lg:col-span-5 {view.to_pay.length
+          ? 'md:row-span-2'
+          : ''}"
       >
         {#each view.cameras as camera (camera.uuid)}
-          {const picture = $derived(camera.picture)}
-          <article class="surface overflow-hidden">
-            {#if picture?.event}
-              <a href="/events/{picture.event}" class="block focus-visible:-outline-offset-2">
-                <img
-                  src={media.poster(picture.event, 1280)}
-                  alt="{camera.name}, {house.clock.when(picture.at)}"
-                  fetchpriority="high"
-                  class="aspect-video w-full bg-surface-2 object-cover"
-                />
-              </a>
-            {:else if picture}
-              <img
-                src={media.snapshot(camera.uuid, picture.at)}
-                alt="{camera.name}, {house.clock.when(picture.at)}"
-                fetchpriority="high"
-                class="aspect-video w-full bg-surface-2 object-cover"
-              />
-            {:else}
-              <div class="grid aspect-video place-items-center bg-surface-2 text-fg-3">
-                <Icon name="camera" size={32} />
-              </div>
-            {/if}
-            <div class="flex flex-wrap items-center gap-2 p-3">
-              <div class="min-w-48 flex-1">
-                <h2 class="text-title font-semibold">{camera.name}</h2>
-                <p class="text-meta text-fg-2">
-                  {#if picture}
-                    Picture from {house.clock.when(picture.at)}
-                  {:else}
-                    No picture yet. Look now takes one.
-                  {/if}
-                </p>
-                {#if camera.snapshot_pending}
-                  <p class="text-meta text-fg-2">Taking a picture</p>
-                {:else if camera.snapshot_error}
-                  <p class="text-meta text-warn-text">{camera.snapshot_error}</p>
-                {/if}
-              </div>
-              {#each view.scenes as scene (scene)}
-                <span class="chip chip-accent"><Icon name="snowflake" size={12} /> {scene}</span>
-              {/each}
-              {#if camera.battery !== null}
-                <span class="chip {camera.battery < 20 ? 'chip-warn' : ''}">
-                  Battery {camera.battery}%
-                </span>
-              {/if}
-              <button
-                type="button"
-                class="btn-sm"
-                disabled={camera.snapshot_pending}
-                onclick={() => look(camera)}
-              >
-                <Icon name="camera" size={14} /> Look now
-              </button>
-            </div>
-          </article>
+          <CameraTile {camera} {view} onlook={() => look(camera.uuid)} />
         {:else}
           <EmptyState
             icon="camera"
@@ -134,76 +84,106 @@
         {/each}
       </section>
 
-      <div class="grid content-start gap-4 sm:max-lg:grid-cols-2">
+      <!-- One column beside the camera on a wide screen; its cards join the grid below that. -->
+      <div class="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-4">
         <section
-          class="surface p-4 {view.here_now.length ? 'border-success-line' : ''}"
+          class="surface order-1 p-4 md:order-none {view.here_now.length
+            ? 'border-success-line'
+            : ''}"
           aria-labelledby="here"
         >
           <h2 id="here" class="mb-2 text-title font-semibold">At the house now</h2>
           {#each view.here_now as visit (visit.uuid)}
-            <div
-              class="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0"
-            >
-              <span class="size-2 rounded-full bg-success"></span>
-              <div class="min-w-36 flex-1">
-                <p class="text-body font-medium">{visit.subject}</p>
-                <p class="text-meta text-fg-2">
+            <div class="flex flex-wrap items-center gap-2 border-b border-line py-2">
+              <span class="size-2 rounded-full bg-success" aria-hidden="true"></span>
+              <a
+                href="/visits/{visit.uuid}"
+                class="min-w-36 flex-1 rounded-control hover:text-accent-text"
+              >
+                <span class="block text-body font-medium">{visit.subject}</span>
+                <span class="block text-meta text-fg-2">
                   Since {house.clock.when(visit.arrived_at)}, {span(visit.minutes)}
-                </p>
-              </div>
+                </span>
+              </a>
               <div class="flex gap-2"><VisitActions {visit} onchange={overview.load} /></div>
             </div>
           {:else}
-            <p class="text-body text-fg-2">
+            <p class="border-b border-line pb-3 text-body text-fg-2">
               Nobody you named is here. A visit starts when one of them arrives.
-              <a href="/known" class="text-accent-text hover:underline">See who is known</a>
             </p>
           {/each}
+
+          <h3 class="mt-3 mb-1 text-meta font-medium text-fg-2">Known lately</h3>
+          {#if lately.data?.length}
+            <ul class="grid gap-1">
+              {#each lately.data.slice(0, 4) as k (k.subject_uuid)}
+                <li>
+                  <a
+                    href="/known/{k.subject_uuid}"
+                    class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
+                  >
+                    <span class="flex-1">
+                      <span class="font-medium">{k.subject}</span>
+                      <span class="text-fg-2">
+                        {#if k.visits_this_week}
+                          {k.visits_this_week}
+                          {k.visits_this_week === 1 ? 'visit' : 'visits'} this week,
+                        {/if}
+                        {#if k.last_visit}last {house.clock.when(k.last_visit.arrived_at)}{/if}
+                      </span>
+                    </span>
+                    <Icon name="chevron-right" size={14} class="shrink-0 text-fg-3" />
+                  </a>
+                </li>
+              {/each}
+            </ul>
+          {:else if lately.data}
+            <p class="text-body text-fg-2">
+              Nobody you named has come yet.
+              <a href="/known" class="text-accent-text hover:underline">Name a car</a>
+            </p>
+          {:else if !lately.error}
+            <div
+              class="shimmer h-5 w-2/3 rounded-chip bg-surface-2"
+              role="status"
+              aria-label="Loading"
+            ></div>
+          {/if}
         </section>
 
         {#if view.to_pay.length}
-          <section class="surface border-warn-line p-4" aria-labelledby="pay">
+          <section class="surface order-2 border-warn-line p-4 md:order-none" aria-labelledby="pay">
             <h2 id="pay" class="mb-2 text-title font-semibold">To pay</h2>
             {#each view.to_pay as visit (visit.uuid)}
               <div
                 class="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0"
               >
-                <div class="min-w-36 flex-1">
-                  <p class="text-body font-medium">
+                <a
+                  href="/visits/{visit.uuid}"
+                  class="min-w-36 flex-1 rounded-control hover:text-accent-text"
+                >
+                  <span class="block text-body font-medium">
                     {visit.subject}
                     {#if visit.amount}<span class="text-warn-text">{money(visit.amount)}</span>{/if}
-                  </p>
-                  <p class="text-meta text-fg-2">{house.clock.when(visit.arrived_at)}</p>
-                </div>
+                  </span>
+                  <span class="block text-meta text-fg-2">
+                    {house.clock.when(visit.arrived_at)}
+                  </span>
+                </a>
                 <div class="flex gap-2"><VisitActions {visit} onchange={overview.load} /></div>
               </div>
             {/each}
           </section>
         {/if}
 
-        <section
-          class="surface p-4 {view.to_pay.length ? 'sm:max-lg:col-span-2' : ''}"
-          aria-labelledby="day"
-        >
-          <h2 id="day" class="mb-2 text-title font-semibold">Last 24 hours</h2>
-          <ul class="grid grid-cols-2 gap-x-6">
-            {#each COUNTED as key (key)}
-              <li>
-                <a
-                  href="/timeline?category={key}"
-                  class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
-                >
-                  <Icon name={CATEGORY[key].icon} size={14} class="text-fg-3" />
-                  <span class="flex-1 text-fg-2">{CATEGORY[key].label}</span>
-                  <span class="font-medium tabular-nums">{view.last_24_hours[key] ?? 0}</span>
-                </a>
-              </li>
-            {/each}
-          </ul>
-          {#if view.last_event_at}
-            <p class="mt-2 text-meta text-fg-3">Last motion {ago(view.last_event_at)}</p>
-          {/if}
-        </section>
+        <div class="order-4 md:order-none md:col-span-2">
+          <TodayCard
+            today={today.data}
+            error={today.error}
+            lastMotion={view.last_event_at}
+            onretry={today.load}
+          />
+        </div>
       </div>
     </div>
 
@@ -212,21 +192,23 @@
         <h2 id="notable" class="text-title font-semibold">Worth a look</h2>
         <a
           href="/timeline"
-          class="flex items-center text-body text-accent-text hover:underline max-md:min-h-11 pointer-coarse:min-h-11"
+          class="flex items-center gap-0.5 text-body text-accent-text hover:underline max-md:min-h-11 pointer-coarse:min-h-11"
         >
-          Whole timeline
+          Open the timeline <Icon name="chevron-right" size={14} />
         </a>
       </div>
-      {#if view.notable.length}
-        <div class="card-grid">
-          {#each view.notable as event (event.uuid)}<EventCard {event} withDay />{/each}
+      {#if notable.length}
+        <div
+          class="grid gap-3 max-md:-mx-4 max-md:auto-cols-[75%] max-md:grid-flow-col max-md:snap-x max-md:snap-mandatory max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] md:grid-cols-3 lg:grid-cols-4 [&>*]:snap-start md:max-lg:[&>*:nth-child(4)]:hidden"
+        >
+          {#each notable as event (event.uuid)}<EventCard {event} withDay />{/each}
         </div>
       {:else}
-        <EmptyState
-          icon="film"
-          title="Nothing notable yet"
-          description="Known visitors, wildlife, accidents and everything you set an alert for show up here."
-        />
+        <p
+          class="rounded-card border border-dashed border-line-strong px-4 py-6 text-center text-body text-fg-2"
+        >
+          Nothing worth a look this week.
+        </p>
       {/if}
     </section>
   {/if}

@@ -66,7 +66,7 @@ function toMark(e: CabinEvent): Mark {
   };
 }
 
-function toSpan(v: Visit): VisitSpan {
+export function toSpan(v: Visit): VisitSpan {
   return {
     uuid: v.uuid,
     subject: v.subject,
