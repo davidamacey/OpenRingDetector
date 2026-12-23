@@ -87,14 +87,19 @@ def claim_next(db: Session, now: datetime, hold: timedelta) -> Event | None:
     return event
 
 
-def next_to_describe(db: Session) -> Event | None:
-    return db.scalar(
+def next_to_describe(db: Session, now: datetime) -> Event | None:
+    """The newest one that is due. It comes back later unless its description is stored."""
+    event = db.scalar(
         select(Event)
-        .where(Event.describe_status == "pending")
+        .where(Event.describe_status == "pending", Event.next_try_at <= now)
         .order_by(Event.id.desc())
         .limit(1)
         .options(selectinload(Event.frames), selectinload(Event.camera))
     )
+    if event:
+        event.attempts += 1
+        event.next_try_at = now + timedelta(minutes=min(5 * 2**event.attempts, 240))
+    return event
 
 
 @dataclass

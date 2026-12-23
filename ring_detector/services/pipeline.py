@@ -104,6 +104,7 @@ class Pipeline:
         fired = self._watches(db, event, analysis, text)
         event.important = event.important or fired or event.category in IMPORTANT
         event.status, event.error = "done", None
+        event.attempts, event.next_try_at = 0, datetime.now(UTC)  # now they count descriptions
         can_describe = bool(desc.providers(self._settings))
         event.describe_status = "pending" if can_describe else "none"
 
@@ -305,6 +306,8 @@ class Pipeline:
         fired = False
         for watch in alerts.watches(db, enabled_only=True):
             if watch.kind == "scene":
+                if self._stale(event.occurred_at):
+                    continue  # it says what the place looks like now
                 score = scene_score(frames, watch_texts(watch, text))
                 was_on = watch.scene_on
                 # Leaving needs a clear drop, so a borderline scene does not flap.
@@ -331,12 +334,17 @@ class Pipeline:
         title: str,
         body: str,
         priority: str | None = None,
+        always: bool = False,
     ) -> bool:
         last = watch.last_fired_at
-        if last and abs(event.occurred_at - last) < timedelta(minutes=watch.cooldown_minutes):
+        if (
+            not always
+            and last
+            and abs(event.occurred_at - last) < timedelta(minutes=watch.cooldown_minutes)
+        ):
             return False
         watch.last_fired_at = event.occurred_at
-        event.alerts = [*(event.alerts or []), watch.name]
+        event.alerts = list(dict.fromkeys([*(event.alerts or []), watch.name]))
         if not self._stale(event.occurred_at):
             self._queue(
                 db,
@@ -391,6 +399,7 @@ class Pipeline:
                     "Accident or damage" if sure else "Please check this clip",
                     text.incident_reason or text.summary,
                     None if sure else "high",
+                    always=sure,  # a "possible" just before must not silence it
                 )
 
     # --- Digest ---

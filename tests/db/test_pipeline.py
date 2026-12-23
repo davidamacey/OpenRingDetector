@@ -195,6 +195,25 @@ def test_snow_alerts_when_it_starts_not_every_clip(happen: Happen) -> None:
         assert titles(db) == ["Snow on the ground"] * 2
 
 
+def test_old_snow_does_not_use_up_the_alert(happen: Happen) -> None:
+    snow = "a photo of a yard and driveway covered in snow"
+    with session_scope() as db:
+        happen(db, 0, clip([], [], scene=snow), days_ago=1)
+        happen(db, 0, clip([], [], scene=snow))
+        assert titles(db) == ["Snow on the ground"]
+
+
+def test_a_likely_accident_is_told_right_after_a_possible_one(
+    happen: Happen, pipeline: Pipeline
+) -> None:
+    with session_scope() as db:
+        for minutes, sure in ((0, "possible"), (2, "likely")):
+            event = happen(db, minutes, clip([thing("person")]))
+            said = Description(summary="A fall.", incident=sure, incident_reason="A fall.")
+            pipeline.described(db, event, said, "test")
+        assert titles(db) == ["Please check this clip", "Accident or damage"]
+
+
 def test_an_incident_is_told_after_the_description(happen: Happen, pipeline: Pipeline) -> None:
     with session_scope() as db:
         event = happen(db, 0, clip([thing("person")]))

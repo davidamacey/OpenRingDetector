@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 HOLD = timedelta(minutes=10)
 RETRY_CLIP = timedelta(seconds=15)
 MAX_CRASHES = 3
+MAX_DESCRIPTIONS = 8  # over half a day
 KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(hours=48)
 
@@ -284,7 +285,7 @@ class Worker:
 
     def _describe(self) -> bool:
         with session_scope() as db:
-            event = ev.next_to_describe(db)
+            event = ev.next_to_describe(db, now())
             if event is None:
                 return False
             sheet, notes = self._pipeline.sheet(event), self._pipeline.notes(db, event)
@@ -296,7 +297,7 @@ class Worker:
             row = db.get_one(Event, event.id)
             if answer:
                 self._pipeline.described(db, row, *answer)
-            else:
+            elif not sheet or row.attempts >= MAX_DESCRIPTIONS:
                 row.describe_status = "failed"
         return True
 
