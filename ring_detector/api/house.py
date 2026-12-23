@@ -134,6 +134,20 @@ def add_subject(new: schemas.SubjectEdit, db: Db, settings: Config) -> schemas.S
     return _subjects(db, [subject])[0]
 
 
+@router.get("/subjects/{uuid}", tags=["subjects"])
+def get_subject(uuid: UUID, db: Db, settings: Config) -> schemas.SubjectDetail:
+    """One subject, with its visits this month and what is still to pay."""
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    month = datetime.now(settings.tz).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    visits, unpaid, total = people.visit_totals(db, subject.id, month)
+    return schemas.SubjectDetail(
+        **_subjects(db, [subject])[0].model_dump(),
+        visits_this_month=visits,
+        unpaid_visits=unpaid,
+        unpaid_total=total,
+    )
+
+
 @router.put("/subjects/{uuid}", tags=["subjects"])
 def edit_subject(uuid: UUID, edit: schemas.SubjectEdit, db: Db) -> schemas.SubjectOut:
     subject = found(people.get_subject(db, uuid), "subject", uuid)
@@ -166,6 +180,14 @@ def list_examples(uuid: UUID, db: Db) -> list[schemas.ExampleOut]:
         )
         for e in people.examples(db, subject.id)
     ]
+
+
+@router.get("/subjects/{uuid}/visit", tags=["subjects"])
+def visit_at(uuid: UUID, at: datetime, db: Db) -> schemas.VisitOut | None:
+    """The visit of the subject that was going on at this time, if there was one."""
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    visit = people.visit_at(db, subject.id, at)
+    return present.visit(visit) if visit else None
 
 
 @router.post("/subjects/{uuid}/examples", tags=["subjects"])

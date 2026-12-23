@@ -233,6 +233,7 @@ class Visit(Row):
             postgresql_where=text("departed_at IS NULL"),
         ),
         Index("ix_visits_subject_id_departed_at", "subject_id", "departed_at"),
+        Index("ix_visits_subject_id_arrived_at", "subject_id", text("arrived_at DESC")),
         Index("ix_visits_arrived_at_id", text("arrived_at DESC"), text("id DESC")),
         Index(
             "ix_visits_unpaid",

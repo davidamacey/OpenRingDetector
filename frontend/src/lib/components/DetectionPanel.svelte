@@ -1,18 +1,12 @@
-<!-- One thing in a picture: what it is, whose it is, and where else it was seen. -->
+<!-- One unnamed thing in a picture: what it is, naming it, and where else it was seen. -->
 <script lang="ts">
-  import {
-    api,
-    media,
-    unwrap,
-    type Detection,
-    type Similar,
-    type Subject,
-  } from '#lib/api/client.js';
+  import { api, media, unwrap, type Detection, type Similar } from '#lib/api/client.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import { teach } from '#lib/teach.js';
   import EventCard from './EventCard.svelte';
   import Modal from './Modal.svelte';
-  import SubjectForm from './SubjectForm.svelte';
+  import NameNew from './NameNew.svelte';
   import EmptyState from './ui/EmptyState.svelte';
   import Icon from './ui/Icon.svelte';
 
@@ -26,11 +20,7 @@
   let busy = $state(false);
   let similar = $state.raw<Similar[]>();
   const subjects = new Resource(() => unwrap(api.GET('/api/subjects')));
-  const choices = $derived(
-    (subjects.data ?? []).filter(
-      (s) => s.kind === detection.teachable && s.uuid !== detection.subject_uuid
-    )
-  );
+  const choices = $derived((subjects.data ?? []).filter((s) => s.kind === detection.teachable));
   // Read again for each box, so a vehicle or person named on another box is offered.
   $effect(() => {
     void detection.uuid;
@@ -40,24 +30,9 @@
   const what = $derived(detection.label.charAt(0).toUpperCase() + detection.label.slice(1));
   const thing = $derived(detection.teachable === 'person' ? 'person' : 'vehicle');
 
-  async function teach(subject: { uuid: string; name: string }, positive: boolean) {
+  async function learn(subject: { uuid: string; name: string }) {
     busy = true;
-    try {
-      const { matches } = await unwrap(
-        api.POST('/api/subjects/{uuid}/examples', {
-          params: { path: { uuid: subject.uuid } },
-          body: { detection: detection.uuid, positive },
-        })
-      );
-      toast.success(
-        positive
-          ? `Learned ${subject.name}. Found in ${matches} picture${matches === 1 ? '' : 's'} so far; visits start from its next arrival.`
-          : `Learned that this is not ${subject.name}.`
-      );
-      onchange();
-    } catch (err) {
-      toast.error((err as Error).message);
-    }
+    if (await teach(subject, detection.uuid, true)) onchange();
     busy = false;
   }
 
@@ -71,12 +46,6 @@
     }
     busy = false;
   }
-
-  async function named(subject: Subject) {
-    await teach(subject, true);
-    naming = false;
-    await subjects.load();
-  }
 </script>
 
 <section class="surface p-4" aria-label="Selected {detection.label}">
@@ -87,17 +56,13 @@
       class="h-24 max-w-40 min-w-16 rounded-control bg-surface-2 object-contain"
     />
     <div class="min-w-0 flex-1">
-      <h2 class="text-title font-semibold">
-        {detection.subject ?? what}
-      </h2>
+      <h2 class="text-title font-semibold">{what}</h2>
       <p class="text-meta text-fg-2">
-        {what}, {Math.round(detection.score * 100)}% sure
+        {detection.teachable ? 'Not named yet, ' : ''}{Math.round(detection.score * 100)}% sure it
+        is a {detection.label}
       </p>
       {#if detection.plate}
         <p class="text-meta text-fg-2">Plate <span class="font-mono">{detection.plate}</span></p>
-      {/if}
-      {#if detection.subject_score !== null}
-        <p class="text-meta text-fg-2">{Math.round(detection.subject_score * 100)}% alike</p>
       {/if}
     </div>
     <button type="button" class="btn-sm btn-ghost btn-icon" aria-label="Close" onclick={onclose}>
@@ -111,33 +76,15 @@
     </p>
   {/if}
   <div class="mt-3 flex flex-wrap gap-2">
-    {#if detection.subject_uuid && detection.subject}
-      <button
-        type="button"
-        class="btn-sm"
-        disabled={busy}
-        onclick={() => teach({ uuid: detection.subject_uuid!, name: detection.subject! }, true)}
-      >
-        <Icon name="check" size={14} /> Correct
-      </button>
-      <button
-        type="button"
-        class="btn-sm"
-        disabled={busy}
-        onclick={() => teach({ uuid: detection.subject_uuid!, name: detection.subject! }, false)}
-      >
-        <Icon name="x" size={14} /> Not {detection.subject}
-      </button>
-    {/if}
     {#if detection.teachable}
       {#each choices as subject (subject.uuid)}
-        <button type="button" class="btn-sm" disabled={busy} onclick={() => teach(subject, true)}>
+        <button type="button" class="btn-sm" disabled={busy} onclick={() => learn(subject)}>
           <Icon name="tag" size={14} /> This is {subject.name}
         </button>
       {/each}
       <button
         type="button"
-        class="btn-sm {detection.subject ? '' : 'btn-primary'}"
+        class="btn-sm btn-primary"
         disabled={busy}
         onclick={() => (naming = true)}
       >
@@ -152,14 +99,14 @@
 </section>
 
 {#if naming}
-  <Modal title="Name this {thing}" onclose={() => (naming = false)}>
-    <SubjectForm
-      kind={detection.teachable ?? 'vehicle'}
-      saveLabel="Save and learn"
-      onsaved={named}
-      oncancel={() => (naming = false)}
-    />
-  </Modal>
+  <NameNew
+    {detection}
+    onclose={() => (naming = false)}
+    onnamed={() => {
+      naming = false;
+      onchange();
+    }}
+  />
 {/if}
 {#if similar}
   <Modal title="Seen before" side onclose={() => (similar = undefined)}>

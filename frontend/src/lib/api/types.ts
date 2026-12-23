@@ -144,7 +144,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Subject
+         * @description One subject, with its visits this month and what is still to pay.
+         */
+        get: operations["get_subject"];
         /** Edit Subject */
         put: operations["edit_subject"];
         post?: never;
@@ -173,6 +177,26 @@ export interface paths {
          * @description This crop is, or is not, the subject. Applies to recent clips as well.
          */
         post: operations["teach_subject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subjects/{uuid}/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Visit At
+         * @description The visit of the subject that was going on at this time, if there was one.
+         */
+        get: operations["visit_at"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -922,6 +946,58 @@ export interface components {
             similarity: number;
             event: components["schemas"]["EventOut"];
         };
+        /** SubjectDetail */
+        SubjectDetail: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "vehicle" | "person";
+            /** Description */
+            description: string;
+            /** Plate */
+            plate: string;
+            /** Notify Arrival */
+            notify_arrival: boolean;
+            /** Notify Departure */
+            notify_departure: boolean;
+            /** Pay On Departure */
+            pay_on_departure: boolean;
+            /** Pay Amount */
+            pay_amount: string | null;
+            /** Pay Url */
+            pay_url: string;
+            /** Examples */
+            examples: number;
+            /** Counter Examples */
+            counter_examples: number;
+            /** Here Since */
+            here_since: string | null;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /**
+             * Visits This Month
+             * @description Visits that began this month at the house
+             */
+            visits_this_month: number;
+            /**
+             * Unpaid Visits
+             * @description Ended visits with a payment still due
+             */
+            unpaid_visits: number;
+            /**
+             * Unpaid Total
+             * @description What those visits come to
+             */
+            unpaid_total: string;
+        };
         /** SubjectEdit */
         SubjectEdit: {
             /** Name */
@@ -1632,6 +1708,39 @@ export interface operations {
             };
         };
     };
+    get_subject: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     edit_subject: {
         parameters: {
             query?: never;
@@ -1757,6 +1866,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeachOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    visit_at: {
+        parameters: {
+            query: {
+                at: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitOut"] | null;
                 };
             };
             /** @description Validation Error */

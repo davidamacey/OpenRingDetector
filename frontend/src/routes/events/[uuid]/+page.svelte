@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, media, unwrap } from '#lib/api/client.js';
   import DetectionPanel from '#lib/components/DetectionPanel.svelte';
+  import KnownMatch from '#lib/components/KnownMatch.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -10,6 +11,7 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { accident, badge, headline } from '#lib/events.js';
   import { things } from '#lib/format.js';
+  import { backTo, boxLabel, panelFor, recognised, toName } from '#lib/known.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { centre } from '#lib/scroll.js';
   import { house } from '#lib/stores/clock.svelte.js';
@@ -46,9 +48,15 @@
   const detection = $derived(frame?.detections.find((d) => d.uuid === selected));
   // Small boxes go on top, or a large one would cover them.
   const boxes = $derived([...(frame?.detections ?? [])].sort((a, b) => b.w * b.h - a.w * a.h));
-  // The cars and people in this picture, which can be named.
-  const nameable = $derived((frame?.detections ?? []).filter((d) => d.teachable));
-  const anyNameable = $derived(e?.frames.some((f) => f.detections.some((d) => d.teachable)));
+  // Who the clip recognised is told first; only the cars and people nobody named are asked about.
+  const subjects = new Resource(() => unwrap(api.GET('/api/subjects')));
+  $effect(() => {
+    void subjects.load();
+  });
+  const subjectOf = (uuid: string | null) => subjects.data?.find((s) => s.uuid === uuid);
+  const known = $derived(recognised(e?.frames ?? []));
+  const nameable = $derived(toName(frame?.detections ?? []));
+  const anyNameable = $derived(e?.frames.some((f) => toName(f.detections).length));
   const stored = $derived((e?.frames ?? []).flatMap((f, i) => (f.available ? [i] : [])));
   const place = $derived(stored.indexOf(at));
   // Doorbells record square or tall pictures, cameras wide ones.
@@ -92,11 +100,13 @@
   }
   const params = $derived({ path: { uuid } });
 
-  // Back to the same list, with its filters and its place.
-  let cameFromHere = $state(false);
-  afterNavigate(({ from }) => (cameFromHere = Boolean(from)));
+  // Back to the page it was opened from, with its filters and its place.
+  let from = $state<string>();
+  afterNavigate((nav) => (from = nav.from ? nav.from.url.pathname + nav.from.url.search : from));
+  const names = $derived(Object.fromEntries((subjects.data ?? []).map((s) => [s.uuid, s.name])));
+  const backLink = $derived(backTo(from, names));
   function back(ev: MouseEvent) {
-    if (!cameFromHere || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+    if (!from || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
     ev.preventDefault();
     history.back();
   }
@@ -109,12 +119,12 @@
 
 <PageShell title={e ? headline(e) : 'Event'} wide>
   <a
-    href="/timeline"
+    href={backLink.href}
     class="mb-1 inline-flex min-h-8 items-center gap-1 text-body text-fg-2 hover:text-fg-1 max-md:min-h-11 pointer-coarse:min-h-11 md:mb-2"
     onclick={back}
   >
     <Icon name="arrow-left" size={14} />
-    {cameFromHere ? 'Back' : 'Timeline'}
+    {backLink.label}
   </a>
   {#if event.missing}
     <EmptyState
@@ -186,7 +196,7 @@
                   1280
                 )} 1280w, {media.frame(frame.uuid)} 1920w"
                 sizes="(width < 64rem) 100vw, calc(100vw - 38rem)"
-                alt="The camera at {Math.round(frame.t_s)} seconds"
+                alt="{e.camera} camera, {Math.round(frame.t_s)} seconds in"
                 fetchpriority="high"
                 class="size-full"
                 onload={(ev) => {
@@ -194,32 +204,38 @@
                   ratio = img.naturalWidth / img.naturalHeight;
                 }}
               />
-              {#each boxes as d (d.uuid)}
-                <button
-                  type="button"
-                  aria-label="{d.subject ?? d.label}, select"
-                  aria-pressed={selected === d.uuid}
-                  class="group absolute cursor-pointer rounded-chip border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.5)] before:absolute before:-inset-1 pointer-coarse:before:-inset-2 {selected ===
-                  d.uuid
-                    ? 'z-20 border-accent bg-accent-soft'
-                    : d.subject
-                      ? 'border-success hover:bg-success-soft'
-                      : 'border-white/80 hover:border-accent hover:bg-accent-soft'}"
-                  style="left:{d.x * 100}%;top:{d.y * 100}%;width:{d.w * 100}%;height:{d.h * 100}%"
-                  onclick={() => (selected = selected === d.uuid ? undefined : d.uuid)}
-                >
-                  <span
-                    class="pointer-events-none absolute left-0 z-10 rounded-chip bg-black/75 px-1 text-caption whitespace-nowrap {d.y >
-                    0.06
-                      ? 'bottom-full mb-0.5'
-                      : 'top-0'} {d.subject || selected === d.uuid
-                      ? ''
-                      : 'max-sm:hidden group-focus-visible:block'}"
-                  >
-                    {d.subject ?? d.label}
-                  </span>
-                </button>
-              {/each}
+              <ul aria-label="Boxes in this picture">
+                {#each boxes as d (d.uuid)}
+                  <li>
+                    <button
+                      type="button"
+                      aria-label={boxLabel(d)}
+                      aria-pressed={selected === d.uuid}
+                      class="group absolute cursor-pointer rounded-chip border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.5)] before:absolute before:-inset-1 pointer-coarse:before:-inset-2 {selected ===
+                      d.uuid
+                        ? 'z-20 border-accent bg-accent-soft'
+                        : d.subject
+                          ? 'border-success hover:bg-success-soft'
+                          : 'border-white/80 hover:border-accent hover:bg-accent-soft'}"
+                      style="left:{d.x * 100}%;top:{d.y * 100}%;width:{d.w * 100}%;height:{d.h *
+                        100}%"
+                      onclick={() => (selected = selected === d.uuid ? undefined : d.uuid)}
+                    >
+                      <span
+                        aria-hidden="true"
+                        class="pointer-events-none absolute left-0 z-10 rounded-chip bg-black/75 px-1 text-caption whitespace-nowrap {d.y >
+                        0.06
+                          ? 'bottom-full mb-0.5'
+                          : 'top-0'} {d.subject || selected === d.uuid
+                          ? ''
+                          : 'max-sm:hidden group-focus-visible:block'}"
+                      >
+                        {d.subject ?? d.label}
+                      </span>
+                    </button>
+                  </li>
+                {/each}
+              </ul>
             </div>
           {:else}
             <div
@@ -278,7 +294,9 @@
             {/if}
             {#if boxes.length && !playing}
               <p class="text-meta text-fg-2 max-sm:w-full sm:ml-auto">
-                Select a box to say who it is or find it in other clips.
+                {anyNameable
+                  ? 'Select a box to name it or find it in other clips.'
+                  : 'Select a box to see it closer or find it in other clips.'}
               </p>
             {/if}
           </div>
@@ -328,27 +346,51 @@
             class="scroll-mb-24 sm:max-lg:col-span-2"
             {@attach (node) => node.scrollIntoView({ block: 'nearest' })}
           >
-            <DetectionPanel
-              {detection}
-              onclose={() => (selected = undefined)}
-              onchange={() => void event.load()}
-            />
+            {#if panelFor(detection) === 'known'}
+              <KnownMatch
+                {detection}
+                subject={subjectOf(detection.subject_uuid)}
+                at={e.occurred_at}
+                onclose={() => (selected = undefined)}
+                onchange={() => void event.load()}
+              />
+            {:else}
+              <DetectionPanel
+                {detection}
+                onclose={() => (selected = undefined)}
+                onchange={() => void event.load()}
+              />
+            {/if}
           </div>
+        {/if}
+
+        {#if !detection && !playing}
+          {#each known as d (d.uuid)}
+            <div class="sm:max-lg:col-span-2">
+              <KnownMatch
+                detection={d}
+                subject={subjectOf(d.subject_uuid)}
+                at={e.occurred_at}
+                onchange={() => void event.load()}
+              />
+            </div>
+          {/each}
         {/if}
 
         {#if !detection && !playing && anyNameable}
           <section class="surface p-4 sm:max-lg:col-span-2" aria-labelledby="who">
             <h2 id="who" class="mb-1 text-title font-semibold">Who is this?</h2>
             <p class="mb-3 text-meta text-fg-2">
-              Select a car or person to say it is one of the known, or to name someone new. A
-              vehicle named here is watched for from the next clip on.
+              {known.length ? 'Not recognised yet. ' : ''}Select a car or person to say it is one of
+              the known, or to name someone new. A vehicle named here is watched for from the next
+              clip on.
             </p>
             {#if nameable.length}
               <div class="flex flex-wrap gap-2">
                 {#each nameable as d (d.uuid)}
                   <button type="button" class="btn-sm" onclick={() => (selected = d.uuid)}>
                     <Icon name={d.teachable === 'person' ? 'user' : 'car'} size={14} />
-                    {d.subject ?? d.label.charAt(0).toUpperCase() + d.label.slice(1)}
+                    {d.label.charAt(0).toUpperCase() + d.label.slice(1)}
                   </button>
                 {/each}
               </div>

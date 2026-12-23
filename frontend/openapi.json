@@ -646,6 +646,64 @@
       }
     },
     "/api/subjects/{uuid}": {
+      "get": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Get Subject",
+        "description": "One subject, with its visits this month and what is still to pay.",
+        "operationId": "get_subject",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "subjects"
@@ -879,6 +937,84 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TeachOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/subjects/{uuid}/visit": {
+      "get": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Visit At",
+        "description": "The visit of the subject that was going on at this time, if there was one.",
+        "operationId": "visit_at",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "at",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "title": "At"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VisitOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Visit At"
                 }
               }
             }
@@ -3405,6 +3541,130 @@
           "event"
         ],
         "title": "SimilarOut"
+      },
+      "SubjectDetail": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "vehicle",
+              "person"
+            ],
+            "title": "Kind"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "plate": {
+            "type": "string",
+            "title": "Plate"
+          },
+          "notify_arrival": {
+            "type": "boolean",
+            "title": "Notify Arrival"
+          },
+          "notify_departure": {
+            "type": "boolean",
+            "title": "Notify Departure"
+          },
+          "pay_on_departure": {
+            "type": "boolean",
+            "title": "Pay On Departure"
+          },
+          "pay_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pay Amount"
+          },
+          "pay_url": {
+            "type": "string",
+            "title": "Pay Url"
+          },
+          "examples": {
+            "type": "integer",
+            "title": "Examples"
+          },
+          "counter_examples": {
+            "type": "integer",
+            "title": "Counter Examples"
+          },
+          "here_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Here Since"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "visits_this_month": {
+            "type": "integer",
+            "title": "Visits This Month",
+            "description": "Visits that began this month at the house"
+          },
+          "unpaid_visits": {
+            "type": "integer",
+            "title": "Unpaid Visits",
+            "description": "Ended visits with a payment still due"
+          },
+          "unpaid_total": {
+            "type": "string",
+            "title": "Unpaid Total",
+            "description": "What those visits come to"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "name",
+          "kind",
+          "description",
+          "plate",
+          "notify_arrival",
+          "notify_departure",
+          "pay_on_departure",
+          "pay_amount",
+          "pay_url",
+          "examples",
+          "counter_examples",
+          "here_since",
+          "last_seen_at",
+          "visits_this_month",
+          "unpaid_visits",
+          "unpaid_total"
+        ],
+        "title": "SubjectDetail"
       },
       "SubjectEdit": {
         "properties": {

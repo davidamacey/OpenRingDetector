@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -148,7 +150,7 @@ def test_subject_life(client: TestClient) -> None:
     assert client.get("/api/subjects").json() == []
 
 
-def test_paying(client: TestClient, happen: Happen) -> None:
+def test_paying(client: TestClient, happen: Happen, config: Settings) -> None:
     with session_scope() as db:
         her = Subject(name="Alfa", kind="vehicle", pay_on_departure=True, pay_amount=100)
         db.add(her)
@@ -158,6 +160,11 @@ def test_paying(client: TestClient, happen: Happen) -> None:
     assert visit["departed_at"] is None
     ended = client.patch(f"/api/visits/{visit['uuid']}", json={"departed": True}).json()
     assert (ended["departure_reason"], ended["amount"]) == ("manual", "100.00")
+    her_page = client.get(f"/api/subjects/{visit['subject_uuid']}").json()
+    month = datetime.now(config.tz).strftime("%Y-%m")
+    began = datetime.fromisoformat(visit["arrived_at"]).astimezone(config.tz).strftime("%Y-%m")
+    assert her_page["visits_this_month"] == (1 if began == month else 0)
+    assert (her_page["unpaid_visits"], her_page["unpaid_total"]) == (1, "100.00")
     assert len(client.get("/api/overview").json()["to_pay"]) == 1
     client.patch(f"/api/visits/{visit['uuid']}", json={"paid": True})
     assert client.get("/api/visits", params={"unpaid": True}).json()["items"] == []
@@ -188,6 +195,23 @@ def test_a_past_visit_is_shown_and_owed_only_once_marked_paid(
     undone = client.patch(url, json={"paid": False}).json()
     assert (undone["payment_due"], undone["paid_at"]) == (False, None)
     assert client.get("/api/overview").json()["to_pay"] == []
+
+
+def test_a_clip_tells_the_visit_it_belongs_to(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        her = Subject(name="Alfa", kind="vehicle")
+        db.add(her)
+        db.flush()
+        arrival = happen(db, 0, clip([vehicle(subject=her.id)]))
+        url, at = f"/api/subjects/{her.uuid}/visit", arrival.occurred_at
+    visit = client.get(url, params={"at": at.isoformat()}).json()
+    assert visit["arrival_event"] == str(arrival.uuid)
+    before = (at - timedelta(minutes=1)).isoformat()
+    assert client.get(url, params={"at": before}).json() is None
+    client.patch(f"/api/visits/{visit['uuid']}", json={"departed": True})
+    later = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
+    assert client.get(url, params={"at": later}).json() is None
+    assert client.get(f"/api/subjects/{uuid4()}/visit", params={"at": later}).status_code == 404
 
 
 def test_watches(client: TestClient, happen: Happen) -> None:
