@@ -21,7 +21,7 @@ from ring_detector.db.session import session_scope
 from ring_detector.ring_client import NotSignedIn, RingCamera, RingMoment
 from ring_detector.services import notify
 from ring_detector.services.analysis import Analysis
-from ring_detector.services.describe import DescribeError, Description
+from ring_detector.services.describe import DescribeError, Description, Unavailable
 from ring_detector.worker import Worker
 
 from .conftest import Words, clip, thing, vehicle
@@ -474,3 +474,66 @@ def test_an_alert_waits_out_a_long_outage(
     assert worker._send_one()
     with session_scope() as db:
         assert db.scalars(select(Notification.status)).one() == "sent"
+
+
+class Vision:
+    name = "vision"
+
+    def __init__(self, trouble: Exception | None) -> None:
+        self.trouble = trouble
+        self.asked = 0
+
+    def describe(self, sheet: bytes, notes: str) -> Description:
+        self.asked += 1
+        if self.trouble:
+            raise self.trouble
+        return Description(summary="A person.", incident="none", incident_reason="")
+
+
+def _to_describe(worker: Worker, happen: Callable[..., Event], trouble: Exception) -> Vision:
+    vision = Vision(trouble)
+    worker._providers = [vision]
+    with session_scope() as db:
+        happen(db, 60, clip([thing("person")])).describe_status = "pending"
+    return vision
+
+
+def _described() -> tuple[str, int]:
+    with session_scope() as db:
+        event = db.scalars(select(Event)).one()
+        return event.describe_status, event.attempts
+
+
+def test_a_vision_model_that_is_away_costs_no_tries(
+    worker: Worker, clock: Clock, happen: Callable[..., Event]
+) -> None:
+    vision = _to_describe(worker, happen, Unavailable("connection refused"))
+    clock.forward(minutes=1)
+    for _ in range(20):
+        worker._describe()
+        clock.forward(seconds=30)
+        worker._describe()  # it rests a minute
+        clock.forward(seconds=31)
+    assert vision.asked == 20
+    assert _described() == ("pending", 0)
+    with session_scope() as db:
+        state = alerts.get_state(db, "describer")
+        assert state
+        assert state.value["state"] == "waiting"
+    vision.trouble = None
+    worker._describe()
+    assert _described()[0] == "done"
+    with session_scope() as db:
+        state = alerts.get_state(db, "describer")
+        assert state
+        assert state.value == {"state": "ok"}
+
+
+def test_a_clip_the_vision_model_cannot_read_is_given_up(
+    worker: Worker, clock: Clock, happen: Callable[..., Event]
+) -> None:
+    _to_describe(worker, happen, DescribeError("broken JSON"))
+    for _ in range(module.MAX_DESCRIPTIONS):
+        clock.forward(hours=5)
+        worker._describe()
+    assert _described()[0] == "failed"

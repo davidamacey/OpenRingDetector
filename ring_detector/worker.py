@@ -39,6 +39,7 @@ KEEP_FETCHING = timedelta(hours=24)
 LOST_CONTACT = timedelta(hours=6)
 STUCK_S = 1800  # no step takes this long
 MAX_DESCRIPTIONS = 8  # over half a day
+DESCRIBER_REST = timedelta(seconds=60)
 KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(days=14)  # a new install shows the last two weeks; old news is not sent
 HISTORY_OVERLAP = timedelta(hours=1)
@@ -67,6 +68,8 @@ class Worker:
         # Ring may know of clips that are not in the database yet.
         self._behind = True
         self._read_until: datetime | None = None  # the history is complete up to here
+        self._describer_back_at = now()
+        self._describer_state: str | None = None
 
     # --- Running ---
 
@@ -344,6 +347,8 @@ class Worker:
         return bool(self._providers) and await asyncio.to_thread(self._describe)
 
     def _describe(self) -> bool:
+        if now() < self._describer_back_at:
+            return False
         with session_scope() as db:
             event = ev.next_to_describe(db, now())
             if event is None:
@@ -351,15 +356,36 @@ class Worker:
             sheet, notes = self._pipeline.sheet(event), self._pipeline.notes(db, event)
         answer: tuple[desc.Description, str] | None = None
         if sheet:
-            with contextlib.suppress(desc.DescribeError):
+            try:
                 answer = desc.describe(self._providers, sheet, notes)
+            except desc.Unavailable as err:
+                self._describer_away(event, str(err))
+                return False
+            except desc.DescribeError:
+                pass  # about this clip: its tries count
         with session_scope() as db:
             row = db.get_one(Event, event.id)
             if answer:
                 self._pipeline.described(db, row, *answer)
             elif not sheet or row.attempts >= MAX_DESCRIPTIONS:
                 row.describe_status = "failed"
+        if answer:
+            self._describer_is("ok", {"state": "ok"})
         return True
+
+    def _describer_away(self, event: Event, why: str) -> None:
+        """A model that is down says nothing about the clip, which waits with all its tries."""
+        self._describer_back_at = now() + DESCRIBER_REST
+        with session_scope() as db:
+            row = db.get_one(Event, event.id)
+            row.attempts, row.next_try_at = row.attempts - 1, now()
+        state = {"state": "waiting", "detail": why[:500], "since": now().isoformat()}
+        self._describer_is("waiting", state)
+
+    def _describer_is(self, state: str, value: dict[str, Any]) -> None:
+        if self._describer_state != state:
+            self._save("describer", value)
+            self._describer_state = state
 
     async def _next_notification(self) -> bool:
         return await asyncio.to_thread(self._send_one)
