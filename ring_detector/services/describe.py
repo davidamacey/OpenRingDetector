@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import re
 from typing import Literal, Protocol
 
 import anthropic
@@ -49,8 +50,15 @@ class Provider(Protocol):
     def describe(self, sheet: bytes, notes: str) -> Description: ...
 
 
+FENCE = re.compile(r"^\s*```\w*\s*|\s*```\s*$")
+
+
 class OpenAICompatible:
-    """vLLM, llama.cpp or any server with /chat/completions and JSON schema output."""
+    """vLLM, llama.cpp or any server with /chat/completions and tool calling.
+
+    The answer is one forced tool call, not `response_format`, which the local model ignores.
+    https://docs.vllm.ai/en/latest/features/tool_calling.html
+    """
 
     def __init__(self, url: str, model: str, key: str) -> None:
         self.name = model
@@ -61,7 +69,8 @@ class OpenAICompatible:
         image = "data:image/jpeg;base64," + base64.b64encode(sheet).decode()
         body = {
             "model": self.name,
-            "max_tokens": 2000,
+            "max_tokens": 4000,
+            "reasoning_effort": "low",  # it thinks first, and can use every token on that
             "messages": [
                 {
                     "role": "user",
@@ -71,13 +80,13 @@ class OpenAICompatible:
                     ],
                 }
             ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": "description",
-                    "schema": Description.model_json_schema(),
-                },
-            },
+            "tools": [
+                {
+                    "type": "function",
+                    "function": {"name": "describe", "parameters": Description.model_json_schema()},
+                }
+            ],
+            "tool_choice": {"type": "function", "function": {"name": "describe"}},
         }
         try:
             response = httpx.post(
@@ -87,8 +96,16 @@ class OpenAICompatible:
                 timeout=httpx.Timeout(120, connect=3),
             )
             response.raise_for_status()
-            text = response.json()["choices"][0]["message"]["content"]
-            return Description.model_validate_json(text or "")
+            choice = response.json()["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise DescribeError(f"{self.name}: stopped with length")
+            message = choice["message"]
+            calls = message.get("tool_calls")
+            if calls:
+                text = calls[0]["function"]["arguments"]
+            else:
+                text = FENCE.sub("", message["content"] or "")
+            return Description.model_validate_json(text)
         except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as err:
             raise DescribeError(f"{self.name}: {type(err).__name__}: {err}") from err
 
