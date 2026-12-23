@@ -34,7 +34,11 @@ def overview(db: Db) -> schemas.Overview:
         to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],
         last_24_hours=ev.counts_since(db, datetime.now(UTC) - timedelta(hours=24)),
         notable=present.events(db, ev.notable(db, 12)),
-        scenes=[w.name for w in alerts.watches(db, enabled_only=True) if w.scene_on],
+        scenes=[
+            w.name
+            for w in alerts.watches(db, enabled_only=True)
+            if w.kind == "scene" and w.scene_on
+        ],
         last_event_at=latest[0].occurred_at if latest else None,
     )
 

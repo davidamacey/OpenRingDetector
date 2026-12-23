@@ -24,6 +24,7 @@ router = APIRouter()
 open_router = APIRouter(tags=["session"])
 
 TRY_FRAMES = 3000
+SCENE_QUESTION = ("kind", "prompt", "contrast", "threshold")
 
 
 @open_router.get("/session")
@@ -72,7 +73,11 @@ def add_watch(new: schemas.WatchEdit, db: Db) -> schemas.WatchOut:
 def edit_watch(uuid: UUID, edit: schemas.WatchEdit, db: Db) -> schemas.WatchOut:
     _check(edit)
     watch = found(alerts.get_watch(db, uuid), "alert", uuid)
-    for key, value in edit.model_dump().items():
+    values = edit.model_dump()
+    # "True now" belongs to the old question; the new one starts from false.
+    if any(values[k] != getattr(watch, k) for k in SCENE_QUESTION):
+        watch.scene_on = False
+    for key, value in values.items():
         setattr(watch, key, value)
     return _save(db, watch)
 

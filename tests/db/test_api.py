@@ -12,7 +12,7 @@ from pydantic import SecretStr
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
-from ring_detector.db.models import Event, Subject, Visit
+from ring_detector.db.models import Event, Subject, Visit, Watch
 from ring_detector.db.session import session_scope
 from ring_detector.services.storage import Archive
 
@@ -277,3 +277,34 @@ def test_system_checklist(client: TestClient, config: Settings) -> None:
     assert checks()["access"]["state"] == "off"
     config.api_token = SecretStr("full")
     assert client.get("/api/system", headers={"Authorization": "Bearer full"}).status_code == 200
+
+
+def test_a_changed_scene_alert_starts_over(client: TestClient) -> None:
+    new = {"name": "Snow", "kind": "scene", "prompt": "a photo of snow"}
+    uuid = client.post("/api/watches", json=new).json()["uuid"]
+    url = f"/api/watches/{uuid}"
+
+    def turn_on() -> None:
+        with session_scope() as db:
+            db.query(Watch).filter(Watch.uuid == uuid).one().scene_on = True
+
+    def scenes() -> list[str]:
+        return client.get("/api/overview").json()["scenes"]
+
+    turn_on()
+    assert client.put(url, json=new | {"cooldown_minutes": 60}).json()["scene_on"] is True
+    assert client.put(url, json=new | {"name": "Snowfall"}).json()["scene_on"] is True
+    new["name"] = "Snowfall"
+    assert (
+        client.put(url, json=new | {"prompt": "a photo of deep snow"}).json()["scene_on"] is False
+    )
+    turn_on()
+    assert client.put(url, json=new | {"threshold": 0.6}).json()["scene_on"] is False
+    turn_on()
+    assert client.put(url, json=new | {"contrast": ["rain"]}).json()["scene_on"] is False
+    turn_on()
+    assert scenes() == ["Snowfall"]
+    changed = client.put(url, json=new | {"kind": "object", "label": "snow"}).json()
+    assert changed["scene_on"] is False
+    turn_on()
+    assert scenes() == []
