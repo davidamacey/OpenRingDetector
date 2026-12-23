@@ -75,12 +75,21 @@
     busy = false;
   }
 
+  // Tried clips belong to the words they were tried with; an answer to older words is dropped.
+  let tried = 0;
+  function untried() {
+    tried++;
+    hits = undefined;
+  }
+
   const tryIt = () =>
     run(async () => {
+      const mine = ++tried;
       const kind = mode === 'scene' ? ('scene' as const) : ('object' as const);
-      hits = await unwrap(
+      const found = await unwrap(
         api.POST('/api/watches/try', { body: { kind, prompt: form.prompt, contrast } })
       );
+      if (mine === tried) hits = found;
     });
 
   const save = () =>
@@ -120,7 +129,7 @@
       value={mode}
       onchange={(value) => {
         mode = value;
-        hits = undefined;
+        untried();
       }}
     />
   {/if}
@@ -151,6 +160,7 @@
           ? 'a photo of a yard covered in snow'
           : 'a photo of a delivery van'}
         bind:value={form.prompt}
+        oninput={untried}
       />
       <p class="mt-1 text-meta text-fg-2">
         {mode === 'scene'
@@ -167,7 +177,8 @@
         rows="3"
         aria-label="What it usually looks like instead, one per line"
         placeholder="a photo of a yard with no snow"
-        bind:value={form.contrast}></textarea>
+        bind:value={form.contrast}
+        oninput={untried}></textarea>
     </details>
     <div>
       <button type="button" class="btn" disabled={busy || form.prompt.length < 3} onclick={tryIt}>
