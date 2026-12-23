@@ -358,6 +358,22 @@ def neighbour_visits(db: Session, visit: Visit) -> tuple[UUID | None, UUID | Non
     return db.scalar(before), db.scalar(after)
 
 
+def visits_of_at(db: Session, subject_ids: list[int], at: datetime) -> list[Visit]:
+    """The visits of these subjects that were going on at this time."""
+    return list(
+        db.scalars(
+            select(Visit)
+            .where(
+                Visit.subject_id.in_(subject_ids),
+                Visit.arrived_at <= at,
+                or_(Visit.departed_at.is_(None), Visit.departed_at >= at),
+            )
+            .options(joinedload(Visit.subject))
+            .order_by(Visit.arrived_at, Visit.id)
+        )
+    )
+
+
 def get_visit(db: Session, uuid: UUID) -> Visit | None:
     return db.scalar(
         select(Visit)

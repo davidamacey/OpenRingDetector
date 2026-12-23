@@ -848,6 +848,18 @@ export interface components {
             describe_status: "none" | "pending" | "done" | "failed";
             /** Frames */
             frames: components["schemas"]["FrameOut"][];
+            /**
+             * Visits
+             * @description Visits of those seen in the clip that were going on at its time
+             */
+            visits: components["schemas"]["VisitSpan"][];
+            /**
+             * Previous
+             * @description The clip before this one on the same day
+             */
+            previous: string | null;
+            /** Next */
+            next: string | null;
         };
         /** EventEdit */
         EventEdit: {

@@ -3398,6 +3398,39 @@
             },
             "type": "array",
             "title": "Frames"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/VisitSpan"
+            },
+            "type": "array",
+            "title": "Visits",
+            "description": "Visits of those seen in the clip that were going on at its time"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous",
+            "description": "The clip before this one on the same day"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
           }
         },
         "type": "object",
@@ -3425,7 +3458,10 @@
           "ring_description",
           "described_by",
           "describe_status",
-          "frames"
+          "frames",
+          "visits",
+          "previous",
+          "next"
         ],
         "title": "EventDetail"
       },

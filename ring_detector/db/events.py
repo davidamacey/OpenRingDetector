@@ -348,6 +348,22 @@ def subject_names(db: Session, event_ids: list[int]) -> dict[int, list[str]]:
     return names
 
 
+def neighbours(
+    db: Session, event: Event, since: datetime, until: datetime
+) -> tuple[UUID | None, UUID | None]:
+    """The clips before and after this one, within this time."""
+    this = tuple_(event.occurred_at, event.id)
+    key = tuple_(Event.occurred_at, Event.id)
+    near = (
+        select(Event.uuid)
+        .where(Event.occurred_at >= since, Event.occurred_at < until, Event.status != "pending")
+        .limit(1)
+    )
+    before = near.where(key < this).order_by(Event.occurred_at.desc(), Event.id.desc())
+    after = near.where(key > this).order_by(Event.occurred_at, Event.id)
+    return db.scalar(before), db.scalar(after)
+
+
 def clips_between(
     db: Session,
     camera_id: int,

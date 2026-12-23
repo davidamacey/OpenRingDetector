@@ -15,7 +15,7 @@ from alembic import command
 from ring_detector.db import activity, alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
-from ring_detector.db.models import Detection, Visit, Watch
+from ring_detector.db.models import Detection, Event, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
 from tests.conftest import recreate_database
 
@@ -197,6 +197,16 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "clips of a visit": (
         lambda db: ev.clips_between(db, 1, 1, NOW - timedelta(hours=2), NOW, 201),
         # A home has a camera or two, so the camera is a filter within the visit's hours.
+        "ix_events_occurred_at_id",
+    ),
+    "visits going on in a clip": (
+        lambda db: people.visits_of_at(db, [1, 2], NOW),
+        "visits_.*subject|ix_visits_arrived_at_id",
+    ),
+    "clips beside a clip": (
+        lambda db: ev.neighbours(
+            db, Event(id=1, occurred_at=NOW), NOW - timedelta(days=1), NOW + timedelta(days=1)
+        ),
         "ix_events_occurred_at_id",
     ),
     "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),

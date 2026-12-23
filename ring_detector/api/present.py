@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import cast
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session
 
@@ -15,6 +16,7 @@ from ring_detector.config import get_settings
 from ring_detector.db import events as ev
 from ring_detector.db import people
 from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
+from ring_detector.services.days import day_bounds
 
 
 def camera(c: Camera) -> s.CameraOut:
@@ -159,10 +161,16 @@ def detection(d: Detection) -> s.DetectionOut:
     )
 
 
-def event_detail(db: Session, e: Event) -> s.EventDetail:
+def event_detail(db: Session, e: Event, tz: ZoneInfo) -> s.EventDetail:
     [base] = events(db, [e])
+    seen = sorted({d.subject_id for f in e.frames for d in f.detections if d.subject_id})
+    visits = people.visits_of_at(db, seen, e.occurred_at) if seen else []
+    previous, after = ev.neighbours(db, e, *day_bounds(e.occurred_at.astimezone(tz).date(), tz))
     return s.EventDetail(
         **base.model_dump(),
+        visits=[visit_span(v) for v in visits],
+        previous=previous,
+        next=after,
         error=e.error,
         ring_description=e.ring_description,
         described_by=e.described_by,

@@ -89,12 +89,26 @@ class FrameOut(Out):
     detections: list[DetectionOut]
 
 
+class VisitSpan(BaseModel):
+    uuid: UUID
+    subject: str
+    subject_uuid: UUID
+    arrived_at: datetime
+    departed_at: datetime | None
+    paid: bool
+
+
 class EventDetail(EventOut):
     error: str | None
     ring_description: str | None
     described_by: str | None
     describe_status: Literal["none", "pending", "done", "failed"]
     frames: list[FrameOut]
+    visits: list[VisitSpan] = Field(
+        description="Visits of those seen in the clip that were going on at its time"
+    )
+    previous: UUID | None = Field(description="The clip before this one on the same day")
+    next: UUID | None
 
 
 class EventEdit(BaseModel):
@@ -250,15 +264,6 @@ class Mark(BaseModel):
     subjects: list[str]
     has_poster: bool
     duration_s: float | None
-
-
-class VisitSpan(BaseModel):
-    uuid: UUID
-    subject: str
-    subject_uuid: UUID
-    arrived_at: datetime
-    departed_at: datetime | None
-    paid: bool
 
 
 class DayActivity(BaseModel):

@@ -825,3 +825,28 @@ def test_no_habits_are_told_from_two_visits(client: TestClient) -> None:
         None,
     )
     assert client.get(f"/api/subjects/{uuid}").json()["visits_this_week"] == 1
+
+
+def test_a_clip_knows_its_visits_and_the_clips_beside_it(client: TestClient) -> None:
+    midnight = datetime(2026, 3, 10, 4, tzinfo=UTC)
+    with session_scope() as db:
+        her, other, gone = known(db, "Alfa"), known(db, "Bravo"), known(db, "Charlie")
+        record(db, midnight - timedelta(seconds=1))
+        first = record(db, midnight, category="quiet")
+        shown = record(db, NOON, her, gone, camera="Side")
+        record(db, NOON + timedelta(minutes=1), status="pending")
+        last = record(db, NOON + timedelta(minutes=2))
+        record(db, midnight + timedelta(days=1))
+        hers = stay(db, her, NOON - timedelta(minutes=10), minutes=None)
+        stay(db, other, NOON - timedelta(minutes=10))  # there, but not in this clip
+        stay(db, gone, NOON - timedelta(days=1))  # in the clip, after its visit
+        uuids = [str(e.uuid) for e in (first, shown, last)]
+        visit = str(hers.uuid)
+
+    def detail(uuid: str) -> tuple[str | None, str | None, list[str]]:
+        found = client.get(f"/api/events/{uuid}").json()
+        return found["previous"], found["next"], [v["uuid"] for v in found["visits"]]
+
+    assert detail(uuids[0]) == (None, uuids[1], [])
+    assert detail(uuids[1]) == (uuids[0], uuids[2], [visit])
+    assert detail(uuids[2]) == (uuids[1], None, [])
