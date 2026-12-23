@@ -348,8 +348,8 @@ def test_a_new_sign_in_is_used_within_ten_seconds(
     worker: Worker, ring: Ring, monkeypatch: pytest.MonkeyPatch, before: str
 ) -> None:
     faster = 10
-    repeat, pause, connect = worker._repeat, worker._pause, ring.connect
-    connected = asyncio.Event()
+    repeat, pause, connect, listen = worker._repeat, worker._pause, ring.connect, ring.listen
+    connected, first_try = asyncio.Event(), asyncio.Event()
 
     async def only_ring(name: str, step: Any, every: float) -> None:
         if name in ("ring", "sign-in"):
@@ -359,12 +359,23 @@ def test_a_new_sign_in_is_used_within_ten_seconds(
         await pause(seconds / faster, wake)
 
     async def watched_connect() -> None:
-        await connect()
+        try:
+            await connect()
+        finally:
+            if before != "still connected":
+                first_try.set()
         connected.set()
+
+    async def watched_listen(on_event: object) -> bool:
+        started = await listen(on_event)
+        first_try.set()
+        return started
 
     async def go() -> None:
         running = asyncio.create_task(worker.run())
-        await asyncio.sleep(1 / faster)
+        # The first connection, however long its database writes take on a busy machine.
+        async with asyncio.timeout(10):
+            await first_try.wait()
         assert ring.listening == (before == "still connected")
         connected.clear()
         ring.trouble, ring.new_sign_in = None, True
@@ -374,6 +385,7 @@ def test_a_new_sign_in_is_used_within_ten_seconds(
         await running
 
     monkeypatch.setattr(ring, "connect", watched_connect)
+    monkeypatch.setattr(ring, "listen", watched_listen)
     monkeypatch.setattr(worker, "_repeat", only_ring)
     monkeypatch.setattr(worker, "_pause", short_pause)
     worker._connected.clear()
