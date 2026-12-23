@@ -111,7 +111,7 @@ python3 -m venv .venv
 .venv/bin/pre-commit run --all-files --hook-stage pre-push
 ```
 
-See [Development](docs-site/docs/developer-guide/development.md), the [design](docs/design/v3_plan.md), the [research notes](docs/research/README.md) and [CLAUDE.md](CLAUDE.md).
+See [Development](docs-site/docs/developer-guide/development.md), [Releasing](docs-site/docs/development/releasing.md), the [design](docs/design/v3_plan.md), the [research notes](docs/research/README.md) and [CLAUDE.md](CLAUDE.md).
 
 ## Contributing
 
