@@ -12,6 +12,7 @@ import os
 import signal
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from typing import Any
 
 from ring_doorbell import RingError
@@ -21,10 +22,10 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Event
 from ring_detector.db.session import session_scope
-from ring_detector.ring_client import NotSignedIn, RingAccount, RingMoment
+from ring_detector.ring_client import READY, NotSignedIn, RingAccount, RingMoment
 from ring_detector.services import describe as desc
 from ring_detector.services import notify
-from ring_detector.services.analysis import Analysis, Analyzer
+from ring_detector.services.analysis import Analysis, Analyzer, Known
 from ring_detector.services.pipeline import Pipeline, apply_retention
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Look
@@ -39,9 +40,11 @@ KEEP_FETCHING = timedelta(hours=24)
 LOST_CONTACT = timedelta(hours=6)
 STUCK_S = 1800  # no step takes this long
 MAX_DESCRIPTIONS = 8  # over half a day
+DESCRIBER_REST = timedelta(seconds=60)
 KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(days=14)  # a new install shows the last two weeks; old news is not sent
-LONGEST_LOOK_BACK = FIRST_LOOK_BACK
+PREPARING = timedelta(hours=1)  # the longest wait while Ring says it prepares a clip
+RING_PICTURE = "ring.jpg"
 HISTORY_OVERLAP = timedelta(hours=1)
 
 
@@ -68,6 +71,8 @@ class Worker:
         # Ring may know of clips that are not in the database yet.
         self._behind = True
         self._read_until: datetime | None = None  # the history is complete up to here
+        self._describer_back_at = now()
+        self._describer_state: str | None = None
 
     # --- Running ---
 
@@ -220,10 +225,16 @@ class Worker:
             cameras = await self._account.refresh()
             await asyncio.to_thread(self._sync_cameras)
             started = now()
-            since = max(self._read_until - HISTORY_OVERLAP, started - LONGEST_LOOK_BACK)
+            since = max(self._read_until - HISTORY_OVERLAP, started - FIRST_LOOK_BACK)
+            asked = await asyncio.to_thread(self._history_asked)
+            if asked:
+                since = min(since, datetime.fromisoformat(asked))
             # All of it before the first is worked on, so that visits are followed in order.
             moments = [m for c in cameras for m in await self._account.history(c.ring_id, since)]
             new = await asyncio.to_thread(self._ingest, moments)
+            await asyncio.to_thread(self._save, "history", {"until": started.isoformat()})
+            if asked:
+                await asyncio.to_thread(self._history_answered, asked, new)
             self._read_until, self._behind = started, False
             if new:
                 log.info("%d event(s) found in the history", new)
@@ -235,9 +246,26 @@ class Worker:
             await self._account.close()
         return False
 
-    def _last_known(self) -> datetime:
+    def _history_asked(self) -> str | None:
+        """How far back the owner asked to read (`ringd history`), not read yet."""
         with session_scope() as db:
-            return min(ev.newest_from_ring(db) or now(), now() - FIRST_LOOK_BACK)
+            asked = alerts.get_state(db, "history_request")
+            return asked.value.get("since") if asked else None
+
+    def _history_answered(self, since: str, found: int) -> None:
+        log.info("Read Ring's history back to %s as asked: %d new event(s)", since, found)
+        with session_scope() as db:
+            asked = alerts.get_state(db, "history_request")
+            if asked and asked.value.get("since") == since:  # not asked again meanwhile
+                alerts.set_state(db, "history_request", {"read_back_to": since, "found": found})
+
+    def _last_known(self) -> datetime:
+        """The mark survives a restart: a push may have brought a newer event across a gap."""
+        with session_scope() as db:
+            mark = alerts.get_state(db, "history")
+            if mark:
+                return datetime.fromisoformat(mark.value["until"])
+            return ev.newest_from_ring(db) or now() - FIRST_LOOK_BACK
 
     # --- Events ---
 
@@ -264,46 +292,83 @@ class Worker:
             return ev.claim_next(db, now(), HOLD)
 
     async def _fetch(self, event: Event) -> bool:
-        """Saves the clip. Ring needs up to a minute or two after the motion to prepare it."""
+        """Saves the clip, or ends the event on a picture when no clip comes.
+
+        Ring prepares a clip for a while after the motion; its history says when it is ready.
+        """
         ring_id, ring_event = event.camera.ring_id, event.ring_event_id
         if ring_id is None or ring_event is None:
             raise ClipError("this event has no recording")
-        give_up = event.occurred_at + timedelta(minutes=self._settings.clip_wait_minutes)
-        why = "Ring has none"
+        wait, why = timedelta(minutes=self._settings.clip_wait_minutes), "Ring has none"
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=5)
-            if self._account.has_recordings(ring_id):
-                data = await self._account.clip(ring_id, ring_event)
-                if data:
-                    await asyncio.to_thread(self._save_clip, event, data)
+            found = await self._account.recording(ring_id, ring_event)
+            if found and found.picture_url and event.poster_frame_id is None:
+                await self._ring_picture(event, found.picture_url)
+            if not self._account.has_recordings(ring_id):
+                wait, why = timedelta(0), "no Ring subscription"
+            elif found and found.status == READY:
+                path = self._archive.clip(event.camera.name, event.occurred_at, event.uuid)
+                size = await self._account.clip(ring_id, ring_event, self._archive.path(path))
+                if size:
+                    await asyncio.to_thread(self._clip_saved, event, path, size)
                     return True
-            else:
-                give_up, why = now(), "no Ring subscription"
+            elif found and found.status:
+                wait, why = PREPARING, f"Ring was still preparing it ({found.status})"
         except (RingError, OSError) as err:  # OSError: no connection yet, or a full disk
             # That says nothing about the clip, so it waits. The claim ends in ten minutes.
             if now() - event.created_at > KEEP_FETCHING:
                 raise ClipError(f"no recording: {err or 'not connected to Ring'}") from err
-            if now() < give_up or not self._connected.is_set():
+            if now() < event.occurred_at + wait or not self._connected.is_set():
                 await asyncio.to_thread(self._retry_later, event)
             return False
-        if now() < give_up or event.attempts < 4:
+        if now() < event.occurred_at + wait:
             await asyncio.to_thread(self._retry_later, event)
             return False
-        if now() - event.occurred_at < timedelta(minutes=self._settings.clip_wait_minutes + 5):
-            data = None
-            with contextlib.suppress(RingError, OSError):
-                data = await self._account.snapshot(ring_id)
-            if data:
-                await asyncio.to_thread(self._analyze_snapshot_event, event, data)
-                return False
-        raise ClipError(f"no recording: {why}")
+        await self._picture_only(event, ring_id, why)
+        return False
 
-    def _save_clip(self, event: Event, data: bytes) -> None:
-        path = self._archive.clip(event.camera.name, event.occurred_at, event.uuid)
-        self._archive.write(path, data)
+    async def _ring_picture(self, event: Event, url: str) -> None:
+        """Ring's own picture of the event, shown until the clip is analysed."""
+        path = self._picture_path(event)
+        try:
+            saved = await self._account.picture(url, self._archive.path(path))
+        except RingError as err:
+            log.warning("No picture of event %s from Ring: %s", event.uuid, err)
+            return
+        if saved:
+            event.poster_frame_id = await asyncio.to_thread(self._show_picture, event, path)
+
+    def _picture_path(self, event: Event) -> str:
+        return str(
+            PurePosixPath(self._archive.frame(event.occurred_at, event.uuid, 0)).parent
+            / RING_PICTURE
+        )
+
+    def _show_picture(self, event: Event, path: str) -> int:
+        # The frame needs its vector; matching waits for the full analysis.
+        [seen] = self._analyzer.snapshot(self._archive.path(path), Known()).frames
+        height, width = seen.image.shape[:2]
+        with session_scope() as db:
+            return ev.show_picture(db, event.id, path, width, height, seen.embedding)
+
+    async def _picture_only(self, event: Event, ring_id: int, why: str) -> None:
+        path = self._picture_path(event)
+        if event.poster_frame_id is None:
+            data = None
+            fresh = timedelta(minutes=self._settings.clip_wait_minutes + 5)
+            if now() - event.occurred_at < fresh:
+                with contextlib.suppress(RingError, OSError):
+                    data = await self._account.snapshot(ring_id)
+            if not data:
+                raise ClipError(f"no recording ({why}) and no picture")
+            await asyncio.to_thread(self._archive.write, path, data)
+        await asyncio.to_thread(self._analyze_picture, event, path)
+
+    def _clip_saved(self, event: Event, path: str, size: int) -> None:
         with session_scope() as db:
             for row in (event, db.get_one(Event, event.id)):
-                row.clip_path, row.clip_bytes = path, len(data)
+                row.clip_path, row.clip_bytes = path, size
                 row.attempts = 0  # from here they count analyses
 
     def _retry_later(self, event: Event) -> None:
@@ -324,16 +389,18 @@ class Worker:
         self._record(event, analysis)
         log.info("%s: %s in %.1f s", event.uuid, analysis.labels, (now() - started).total_seconds())
 
-    def _analyze_snapshot_event(self, event: Event, data: bytes) -> None:
-        path = self._archive.snapshot(event.camera.uuid)
-        self._archive.write(path, data)
+    def _analyze_picture(self, event: Event, path: str) -> None:
         with session_scope() as db:
             known = people.load_known(db)
         self._record(event, self._analyzer.snapshot(self._archive.path(path), known))
+        self._archive.remove(path)  # a live snapshot has no frame of its own yet
 
     def _record(self, event: Event, analysis: Analysis) -> None:
         with session_scope() as db:
+            early = ev.drop_frames(db, event.id)  # Ring's picture, until now
             self._pipeline.record(db, db.get_one(Event, event.id), analysis, self._analyzer.text)
+        for path in early:
+            self._archive.remove(path)
 
     # --- Descriptions and notifications ---
 
@@ -341,6 +408,8 @@ class Worker:
         return bool(self._providers) and await asyncio.to_thread(self._describe)
 
     def _describe(self) -> bool:
+        if now() < self._describer_back_at:
+            return False
         with session_scope() as db:
             event = ev.next_to_describe(db, now())
             if event is None:
@@ -348,15 +417,36 @@ class Worker:
             sheet, notes = self._pipeline.sheet(event), self._pipeline.notes(db, event)
         answer: tuple[desc.Description, str] | None = None
         if sheet:
-            with contextlib.suppress(desc.DescribeError):
+            try:
                 answer = desc.describe(self._providers, sheet, notes)
+            except desc.Unavailable as err:
+                self._describer_away(event, str(err))
+                return False
+            except desc.DescribeError:
+                pass  # about this clip: its tries count
         with session_scope() as db:
             row = db.get_one(Event, event.id)
             if answer:
                 self._pipeline.described(db, row, *answer)
             elif not sheet or row.attempts >= MAX_DESCRIPTIONS:
                 row.describe_status = "failed"
+        if answer:
+            self._describer_is("ok", {"state": "ok"})
         return True
+
+    def _describer_away(self, event: Event, why: str) -> None:
+        """A model that is down says nothing about the clip, which waits with all its tries."""
+        self._describer_back_at = now() + DESCRIBER_REST
+        with session_scope() as db:
+            row = db.get_one(Event, event.id)
+            row.attempts, row.next_try_at = row.attempts - 1, now()
+        state = {"state": "waiting", "detail": why[:500], "since": now().isoformat()}
+        self._describer_is("waiting", state)
+
+    def _describer_is(self, state: str, value: dict[str, Any]) -> None:
+        if self._describer_state != state:
+            self._save("describer", value)
+            self._describer_state = state
 
     async def _next_notification(self) -> bool:
         return await asyncio.to_thread(self._send_one)

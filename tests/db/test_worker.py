@@ -5,22 +5,26 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 from ring_doorbell import RingError
 from sqlalchemy import select
 
+from ring_detector import cli
 from ring_detector import worker as module
 from ring_detector.config import Settings
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
-from ring_detector.db.models import Event, Notification, Subject
+from ring_detector.db.models import Event, Frame, Notification, Subject
 from ring_detector.db.session import session_scope
-from ring_detector.ring_client import NotSignedIn, RingCamera, RingMoment
+from ring_detector.ring_client import READY, NotSignedIn, RingCamera, RingMoment, RingRecording
 from ring_detector.services import notify
 from ring_detector.services.analysis import Analysis
-from ring_detector.services.describe import DescribeError, Description
+from ring_detector.services.describe import DescribeError, Description, Unavailable
 from ring_detector.worker import Worker
 
 from .conftest import Words, clip, thing, vehicle
@@ -47,6 +51,10 @@ class Models:
     def __init__(self, settings: Settings) -> None: ...
 
     def clip(self, *_: Any) -> Analysis:
+        return clip([thing("person")], [thing("person")])
+
+    def snapshot(self, path: Path, *_: Any) -> Analysis:
+        assert cv2.imread(str(path)) is not None
         return clip([thing("person")])
 
 
@@ -60,6 +68,7 @@ class Ring:
         self.since: datetime | None = None
         self.listening = False
         self.new_sign_in = False
+        self.recorded: RingRecording | None = RingRecording(READY, None)
 
     def _ask(self) -> None:
         if self.trouble:
@@ -95,9 +104,22 @@ class Ring:
     def has_recordings(self, ring_id: int) -> bool:
         return True
 
-    async def clip(self, ring_id: int, event_id: int) -> bytes:
+    async def recording(self, ring_id: int, event_id: int) -> RingRecording | None:
         self._ask()
-        return b"video"
+        return self.recorded
+
+    async def clip(self, ring_id: int, event_id: int, target: Path) -> int | None:
+        self._ask()
+        if not self.recorded or self.recorded.status != READY:
+            return None  # Ring answers 404
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"video")
+        return 5
+
+    async def picture(self, url: str, target: Path) -> bool:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(cv2.imencode(".jpg", np.zeros((40, 80, 3), np.uint8))[1].tobytes())
+        return True
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         self._ask()
@@ -187,6 +209,47 @@ def test_a_clip_that_waited_for_the_connection_survives_a_first_error(
     assert status() == "done"
 
 
+def _frames() -> list[str]:
+    with session_scope() as db:
+        return [p or "" for p in db.scalars(select(Frame.path).order_by(Frame.t_s))]
+
+
+def test_a_clip_ring_is_still_preparing_is_waited_for(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.recorded = RingRecording("processing", "https://cdn.test/7.jpg")
+    minutes_pass(worker, clock, 40)
+    assert status() == "pending"
+    assert [p.rsplit("/", 1)[1] for p in _frames()] == ["ring.jpg"]  # Ring's picture, early
+    ring.recorded = RingRecording(READY, "https://cdn.test/7.jpg")
+    minutes_pass(worker, clock, 1)
+    assert status() == "done"
+    assert len(_frames()) == 2  # the clip's frames take the place of Ring's picture
+    assert not any(worker._archive.root.rglob("ring.jpg"))
+
+
+def test_an_event_without_a_recording_ends_on_ring_s_picture(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.recorded = RingRecording(None, "https://cdn.test/7.jpg")
+    minutes_pass(worker, clock, 30)
+    assert status() == "done"
+    assert len(_frames()) == 1
+    with session_scope() as db:
+        assert db.scalars(select(Event.labels)).one() == {"person": 1}
+
+
+def test_an_event_without_a_recording_or_a_picture_fails(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.recorded = None
+    minutes_pass(worker, clock, 30)
+    assert status() == "failed"
+
+
 def test_a_clip_that_kills_the_worker_is_given_up(worker: Worker, clock: Clock) -> None:
     motion(clock)
     with session_scope() as db:
@@ -205,11 +268,24 @@ def test_the_history_is_read_back_to_the_last_known_event(
     ring.moments = [RingMoment(1, 8, "motion", clock.at - timedelta(hours=70))]
     asyncio.run(worker._read_history())
     assert ring.since
-    assert ring.since <= clock.at - timedelta(days=5)
+    last_known = clock.at - timedelta(days=5, minutes=1)
+    assert last_known - timedelta(hours=2) < ring.since <= last_known
     with session_scope() as db:
         assert ev.pending_count(db) == 2
     asyncio.run(worker._read_history())
     assert ring.since > clock.at - timedelta(hours=2)
+
+
+def test_a_restart_reads_only_what_it_has_not_read(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since <= clock.at - module.FIRST_LOOK_BACK  # a new install
+    clock.forward(hours=1)
+    worker._read_until = None  # the process started again
+    asyncio.run(worker._read_history())
+    assert ring.since >= clock.at - timedelta(hours=2, minutes=1)
 
 
 def test_the_history_is_read_as_soon_as_someone_signs_in(
@@ -458,3 +534,108 @@ def test_an_alert_waits_out_a_long_outage(
     assert worker._send_one()
     with session_scope() as db:
         assert db.scalars(select(Notification.status)).one() == "sent"
+
+
+class Vision:
+    name = "vision"
+
+    def __init__(self, trouble: Exception | None) -> None:
+        self.trouble = trouble
+        self.asked = 0
+
+    def describe(self, sheet: bytes, notes: str) -> Description:
+        self.asked += 1
+        if self.trouble:
+            raise self.trouble
+        return Description(summary="A person.", incident="none", incident_reason="")
+
+
+def _to_describe(worker: Worker, happen: Callable[..., Event], trouble: Exception) -> Vision:
+    vision = Vision(trouble)
+    worker._providers = [vision]
+    with session_scope() as db:
+        happen(db, 60, clip([thing("person")])).describe_status = "pending"
+    return vision
+
+
+def _described() -> tuple[str, int]:
+    with session_scope() as db:
+        event = db.scalars(select(Event)).one()
+        return event.describe_status, event.attempts
+
+
+def test_a_vision_model_that_is_away_costs_no_tries(
+    worker: Worker, clock: Clock, happen: Callable[..., Event]
+) -> None:
+    vision = _to_describe(worker, happen, Unavailable("connection refused"))
+    clock.forward(minutes=1)
+    for _ in range(20):
+        worker._describe()
+        clock.forward(seconds=30)
+        worker._describe()  # it rests a minute
+        clock.forward(seconds=31)
+    assert vision.asked == 20
+    assert _described() == ("pending", 0)
+    with session_scope() as db:
+        state = alerts.get_state(db, "describer")
+        assert state
+        assert state.value["state"] == "waiting"
+    vision.trouble = None
+    worker._describe()
+    assert _described()[0] == "done"
+    with session_scope() as db:
+        state = alerts.get_state(db, "describer")
+        assert state
+        assert state.value == {"state": "ok"}
+
+
+def test_a_clip_the_vision_model_cannot_read_is_given_up(
+    worker: Worker, clock: Clock, happen: Callable[..., Event]
+) -> None:
+    _to_describe(worker, happen, DescribeError("broken JSON"))
+    for _ in range(module.MAX_DESCRIPTIONS):
+        clock.forward(hours=5)
+        worker._describe()
+    assert _described()[0] == "failed"
+
+
+def test_two_workers_do_not_describe_the_same_clip(
+    worker: Worker, happen: Callable[..., Event]
+) -> None:
+    with session_scope() as db:
+        for minutes in (10, 20):
+            happen(db, minutes, clip([thing("person")])).describe_status = "pending"
+    with session_scope() as first, session_scope() as second:
+        taken = ev.next_to_describe(first, datetime.now(UTC) + timedelta(minutes=1))
+        other = ev.next_to_describe(second, datetime.now(UTC) + timedelta(minutes=1))
+        assert taken
+        assert other
+        assert taken.id != other.id
+
+
+def _ringd(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
+    monkeypatch.setattr("sys.argv", ["ringd", *args])
+    cli.main()
+
+
+def test_the_owner_can_read_further_back_in_the_history(
+    worker: Worker, ring: Ring, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asyncio.run(worker._read_history())
+    _ringd(monkeypatch, "history", "--days", "90")
+    ring.moments = [RingMoment(1, 8, "motion", clock.at - timedelta(days=80))]
+    asyncio.run(worker._read_history())
+    assert ring.since
+    assert ring.since < clock.at - timedelta(days=90) + timedelta(minutes=1)
+    with session_scope() as db:
+        assert ev.pending_count(db) == 1
+    asyncio.run(worker._read_history())
+    assert ring.since > clock.at - timedelta(hours=2)  # asked once
+
+
+@pytest.mark.parametrize("days", ["0", "181"])
+def test_the_history_goes_back_at_most_half_a_year(
+    monkeypatch: pytest.MonkeyPatch, days: str
+) -> None:
+    with pytest.raises(SystemExit):
+        _ringd(monkeypatch, "history", "--days", days)
