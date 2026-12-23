@@ -56,7 +56,7 @@ def upgrade() -> None:
     op.create_index(op.f("ix_summaries_ends_at"), "summaries", ["ends_at"])
     # summaries.pending and next_to_write.
     op.create_index(
-        "ix_summaries_queue",
+        op.f("ix_summaries_queue"),
         "summaries",
         ["ends_at"],
         postgresql_where=sa.text("status = 'pending'"),
@@ -75,7 +75,7 @@ def upgrade() -> None:
         ),
     )
     # events.search. Built in the upgrade's transaction: the app is not serving while it runs.
-    op.create_index("ix_events_words", "events", ["words"], postgresql_using="gin")
+    op.create_index(op.f("ix_events_words"), "events", ["words"], postgresql_using="gin")
     op.add_column("notifications", sa.Column("replaces", sa.Uuid(), nullable=True))
 
 

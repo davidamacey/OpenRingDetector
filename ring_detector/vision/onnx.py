@@ -11,6 +11,10 @@ from ring_detector.config import Settings
 
 log = logging.getLogger(__name__)
 
+CUDA = "CUDAExecutionProvider"
+# The provider each model that can use a graphics card really got. The worker reports it.
+opened: dict[str, str] = {}
+
 
 class ModelMissing(Exception):
     """A model file is not on disk, or is not the expected one."""
@@ -25,8 +29,11 @@ def open_model(settings: Settings, name: str, *, gpu: bool = True) -> ort.Infere
     providers = ["CPUExecutionProvider"]
     if gpu and settings.onnx_device == "cuda":
         ort.preload_dlls(directory="")  # the CUDA libraries that pip installed
-        providers.insert(0, "CUDAExecutionProvider")
+        providers.insert(0, CUDA)
     session = ort.InferenceSession(str(path), options, providers=providers)
-    if session.get_providers()[0] != providers[0]:
+    got = session.get_providers()[0]
+    if gpu:
+        opened[name] = got
+    if got != providers[0]:
         log.warning("%s runs on the processor: the graphics card could not be used", name)
     return session

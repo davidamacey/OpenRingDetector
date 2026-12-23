@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ring_detector.config import get_settings
+from ring_detector.services.days import now
 
 MAX_HISTORY_DAYS = 180
 
@@ -108,7 +109,7 @@ def _ask_history(days: int) -> None:
     from ring_detector.db import alerts
     from ring_detector.db.session import session_scope
 
-    since = datetime.now(UTC) - timedelta(days=days)
+    since = now() - timedelta(days=days)
     with session_scope() as db:
         alerts.set_state(db, "history_request", {"since": since.isoformat()})
     sys.stdout.write(
@@ -122,7 +123,7 @@ def _resume() -> None:
     from ring_detector.db.session import session_scope
 
     with session_scope() as db:
-        n = ev.release_parked(db, datetime.now(UTC))
+        n = ev.release_parked(db, now())
     sys.stdout.write(
         f"{n} waiting event{'' if n == 1 else 's'} released. The worker takes new motion first, "
         "then the old clips at the backfill's pace; the System page shows how far it is.\n"

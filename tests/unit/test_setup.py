@@ -32,6 +32,7 @@ def test_a_topic_anyone_can_guess_is_not_done() -> None:
     assert status._notifications(settings()).state == "todo"
     guess = status._notifications(settings(ntfy_url="http://ntfy/ring_cam"))
     assert (guess.state, "NTFY_TOPIC" in guess.help) == ("todo", True)
+    assert "openssl rand -hex 16" in guess.help
     reachable = settings(ntfy_url="http://ntfy/k3v9x2", ntfy_base_url="https://ntfy.example")
     assert status._notifications(reachable).state == "ok"
 

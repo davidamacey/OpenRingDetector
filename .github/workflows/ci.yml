@@ -1,7 +1,7 @@
 # The same checks as a developer's machine (hooks, both stages), the Python unit and database tests, the
-# frontend and both images with a vulnerability gate. Actions are pinned by full commit SHA with the tag in
-# a comment (resolved with `gh api`), tools by release checksum. The model tests (tests/test_models.py)
-# need the downloaded ONNX files and run on the development machine.
+# frontend and the three images with a vulnerability gate. Actions are pinned by full commit SHA with the
+# tag in a comment (resolved with `gh api`), tools by release checksum. The model tests
+# (tests/test_models.py) need the downloaded ONNX files and run on the development machine.
 name: ci
 
 on:
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.12"
+          python-version: "3.13" # the runtime image's Python
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mypy_cache
@@ -148,3 +148,13 @@ jobs:
       # for yet are left out: nothing in the image can change them, and the next base digest picks up the fix.
       - name: Scan
         run: scripts/release/trivy_gate.sh --ignore-unfixed image "open-ring-detector-${{ matrix.name }}:ci"
+      - name: The image holds only what runs
+        if: matrix.name == 'api'
+        run: scripts/release/check_image_contents.sh open-ring-detector-api:ci
+      # The tree is the same for every image, so one leg of the matrix scans it.
+      - name: Scan the lock files
+        if: matrix.name == 'api'
+        run: scripts/release/trivy_gate.sh fs .
+      - name: Scan the Dockerfiles
+        if: matrix.name == 'api'
+        run: scripts/release/trivy_gate.sh config .

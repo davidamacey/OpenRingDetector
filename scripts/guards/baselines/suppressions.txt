@@ -1,11 +1,10 @@
 # key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
-frontend/src/lib/components/SubjectForm.svelte	1	adopted: existed when the guard landed; fix and run --tighten
-frontend/src/lib/components/WatchForm.svelte	1	adopted: existed when the guard landed; fix and run --tighten
-frontend/src/routes/events/[uuid]/+page.svelte	1	adopted: existed when the guard landed; fix and run --tighten
-ring_detector/services/analysis.py	2	adopted: existed when the guard landed; fix and run --tighten
-tests/db/conftest.py	1	adopted: existed when the guard landed; fix and run --tighten
-tests/db/test_api.py	1	adopted: existed when the guard landed; fix and run --tighten
-tests/db/test_schema.py	1	adopted: existed when the guard landed; fix and run --tighten
-tests/db/test_worker.py	3	adopted: existed when the guard landed; fix and run --tighten
-tests/unit/test_ring_client.py	1	adopted: existed when the guard landed; fix and run --tighten
-tests/unit/test_vision.py	1	adopted: existed when the guard landed; fix and run --tighten
+frontend/src/lib/components/SubjectForm.svelte	1	svelte-ignore on purpose: the form keeps its own copy of the subject it was opened with
+frontend/src/lib/components/WatchForm.svelte	1	svelte-ignore on purpose: the form keeps its own copy of the alert it was opened with
+frontend/src/routes/events/[uuid]/+page.svelte	1	camera clips have no captions, and autoplay follows the viewer pressing Play
+tests/db/conftest.py	1	Words stands in for the CLIP text model without subclassing it
+tests/db/test_api.py	1	the TestClient types its app as a bare ASGI app, which has no dependency_overrides
+tests/db/test_schema.py	1	EXPLAIN reruns the captured SQL and arguments, typed as object, through exec_driver_sql
+tests/db/test_worker.py	3	a fake Ring account, and a loop clock replaced and restored to jump an hour
+tests/unit/test_ring_client.py	1	a SimpleNamespace stands in for the Ring library object
+tests/unit/test_vision.py	1	a stub matcher with only the fields assign_vehicle reads

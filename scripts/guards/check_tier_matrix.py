@@ -24,7 +24,7 @@ from pathlib import Path
 
 from _baseline import load_config, repo_root, tracked
 
-TEST_CODE = re.compile(r"\.(py|rs|go|ts|tsx|js|jsx|mjs|java|kt|swift)$")
+TEST_CODE = re.compile(r"\.(py|rs|go|ts|tsx|js|jsx|mjs|java|kt|swift|sh|bats)$")
 TEST_PATH = re.compile(r"(^|/)([Tt]ests?|__tests__|e2e|spec)/|(^|/)test_[^/]*$|_test\.[a-z]+$|\.(test|spec)\.[a-z]+$")
 
 

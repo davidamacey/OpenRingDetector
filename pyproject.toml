@@ -66,13 +66,11 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 python_version = "3.12"
 files = ["ring_detector"]
 strict = true
-# ring-doorbell, onnxruntime, fast-alpr and pgvector ship no type information.
-ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
-# Text columns become Literals here; Pydantic checks them when it builds the response.
-module = "ring_detector.api.present"
-disable_error_code = ["arg-type"]
+# These ship no type information.
+module = ["ring_doorbell.*", "onnxruntime.*", "fast_alpr.*", "pgvector.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

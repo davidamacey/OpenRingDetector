@@ -66,8 +66,8 @@ Known: an earlier test on this server took 12 to 20 s for 20 s of video and 27 s
 because the server reads two frames a second of the whole clip. Not known: how long A takes, and which way gets the
 facts right. D may blur, because the model joins frames in pairs.
 
-**Measure once the owner says Glimmer may run** (coordinator; a throwaway script in `.claude/tmp/`, answers in
-`.claude/work/`, clips never leave the machine):
+**Measure once the owner says Glimmer may run** (coordinator; a throwaway script, answers kept out of
+the repository, clips never leave the machine):
 
 1. Clips: the 4 in `videos/` (two show the same scene) and the bear, snow and accident clips made from public photos.
 2. Before running, write 5 facts per clip that are true and visible (who, what they did, order), 35 in all.

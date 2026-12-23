@@ -58,7 +58,8 @@ def scan(root: Path, cfg: dict[str, Any]) -> tuple[dict[str, dict[str, int]], li
     citation = citation_pattern(section.get("roots", DEFAULT_ROOTS))
     skip = tuple(section.get("out_of_scope", []))
     files = tracked(root, cfg)
-    exists = set(files)
+    # The scope says which files are scanned; a citation may point at any tracked file.
+    exists = set(tracked(root))
     found: dict[str, int] = {}
     broken: list[str] = []
     for rel in files:

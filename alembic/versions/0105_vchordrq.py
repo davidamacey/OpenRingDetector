@@ -43,7 +43,7 @@ def downgrade() -> None:
     for table in TABLES:
         op.drop_index(op.f(f"ix_{table}_embedding_vchordrq"), table_name=table)
         op.create_index(
-            f"ix_{table}_embedding",
+            op.f(f"ix_{table}_embedding"),
             table,
             ["embedding"],
             postgresql_using="hnsw",

@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -16,6 +17,10 @@ from ring_detector.vision import subjects as sub
 from ring_detector.vision.clip import NO_ANIMAL, WILDLIFE, ImageEncoder, TextEncoder, name_animal
 from ring_detector.vision.detector import VEHICLES, Box, Detector, iou
 from ring_detector.vision.frames import ClipError, ClipFrames, Image, read_clip
+
+if TYPE_CHECKING:  # imported when first used: most installs need neither
+    from ring_detector.vision.faces import FaceReader
+    from ring_detector.vision.plates import PlateReader
 
 log = logging.getLogger(__name__)
 
@@ -125,13 +130,13 @@ class Analyzer:
         self.text = TextEncoder(settings)
 
     @cached_property
-    def _plates(self):  # type: ignore[no-untyped-def]
+    def _plates(self) -> PlateReader:
         from ring_detector.vision.plates import PlateReader
 
         return PlateReader()
 
     @cached_property
-    def _faces(self):  # type: ignore[no-untyped-def]
+    def _faces(self) -> FaceReader:
         from ring_detector.vision.faces import FaceReader
 
         return FaceReader(self._settings)

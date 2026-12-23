@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import cv2
@@ -19,6 +19,7 @@ from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Wat
 from ring_detector.services import describe as desc
 from ring_detector.services import notify, past_visits
 from ring_detector.services.analysis import WILD, Analysis
+from ring_detector.services.days import now
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Decision, Look, OpenVisit, Rules, decide, timed_out
 from ring_detector.vision.clip import TextEncoder, softmax_first
@@ -96,7 +97,7 @@ class Pipeline:
         fired = self._watches(db, event, analysis, text)
         event.important = event.important or fired or event.category in IMPORTANT
         event.status, event.error = "done", None
-        event.attempts, event.next_try_at = 0, datetime.now(UTC)  # now they count descriptions
+        event.attempts, event.next_try_at = 0, now()  # now they count descriptions
         # An old clip in which nobody came is not worth the vision model's time.
         worth = (
             analysis.anyone
@@ -222,7 +223,7 @@ class Pipeline:
         owed = visit.payment_due and visit.paid_at is None
         if owed and visit.amount is None:
             visit.amount = subject.pay_amount
-        visit.reminded_at = datetime.now(UTC)
+        visit.reminded_at = now()
         db.flush()
         if not subject.notify_departure and not owed:
             return
@@ -415,7 +416,7 @@ class Pipeline:
 
     def trouble(self, db: Session, title: str, body: str) -> None:
         """Once a day while it lasts: nobody looks at the System page of a quiet house."""
-        day = datetime.now(self._settings.tz)
+        day = now().astimezone(self._settings.tz)
         self._queue(
             db,
             f"trouble:{title}:{day:%Y%m%d}",
@@ -487,7 +488,7 @@ class Pipeline:
         return at.astimezone(self._settings.tz).strftime("%-I:%M %p")
 
     def _stale(self, at: datetime) -> bool:
-        return datetime.now(UTC) - at > ev.STALE
+        return now() - at > ev.STALE
 
     def _amount(self, visit: Visit, before: str = " ") -> str:
         return f"{before}${visit.amount:,.2f}" if visit.amount is not None else ""
