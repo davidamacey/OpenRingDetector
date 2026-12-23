@@ -105,7 +105,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get Visit
+         * @description One stay: its clips, its pictures, and the visits before and after.
+         */
+        get: operations["get_visit"];
         put?: never;
         post?: never;
         /**
@@ -1177,6 +1181,131 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
+        /** VisitClip */
+        VisitClip: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "incident" | "wildlife" | "known" | "person" | "vehicle" | "animal" | "quiet";
+            /**
+             * Headline Labels
+             * @description What was seen, most at once
+             */
+            headline_labels: {
+                [key: string]: number;
+            };
+            /** Subjects */
+            subjects: string[];
+            /** Has Poster */
+            has_poster: boolean;
+            /** Duration S */
+            duration_s: number | null;
+            /**
+             * Shows Subject
+             * @description The visit's vehicle or person is in it
+             */
+            shows_subject: boolean;
+        };
+        /** VisitDetail */
+        VisitDetail: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            /** Camera */
+            camera: string;
+            /**
+             * Arrived At
+             * Format: date-time
+             */
+            arrived_at: string;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** Departed At */
+            departed_at: string | null;
+            /** Departure Reason */
+            departure_reason: ("seen_leaving" | "gone" | "timeout" | "manual") | null;
+            /** Minutes */
+            minutes: number;
+            /** Payment Due */
+            payment_due: boolean;
+            /** Amount */
+            amount: string | null;
+            /** Paid At */
+            paid_at: string | null;
+            /** Pay Url */
+            pay_url: string;
+            /**
+             * Pay Per Visit
+             * @description The subject is paid for each visit
+             */
+            pay_per_visit: boolean;
+            /**
+             * From History
+             * @description Found afterwards in old clips: never alerted, owed only once marked paid
+             */
+            from_history: boolean;
+            /** Arrival Event */
+            arrival_event: string | null;
+            /** Departure Event */
+            departure_event: string | null;
+            /**
+             * Notes Preview
+             * @description The first 80 characters of the notes
+             */
+            notes_preview: string;
+            /** Notes */
+            notes: string;
+            /**
+             * Arrival Frame
+             * @description The picture of the arrival, if still stored
+             */
+            arrival_frame: string | null;
+            /**
+             * Departure Frame
+             * @description The picture of the departure, if seen
+             */
+            departure_frame: string | null;
+            /**
+             * Clips
+             * @description The camera's clips from 5 minutes before to 5 minutes after, oldest first
+             */
+            clips: components["schemas"]["VisitClip"][];
+            /**
+             * Clips More
+             * @description There are more clips than the 200 listed
+             */
+            clips_more: boolean;
+            /**
+             * Previous
+             * @description The subject's visit before this one
+             */
+            previous: string | null;
+            /** Next */
+            next: string | null;
+        };
         /** VisitEdit */
         VisitEdit: {
             /** Paid */
@@ -1584,7 +1713,11 @@ export interface operations {
             query?: {
                 subject?: string | null;
                 from?: string | null;
+                /** @description Arrived before this */
+                to?: string | null;
                 unpaid?: boolean;
+                /** @description Only paid, or only not paid */
+                paid?: boolean | null;
                 cursor?: string | null;
                 limit?: number;
             };
@@ -1603,6 +1736,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VisitPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_visit: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitDetail"];
                 };
             };
             /** @description Validation Error */

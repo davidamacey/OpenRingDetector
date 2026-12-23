@@ -11,19 +11,101 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import event as sa_event
+from sqlalchemy.orm import Session
 
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
-from ring_detector.db.models import Event, Subject, Visit, Watch
+from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
 from ring_detector.services.storage import Archive
 
-from .conftest import Words, clip, thing, vehicle
+from .conftest import Words, clip, direction, thing, vehicle
 
 pytestmark = pytest.mark.db
 Happen = Callable[..., Event]
+NOON = datetime(2026, 3, 10, 16, tzinfo=UTC)  # noon at the house
+
+
+def record(
+    db: Session,
+    at: datetime,
+    *shown: Subject,
+    camera: str = "Porch",
+    category: str = "vehicle",
+    status: str = "done",
+    **values: object,
+) -> Event:
+    """A stored clip with a picture, showing these subjects."""
+    ring_id = {"Porch": 1, "Side": 2}[camera]
+    event = Event(
+        camera=ev.upsert_camera(db, ring_id, camera),
+        kind="motion",
+        occurred_at=at,
+        category=category,
+        status=status,
+        **values,
+    )
+    db.add(event)
+    db.flush()
+    frame = Frame(
+        event_id=event.id,
+        t_s=0,
+        path=f"frames/{event.uuid}.jpg",
+        width=640,
+        height=360,
+        embedding=direction("frame"),
+    )
+    db.add(frame)
+    db.flush()
+    event.poster_frame_id = frame.id
+    for subject in shown:
+        db.add(
+            Detection(
+                event_id=event.id,
+                frame_id=frame.id,
+                label="car",
+                score=0.9,
+                x=0.1,
+                y=0.1,
+                w=0.4,
+                h=0.4,
+                subject_id=subject.id,
+            )
+        )
+    db.flush()
+    return event
+
+
+def known(db: Session, name: str, **values: object) -> Subject:
+    subject = Subject(name=name, kind="vehicle", **values)
+    db.add(subject)
+    db.flush()
+    return subject
+
+
+def stay(
+    db: Session,
+    subject: Subject,
+    arrived: datetime,
+    minutes: int | None = 60,
+    camera: str = "Porch",
+    **values: object,
+) -> Visit:
+    """A visit; `minutes` None is one still going on."""
+    departed = None if minutes is None else arrived + timedelta(minutes=minutes)
+    visit = Visit(
+        subject=subject,
+        camera=ev.upsert_camera(db, {"Porch": 1, "Side": 2}[camera], camera),
+        arrived_at=arrived,
+        last_seen_at=departed or arrived,
+        departed_at=departed,
+        **values,
+    )
+    db.add(visit)
+    db.flush()
+    return visit
 
 
 @pytest.fixture
@@ -476,3 +558,111 @@ def test_a_visit_keeps_notes(client: TestClient, happen: Happen) -> None:
     assert client.patch(url, json={"paid": False}).json()["notes_preview"] == note[:80]
     assert client.patch(url, json={"notes": "x" * 2001}).status_code == 422
     assert client.patch(url, json={"notes": ""}).json()["notes_preview"] == ""
+
+
+def test_a_visit_shows_the_clips_around_it(client: TestClient) -> None:
+    def minutes(n: int) -> datetime:
+        return NOON + timedelta(minutes=n)
+
+    with session_scope() as db:
+        her, other = known(db, "Alfa"), known(db, "Bravo")
+        before = record(db, minutes(-6), her)
+        arrival = record(db, minutes(-1), her)
+        quiet = record(db, minutes(10), category="quiet", labels={"car": 1}, duration_s=12.0)
+        stranger = record(db, minutes(20), other)
+        record(db, minutes(30), her, camera="Side")
+        record(db, minutes(35), status="pending")
+        departure = record(db, minutes(60), her)
+        late = record(db, minutes(65), her)
+        record(db, minutes(66), her)
+        visit = stay(db, her, NOON, arrival_event=arrival, departure_event=departure, notes="key")
+        uuid = visit.uuid
+        shown = [str(e.uuid) for e in (arrival, quiet, stranger, departure, late)]
+        frames = [str(db.get_one(Frame, e.poster_frame_id).uuid) for e in (arrival, departure)]
+        assert before
+    found = client.get(f"/api/visits/{uuid}").json()
+    assert [c["uuid"] for c in found["clips"]] == shown
+    assert [c["shows_subject"] for c in found["clips"]] == [True, False, False, True, True]
+    assert [c["subjects"] for c in found["clips"][:3]] == [["Alfa"], [], ["Bravo"]]
+    assert found["clips"][1] | {"uuid": "", "occurred_at": ""} == {
+        "uuid": "",
+        "occurred_at": "",
+        "category": "quiet",
+        "headline_labels": {"car": 1},
+        "subjects": [],
+        "has_poster": True,
+        "duration_s": 12.0,
+        "shows_subject": False,
+    }
+    assert (found["notes"], found["notes_preview"], found["clips_more"]) == ("key", "key", False)
+    assert [found["arrival_frame"], found["departure_frame"]] == frames
+    assert (found["subject"], found["minutes"]) == ("Alfa", 60)
+    assert client.get(f"/api/visits/{uuid4()}").status_code == 404
+
+
+def test_a_visit_still_going_on_has_clips_up_to_now_and_at_most_200(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        start = datetime.now(UTC) - timedelta(hours=3)
+        for n in range(201):
+            record(db, start + timedelta(seconds=n * 10))
+        uuid = stay(db, her, start, minutes=None).uuid
+    found = client.get(f"/api/visits/{uuid}").json()
+    assert (len(found["clips"]), found["clips_more"]) == (200, True)
+    assert (found["departure_frame"], found["arrival_frame"]) == (None, None)
+
+
+def test_visits_know_the_one_before_and_after(client: TestClient) -> None:
+    with session_scope() as db:
+        her, other = known(db, "Alfa"), known(db, "Bravo")
+        days = [str(stay(db, her, NOON + timedelta(days=n)).uuid) for n in (0, 1, 2)]
+        stay(db, other, NOON + timedelta(days=1, hours=2))
+
+    def around(uuid: str) -> tuple[str | None, str | None]:
+        found = client.get(f"/api/visits/{uuid}").json()
+        return found["previous"], found["next"]
+
+    assert [around(u) for u in days] == [
+        (None, days[1]),
+        (days[0], days[2]),
+        (days[1], None),
+    ]
+
+
+def test_visits_up_to_a_time_and_by_payment(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        first = str(stay(db, her, NOON, paid_at=NOON).uuid)
+        second = str(stay(db, her, NOON + timedelta(days=1)).uuid)
+
+    def uuids(**params: str | bool) -> list[str]:
+        response = client.get("/api/visits", params=params)
+        assert response.status_code == 200, response.text
+        return [v["uuid"] for v in response.json()["items"]]
+
+    next_day = (NOON + timedelta(days=1)).isoformat()
+    assert uuids() == [second, first]
+    assert uuids(to=next_day) == [first]
+    assert uuids(**{"from": next_day}) == [second]
+    assert uuids(paid=True) == [first]
+    assert uuids(paid=False) == [second]
+    for name in ("from", "to"):
+        naive = client.get("/api/visits", params={name: "2026-01-01T00:00:00"})
+        assert naive.status_code == 422, name
+
+
+def test_visit_pages_take_the_same_queries_for_any_number(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        arrival = record(db, NOON, her)
+        departure = record(db, NOON + timedelta(minutes=60), her)
+        uuid = stay(db, her, NOON, arrival_event=arrival, departure_event=departure).uuid
+    paths = ("/api/visits", f"/api/visits/{uuid}")
+    one = [statements(client, p) for p in paths]
+    with session_scope() as db:
+        her = db.query(Subject).one()
+        for n in range(1, 4):
+            record(db, NOON + timedelta(minutes=n), her, known(db, f"Other {n}"))
+            day = NOON + timedelta(days=n)
+            stay(db, her, day, arrival_event=record(db, day, her))
+    assert [statements(client, p) for p in paths] == one

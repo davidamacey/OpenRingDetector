@@ -12,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
 
 from ring_detector.api import present, schemas
-from ring_detector.api.deps import Config, Db, Files, Text, found
+from ring_detector.api.deps import Config, Db, Files, Text, found, need_offsets
 from ring_detector.db import events as ev
 from ring_detector.services import describe
 from ring_detector.services.storage import Archive
@@ -43,9 +43,7 @@ def list_events(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> schemas.EventPage:
     """Newest first. With `q`, best match first and one page only."""
-    for at in (since, until):
-        if at and at.tzinfo is None:
-            raise HTTPException(422, "Times need a UTC offset, such as 2026-01-31T09:00:00-05:00")
+    need_offsets(since, until)
     where = ev.EventFilter(since, until, camera, category, subject, starred)
     if q.strip():
         vector = text().encode([f"a photo of {q.strip()}"])[0]

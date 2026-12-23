@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
@@ -49,6 +50,12 @@ Config = Annotated[Settings, Depends(get_settings)]
 Files = Annotated[Archive, Depends(get_archive)]
 SignInLimit = Annotated[Limit, Depends(get_sign_in_limit)]
 Text = Annotated[Callable[[], TextEncoder], Depends(text_encoder)]
+
+
+def need_offsets(*times: datetime | None) -> None:
+    for at in times:
+        if at and at.tzinfo is None:
+            raise HTTPException(422, "Times need a UTC offset, such as 2026-01-31T09:00:00-05:00")
 
 
 def found[T](row: T | None, what: str, uuid: UUID) -> T:

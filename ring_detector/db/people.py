@@ -221,7 +221,9 @@ def visits(
     *,
     subject: UUID | None = None,
     since: datetime | None = None,
+    until: datetime | None = None,
     unpaid: bool = False,
+    paid: bool | None = None,
     after: UUID | None = None,
     limit: int = 50,
 ) -> list[Visit]:
@@ -237,6 +239,10 @@ def visits(
         )
     if since:
         query = query.where(Visit.arrived_at >= since)
+    if until:
+        query = query.where(Visit.arrived_at < until)
+    if paid is not None:
+        query = query.where(Visit.paid_at.is_not(None) if paid else Visit.paid_at.is_(None))
     if unpaid:
         query = query.where(
             Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None)
@@ -285,9 +291,24 @@ def visit_at(db: Session, subject_id: int, at: datetime) -> Visit | None:
     )
 
 
+def neighbour_visits(db: Session, visit: Visit) -> tuple[UUID | None, UUID | None]:
+    """The subject's visit before this one and the one after."""
+    this = tuple_(visit.arrived_at, visit.id)
+    mine = select(Visit.uuid).where(Visit.subject_id == visit.subject_id).limit(1)
+    key = tuple_(Visit.arrived_at, Visit.id)
+    before = mine.where(key < this).order_by(Visit.arrived_at.desc(), Visit.id.desc())
+    after = mine.where(key > this).order_by(Visit.arrived_at, Visit.id)
+    return db.scalar(before), db.scalar(after)
+
+
 def get_visit(db: Session, uuid: UUID) -> Visit | None:
     return db.scalar(
         select(Visit)
         .where(Visit.uuid == uuid)
-        .options(joinedload(Visit.subject), joinedload(Visit.camera))
+        .options(
+            joinedload(Visit.subject),
+            joinedload(Visit.camera),
+            joinedload(Visit.arrival_event),
+            joinedload(Visit.departure_event),
+        )
     )

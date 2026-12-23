@@ -15,7 +15,7 @@ from alembic import command
 from ring_detector.db import alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
-from ring_detector.db.models import Detection, Watch
+from ring_detector.db.models import Detection, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
 from tests.conftest import recreate_database
 
@@ -186,6 +186,20 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
     "visits": (lambda db: people.visits(db), "ix_visits_arrived_at_id"),
     "open visit": (lambda db: people.open_visit(db, 1), "visits_.*subject"),
+    "visits up to a time": (
+        lambda db: people.visits(db, until=NOW, paid=True),
+        "ix_visits_arrived_at_id",
+    ),
+    "visit before and after": (
+        lambda db: people.neighbour_visits(db, Visit(id=1, subject_id=1, arrived_at=NOW)),
+        "ix_visits_subject_id_arrived_at",
+    ),
+    "clips of a visit": (
+        lambda db: ev.clips_between(db, 1, 1, NOW - timedelta(hours=2), NOW, 201),
+        # A home has a camera or two, so the camera is a filter within the visit's hours.
+        "ix_events_occurred_at_id",
+    ),
+    "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),
     "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),
     "clips of a subject": (
         lambda db: people.sightings(db, 1, NOW),

@@ -336,6 +336,25 @@
             }
           },
           {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Arrived before this",
+              "title": "To"
+            },
+            "description": "Arrived before this"
+          },
+          {
             "name": "unpaid",
             "in": "query",
             "required": false,
@@ -344,6 +363,24 @@
               "default": false,
               "title": "Unpaid"
             }
+          },
+          {
+            "name": "paid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only paid, or only not paid",
+              "title": "Paid"
+            },
+            "description": "Only paid, or only not paid"
           },
           {
             "name": "cursor",
@@ -416,6 +453,64 @@
       }
     },
     "/api/visits/{uuid}": {
+      "get": {
+        "tags": [
+          "visits"
+        ],
+        "summary": "Get Visit",
+        "description": "One stay: its clips, its pictures, and the visits before and after.",
+        "operationId": "get_visit",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
       "patch": {
         "tags": [
           "visits"
@@ -4111,6 +4206,312 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VisitClip": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "incident",
+              "wildlife",
+              "known",
+              "person",
+              "vehicle",
+              "animal",
+              "quiet"
+            ],
+            "title": "Category"
+          },
+          "headline_labels": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Headline Labels",
+            "description": "What was seen, most at once"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Subjects"
+          },
+          "has_poster": {
+            "type": "boolean",
+            "title": "Has Poster"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "shows_subject": {
+            "type": "boolean",
+            "title": "Shows Subject",
+            "description": "The visit's vehicle or person is in it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "occurred_at",
+          "category",
+          "headline_labels",
+          "subjects",
+          "has_poster",
+          "duration_s",
+          "shows_subject"
+        ],
+        "title": "VisitClip"
+      },
+      "VisitDetail": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "camera": {
+            "type": "string",
+            "title": "Camera"
+          },
+          "arrived_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Arrived At"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Seen At"
+          },
+          "departed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departed At"
+          },
+          "departure_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "seen_leaving",
+                  "gone",
+                  "timeout",
+                  "manual"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Reason"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          },
+          "payment_due": {
+            "type": "boolean",
+            "title": "Payment Due"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "paid_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid At"
+          },
+          "pay_url": {
+            "type": "string",
+            "title": "Pay Url"
+          },
+          "pay_per_visit": {
+            "type": "boolean",
+            "title": "Pay Per Visit",
+            "description": "The subject is paid for each visit"
+          },
+          "from_history": {
+            "type": "boolean",
+            "title": "From History",
+            "description": "Found afterwards in old clips: never alerted, owed only once marked paid"
+          },
+          "arrival_event": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Event"
+          },
+          "departure_event": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Event"
+          },
+          "notes_preview": {
+            "type": "string",
+            "title": "Notes Preview",
+            "description": "The first 80 characters of the notes"
+          },
+          "notes": {
+            "type": "string",
+            "title": "Notes"
+          },
+          "arrival_frame": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Frame",
+            "description": "The picture of the arrival, if still stored"
+          },
+          "departure_frame": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departure Frame",
+            "description": "The picture of the departure, if seen"
+          },
+          "clips": {
+            "items": {
+              "$ref": "#/components/schemas/VisitClip"
+            },
+            "type": "array",
+            "title": "Clips",
+            "description": "The camera's clips from 5 minutes before to 5 minutes after, oldest first"
+          },
+          "clips_more": {
+            "type": "boolean",
+            "title": "Clips More",
+            "description": "There are more clips than the 200 listed"
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous",
+            "description": "The subject's visit before this one"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "subject",
+          "subject_uuid",
+          "camera",
+          "arrived_at",
+          "last_seen_at",
+          "departed_at",
+          "departure_reason",
+          "minutes",
+          "payment_due",
+          "amount",
+          "paid_at",
+          "pay_url",
+          "pay_per_visit",
+          "from_history",
+          "arrival_event",
+          "departure_event",
+          "notes_preview",
+          "notes",
+          "arrival_frame",
+          "departure_frame",
+          "clips",
+          "clips_more",
+          "previous",
+          "next"
+        ],
+        "title": "VisitDetail"
       },
       "VisitEdit": {
         "properties": {

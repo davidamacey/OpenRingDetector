@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ring_detector.api import present, schemas
-from ring_detector.api.deps import Config, Db, Files, found
+from ring_detector.api.deps import Config, Db, Files, found, need_offsets
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
@@ -81,18 +81,34 @@ def list_visits(
     db: Db,
     subject: UUID | None = None,
     since: Annotated[datetime | None, Query(alias="from")] = None,
+    until: Annotated[datetime | None, Query(alias="to", description="Arrived before this")] = None,
     unpaid: bool = False,
+    paid: Annotated[bool | None, Query(description="Only paid, or only not paid")] = None,
     cursor: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> schemas.VisitPage:
+    need_offsets(since, until)
     rows = people.visits(
-        db, subject=subject, since=since, unpaid=unpaid, after=cursor, limit=limit + 1
+        db,
+        subject=subject,
+        since=since,
+        until=until,
+        unpaid=unpaid,
+        paid=paid,
+        after=cursor,
+        limit=limit + 1,
     )
     more = len(rows) > limit
     rows = rows[:limit]
     return schemas.VisitPage(
         items=[present.visit(v) for v in rows], next=rows[-1].uuid if more else None
     )
+
+
+@router.get("/visits/{uuid}", tags=["visits"])
+def get_visit(uuid: UUID, db: Db) -> schemas.VisitDetail:
+    """One stay: its clips, its pictures, and the visits before and after."""
+    return present.visit_detail(db, found(people.get_visit(db, uuid), "visit", uuid))
 
 
 @router.patch("/visits/{uuid}", tags=["visits"])

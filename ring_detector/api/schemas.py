@@ -181,6 +181,29 @@ class VisitOut(Out):
     notes_preview: str = Field(description="The first 80 characters of the notes")
 
 
+class VisitClip(BaseModel):
+    uuid: UUID
+    occurred_at: datetime
+    category: Category
+    headline_labels: dict[str, int] = Field(description="What was seen, most at once")
+    subjects: list[str]
+    has_poster: bool
+    duration_s: float | None
+    shows_subject: bool = Field(description="The visit's vehicle or person is in it")
+
+
+class VisitDetail(VisitOut):
+    notes: str
+    arrival_frame: UUID | None = Field(description="The picture of the arrival, if still stored")
+    departure_frame: UUID | None = Field(description="The picture of the departure, if seen")
+    clips: list[VisitClip] = Field(
+        description="The camera's clips from 5 minutes before to 5 minutes after, oldest first"
+    )
+    clips_more: bool = Field(description="There are more clips than the 200 listed")
+    previous: UUID | None = Field(description="The subject's visit before this one")
+    next: UUID | None
+
+
 class VisitPage(BaseModel):
     items: list[VisitOut]
     next: UUID | None

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from ring_detector.api import schemas as s
 from ring_detector.config import get_settings
 from ring_detector.db import events as ev
+from ring_detector.db import people
 from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
 
 
@@ -109,6 +110,45 @@ def event_detail(db: Session, e: Event) -> s.EventDetail:
             )
             for f in e.frames
         ],
+    )
+
+
+AROUND = timedelta(minutes=5)  # a visit's clips start this long before it and end this long after
+VISIT_CLIPS = 200
+
+
+def visit_detail(db: Session, v: Visit) -> s.VisitDetail:
+    end = v.departed_at or datetime.now(UTC)
+    rows = ev.clips_between(
+        db, v.camera_id, v.subject_id, v.arrived_at - AROUND, end + AROUND, VISIT_CLIPS + 1
+    )
+    shown = rows[:VISIT_CLIPS]
+    names = ev.subject_names(db, [e.id for e, _ in shown]) if shown else {}
+    ends = (v.arrival_event, v.departure_event)
+    pictures = ev.frame_uuids(db, [e.poster_frame_id for e in ends if e and e.poster_frame_id])
+    arrival, departure = (pictures.get(e.poster_frame_id or 0) if e else None for e in ends)
+    previous, after = people.neighbour_visits(db, v)
+    return s.VisitDetail(
+        **visit(v).model_dump(),
+        notes=v.notes,
+        arrival_frame=arrival,
+        departure_frame=departure,
+        clips=[
+            s.VisitClip(
+                uuid=e.uuid,
+                occurred_at=e.occurred_at,
+                category=e.category,
+                headline_labels=e.labels,
+                subjects=names.get(e.id, []),
+                has_poster=e.poster_frame_id is not None,
+                duration_s=e.duration_s,
+                shows_subject=shows,
+            )
+            for e, shows in shown
+        ],
+        clips_more=len(rows) > VISIT_CLIPS,
+        previous=previous,
+        next=after,
     )
 
 

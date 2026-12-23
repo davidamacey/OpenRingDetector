@@ -348,6 +348,38 @@ def subject_names(db: Session, event_ids: list[int]) -> dict[int, list[str]]:
     return names
 
 
+def clips_between(
+    db: Session,
+    camera_id: int,
+    subject_id: int,
+    since: datetime,
+    until: datetime,
+    limit: int,
+) -> list[tuple[Event, bool]]:
+    """A camera's clips of this time, oldest first, each with whether it shows the subject."""
+    shows = exists().where(Detection.event_id == Event.id, Detection.subject_id == subject_id)
+    rows = db.execute(
+        select(Event, shows.correlate(Event))
+        .where(
+            Event.camera_id == camera_id,
+            Event.occurred_at >= since,
+            Event.occurred_at <= until,
+            Event.status != "pending",
+        )
+        .order_by(Event.occurred_at, Event.id)
+        .limit(limit)
+    )
+    return [(event, shown) for event, shown in rows]
+
+
+def frame_uuids(db: Session, ids: list[int]) -> dict[int, UUID]:
+    """The public ids of those frames whose picture is still stored."""
+    rows = db.execute(
+        select(Frame.id, Frame.uuid).where(Frame.id.in_(ids), Frame.path.is_not(None))
+    )
+    return {frame_id: uuid for frame_id, uuid in rows}
+
+
 def recent_vectors(db: Session, limit: int, *, crops: bool) -> list[tuple[int, np.ndarray]]:
     """(event, vector) of the latest pictures and, for things in them, their crops."""
     found: list[Any] = []
