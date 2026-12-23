@@ -584,3 +584,12 @@ Local files read: `.claude/work/research_plates_push.md` (question 2); OpenHomeL
 Not verified: ntfy's behaviour when `behind-proxy` is on and the header is missing (section 3.1 test), whether ntfy's
 `/file/` links check topic access (section 8 Verify), a readiness endpoint in the pinned cloudflared (section 3.1), and
 Cloudflare's menu names drifting after December 2026.
+
+## Owner decisions (2026-12-23)
+
+1. A domain the owner already has; its name stays in git-ignored settings only.
+2. Cloudflare ends HTTPS at its edge and could read alert text and pictures; accepted. No Tailscale Funnel.
+3. A new tunnel in a new cloudflared container; the 2023 tunnel is not reused.
+4. Only ntfy is exposed. ntfy denies all by default, one write token per app, a read-only phone user, its web app off.
+5. No app pages are exposed for now; no Cloudflare Access yet.
+6. Cut over to the shared setup, then remove the old ring ntfy data and the 2023 run_ntfy folder.
