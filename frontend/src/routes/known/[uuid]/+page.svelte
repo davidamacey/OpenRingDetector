@@ -20,7 +20,7 @@
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
-  import { historyFrom, loadStats, loadSubjectVisits, visitsThisWeek } from '#lib/visitData.js';
+  import { historyFrom, loadSubjectVisits } from '#lib/visitData.js';
 
   const uuid = $derived(page.params.uuid ?? '');
   const one = $derived.by(() => {
@@ -28,20 +28,22 @@
     return {
       subject: new Resource(() => unwrap(api.GET('/api/subjects/{uuid}', { params }))),
       examples: new Resource(() => unwrap(api.GET('/api/subjects/{uuid}/examples', { params }))),
-      // Six months of visits draw the history strip; with them come its habits.
-      history: new Resource(async () => {
-        const visits = await loadSubjectVisits(uuid, historyFrom(house.clock));
-        return { visits, stats: await loadStats(uuid, visits, house.clock) };
-      }),
+      // Six months of visits draw the history strip.
+      visits: new Resource(() => loadSubjectVisits(uuid, historyFrom(house.clock))),
+      stats: new Resource(() =>
+        unwrap(
+          api.GET('/api/subjects/{uuid}/stats', { params: { ...params, query: { weeks: 12 } } })
+        )
+      ),
     };
   });
   const s = $derived(one.subject.data);
   $effect(() => {
     void one.subject.load();
     void one.examples.load();
-    void one.history.load();
+    void one.visits.load();
+    void one.stats.load();
   });
-  const history = $derived(one.history.data);
   const picture = $derived(one.examples.data?.find((e) => e.positive && e.has_crop));
 
   let editing = $state(false);
@@ -84,20 +86,16 @@
         onedit={() => (editing = true)}
         onremove={() => (removing = true)}
       />
-      <SubjectFacts subject={s} week={visitsThisWeek(s, history?.visits ?? [], house.clock)} />
+      <SubjectFacts subject={s} />
       <SubjectHistory
         name={s.name}
         last={s.last_seen_at}
-        visits={history?.visits}
-        error={one.history.error}
-        onretry={one.history.load}
+        visits={one.visits.data}
+        error={one.visits.error}
+        onretry={one.visits.load}
       />
-      <SubjectPatterns
-        stats={history?.stats}
-        error={one.history.error}
-        onretry={one.history.load}
-      />
-      <PayLog subject={s.uuid} name={s.name} totals={history?.stats.per_month ?? []} />
+      <SubjectPatterns stats={one.stats.data} error={one.stats.error} onretry={one.stats.load} />
+      <PayLog subject={s.uuid} name={s.name} totals={one.stats.data?.per_month ?? []} />
       <SubjectClips subject={s.uuid} />
       {#if one.examples.data}
         <SubjectExamples

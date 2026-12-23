@@ -4,3 +4,10 @@ tests/unit/test_faces.py::test_the_real_recogniser_gives_a_unit_vector	tests/tes
 tests/db/test_pipeline.py::test_an_old_clip_opens_no_visit	tests/db/test_pipeline.py::test_an_old_clip_is_a_closed_past_visit_and_no_live_one
 frontend/src/lib/known.test.ts::reads as the owner set it	frontend/src/lib/known.test.ts::reads as one line, as the owner set it
 frontend/src/lib/known.test.ts::says when it began and whether it is over	frontend/src/lib/visit.test.ts::names the visit it is part of
+frontend/src/lib/patterns.test.ts::count weeks from Monday, oldest first, up to this week	tests/db/test_api.py: the stats are worked out by GET /api/subjects/{uuid}/stats; the web fallback was removed
+frontend/src/lib/patterns.test.ts::find the usual days, the middle arrival and the middle stay	tests/db/test_api.py: the stats are worked out by GET /api/subjects/{uuid}/stats; the web fallback was removed
+frontend/src/lib/patterns.test.ts::total each month: paid and still to pay	tests/db/test_api.py: the stats are worked out by GET /api/subjects/{uuid}/stats; the web fallback was removed
+frontend/src/lib/patterns.test.ts::leave the habits out under three visits	tests/db/test_api.py: the stats are worked out by GET /api/subjects/{uuid}/stats; the web fallback was removed
+frontend/src/lib/visit.test.ts::are the older one before and the newer one after	tests/db/test_api.py: VisitDetail and EventDetail send previous and next; the web fallback was removed
+frontend/src/lib/visit.test.ts::are the nearest older and newer ones of the same house day	tests/db/test_api.py: VisitDetail and EventDetail send previous and next; the web fallback was removed
+frontend/src/lib/visit.test.ts::stop at the end of the day	tests/db/test_api.py: VisitDetail and EventDetail send previous and next; the web fallback was removed

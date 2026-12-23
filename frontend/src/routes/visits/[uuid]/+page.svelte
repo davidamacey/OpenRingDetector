@@ -21,12 +21,13 @@
   import { house } from '#lib/stores/clock.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { stayWindow, timesLine, visitState } from '#lib/visit.js';
-  import { loadVisit, type VisitDetail } from '#lib/visitData.js';
+  import type { VisitDetail } from '#lib/visitData.js';
 
   const uuid = $derived(page.params.uuid ?? '');
   const one = $derived.by(() => {
     const id = uuid;
-    return new Resource(() => loadVisit(id));
+    const params = { path: { uuid: id } };
+    return new Resource(() => unwrap(api.GET('/api/visits/{uuid}', { params })));
   });
   $effect(() => {
     void one.load();
@@ -175,7 +176,7 @@
 
       <aside class="grid content-start gap-4">
         <VisitPay visit={v} onchange={changed} />
-        {#if v.notes !== null}<VisitNotes uuid={v.uuid} notes={v.notes} />{/if}
+        <VisitNotes uuid={v.uuid} notes={v.notes} />
       </aside>
     </div>
 

@@ -5,7 +5,8 @@
 -->
 <script lang="ts">
   import { niceScale } from '#lib/activity.js';
-  import { sentences, type SubjectStats } from '#lib/patterns.js';
+  import { sentences } from '#lib/patterns.js';
+  import type { SubjectStats } from '#lib/visitData.js';
   import ErrorState from '../ui/ErrorState.svelte';
 
   let { stats, error, onretry }: { stats?: SubjectStats; error: string; onretry: () => void } =

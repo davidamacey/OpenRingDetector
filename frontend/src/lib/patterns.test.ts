@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Visit } from './api/client';
+import type { components } from './api/types';
 import { Clock } from './format';
 import {
   arrivalLabel,
@@ -8,8 +9,6 @@ import {
   paySentence,
   sentences,
   stayLabel,
-  statsFrom,
-  type SubjectStats,
 } from './patterns';
 
 const clock = new Clock('America/New_York');
@@ -27,6 +26,8 @@ const visit = (uuid: string, arrived: string, over: Partial<Visit> = {}) =>
     from_history: false,
     ...over,
   }) as Visit;
+
+type SubjectStats = components['schemas']['SubjectStats'];
 
 const stats = (over: Partial<SubjectStats>): SubjectStats => ({
   per_week: [
@@ -76,49 +77,6 @@ describe('pattern sentences', () => {
     expect(stayLabel(68)).toBe('1 h 15 min');
     expect(stayLabel(23)).toBe('25 min');
     expect(stayLabel(2)).toBe('5 min');
-  });
-});
-
-describe('patterns worked out from the visits', () => {
-  const today = '2026-12-22'; // a Tuesday
-  const visits = [
-    visit('d', '2026-12-18T14:55:00Z'), // Fri 9:55 AM
-    visit('c', '2026-12-15T15:05:00Z'), // Tue 10:05 AM
-    visit('b', '2026-12-11T15:00:00Z', { paid_at: '2026-12-12T15:00:00Z' }), // Fri
-    visit('a', '2026-12-08T15:10:00Z', { payment_due: true }), // Tue
-    visit('old', '2026-09-01T15:00:00Z'),
-  ];
-
-  it('count weeks from Monday, oldest first, up to this week', () => {
-    const s = statsFrom(visits, clock, 4, today);
-    expect(s.per_week).toEqual([
-      { week_start: '2026-11-30', visits: 0 },
-      { week_start: '2026-12-07', visits: 2 },
-      { week_start: '2026-12-14', visits: 2 },
-      { week_start: '2026-12-21', visits: 0 },
-    ]);
-  });
-
-  it('find the usual days, the middle arrival and the middle stay', () => {
-    const s = statsFrom(visits, clock, 4, today);
-    expect(s.usual_weekdays).toEqual([1, 4]);
-    expect(s.usual_arrival).toBe('10:02');
-    expect(s.median_minutes).toBe(210);
-  });
-
-  it('total each month: paid and still to pay', () => {
-    const s = statsFrom(visits, clock, 4, today);
-    expect(s.per_month.at(-1)).toEqual({
-      month: '2026-12-01',
-      visits: 4,
-      paid_total: '150.00',
-      unpaid_total: '150.00',
-    });
-  });
-
-  it('leave the habits out under three visits', () => {
-    const s = statsFrom(visits.slice(0, 2), clock, 4, today);
-    expect([s.usual_weekdays, s.usual_arrival, s.median_minutes]).toEqual([[], null, null]);
   });
 });
 

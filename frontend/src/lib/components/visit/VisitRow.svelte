@@ -9,7 +9,6 @@
 
   let { visit, onchange }: { visit: Visit; onchange: (visit: Visit) => void } = $props();
   const status = $derived(visitState(visit, house.clock));
-  const notes = $derived((visit as Visit & { notes_preview?: string }).notes_preview);
 </script>
 
 <li
@@ -34,7 +33,9 @@
       </span>
     </p>
     <p class="mt-0.5 text-meta text-fg-2 tabular-nums">{timesLine(visit, house.clock)}</p>
-    {#if notes}<p class="mt-0.5 truncate text-meta text-fg-3">{notes}</p>{/if}
+    {#if visit.notes_preview}
+      <p class="mt-0.5 truncate text-meta text-fg-3">{visit.notes_preview}</p>
+    {/if}
   </div>
   <div
     class="relative z-[1] flex flex-wrap items-center gap-2 empty:hidden max-sm:col-span-full max-sm:row-start-2"

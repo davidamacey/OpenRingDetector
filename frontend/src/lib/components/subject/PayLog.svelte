@@ -3,7 +3,8 @@
   import { api, unwrap, type Visit } from '#lib/api/client.js';
   import { money, span } from '#lib/format.js';
   import { Pager } from '#lib/pager.svelte.js';
-  import { monthGroups, paySentence, type MonthTotal } from '#lib/patterns.js';
+  import { monthGroups, paySentence } from '#lib/patterns.js';
+  import type { MonthTotal } from '#lib/visitData.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import ErrorState from '../ui/ErrorState.svelte';
   import Skeleton from '../ui/Skeleton.svelte';

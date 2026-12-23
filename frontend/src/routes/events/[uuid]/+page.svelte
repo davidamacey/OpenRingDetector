@@ -27,7 +27,6 @@
   import { system } from '#lib/stores/house.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { partOf } from '#lib/visit.js';
-  import { loadClipContext } from '#lib/visitData.js';
 
   const uuid = $derived(page.params.uuid ?? '');
   const event = $derived.by(() => {
@@ -67,16 +66,6 @@
   const subjectOf = (uuid: string | null) => subjects.data?.find((s) => s.uuid === uuid);
   const known = $derived(recognised(e?.frames ?? []));
   const nameable = $derived(unnamedLabels(frame?.detections ?? []));
-  // The visits it is part of and the clips either side, read once the clip is.
-  const context = $derived.by(() => {
-    const detail = e;
-    const subjects = known;
-    return detail ? new Resource(() => loadClipContext(detail, subjects, house.clock)) : undefined;
-  });
-  $effect(() => {
-    void context?.load();
-  });
-  const around = $derived(context?.data);
   const anyNameable = $derived(e?.frames.some((f) => toName(f.detections).length));
   const stored = $derived((e?.frames ?? []).flatMap((f, i) => (f.available ? [i] : [])));
   const place = $derived(stored.indexOf(at));
@@ -107,8 +96,8 @@
       return;
     if (ev.key === 'ArrowLeft') step(-1);
     else if (ev.key === 'ArrowRight') step(1);
-    else if (ev.key === '[' && around?.previous) void goto(`/events/${around.previous}`);
-    else if (ev.key === ']' && around?.next) void goto(`/events/${around.next}`);
+    else if (ev.key === '[' && e?.previous) void goto(`/events/${e.previous}`);
+    else if (ev.key === ']' && e?.next) void goto(`/events/${e.next}`);
     else if (ev.key === 'Escape') selected = undefined;
   }
 
@@ -169,7 +158,7 @@
         <p class="text-body text-fg-2">
           {house.clock.when(e.occurred_at)}, {e.camera}
         </p>
-        {#each around?.visits ?? [] as visit (visit.uuid)}
+        {#each e.visits as visit (visit.uuid)}
           <a
             href="/visits/{visit.uuid}"
             class="mt-1 flex min-h-8 w-fit items-center gap-1 text-body text-accent-text hover:underline pointer-coarse:min-h-11"
@@ -182,8 +171,8 @@
       <div class="flex gap-1" role="group" aria-label="Clips of the same day">
         <a
           class="btn btn-icon"
-          href={around?.previous ? `/events/${around.previous}` : undefined}
-          aria-disabled={!around?.previous}
+          href={e.previous ? `/events/${e.previous}` : undefined}
+          aria-disabled={!e.previous}
           aria-label="Previous clip of the day"
           title="Previous clip of the day ([ key)"
         >
@@ -191,8 +180,8 @@
         </a>
         <a
           class="btn btn-icon"
-          href={around?.next ? `/events/${around.next}` : undefined}
-          aria-disabled={!around?.next}
+          href={e.next ? `/events/${e.next}` : undefined}
+          aria-disabled={!e.next}
           aria-label="Next clip of the day"
           title="Next clip of the day (] key)"
         >

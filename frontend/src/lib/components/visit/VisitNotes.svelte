@@ -1,7 +1,7 @@
 <!-- Plain notes on a visit, saved as they are typed and on leaving the field. -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { saveNotes } from '#lib/visitData.js';
+  import { api, unwrap } from '#lib/api/client.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import { NotesDraft } from '#lib/visit.js';
 
@@ -22,7 +22,8 @@
     saved = error = '';
     draft = new NotesDraft(notes, async (value) => {
       try {
-        await saveNotes(visit, value);
+        const params = { path: { uuid: visit } };
+        await unwrap(api.PATCH('/api/visits/{uuid}', { params, body: { notes: value } }));
         saved = house.clock.time(new Date());
         error = '';
       } catch (err) {

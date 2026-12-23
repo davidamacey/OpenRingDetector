@@ -1,16 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Visit } from './api/client';
 import { Clock } from './format';
-import {
-  closestClips,
-  neighbours,
-  NotesDraft,
-  partOf,
-  stayWindow,
-  timesLine,
-  visitState,
-  weekGroups,
-} from './visit';
+import { NotesDraft, partOf, stayWindow, timesLine, visitState, weekGroups } from './visit';
 
 const clock = new Clock('UTC');
 const now = new Date('2026-12-22T18:00:00Z');
@@ -130,38 +121,6 @@ describe('the bar around a stay', () => {
 
   it('runs to now while the visit goes on', () => {
     expect(stayWindow('2026-12-22T10:00:00Z', null, now).end).toBe('2026-12-22T20:00:00.000Z');
-  });
-});
-
-describe('the visits either side', () => {
-  const list = [{ uuid: 'c' }, { uuid: 'b' }, { uuid: 'a' }]; // newest first
-
-  it('are the older one before and the newer one after', () => {
-    expect(neighbours(list, 'b')).toEqual({ previous: 'a', next: 'c' });
-    expect(neighbours(list, 'c')).toEqual({ previous: 'b', next: null });
-    expect(neighbours(list, 'a')).toEqual({ previous: null, next: 'b' });
-    expect(neighbours(list, 'x')).toEqual({ previous: null, next: null });
-  });
-});
-
-describe('the clips either side of a clip', () => {
-  const at = '2026-12-22T10:00:00Z';
-  const clip = (uuid: string, occurred_at: string) => ({ uuid, occurred_at });
-
-  it('are the nearest older and newer ones of the same house day', () => {
-    const older = [clip('self', at), clip('o1', '2026-12-22T09:00:00Z')];
-    const newer = [
-      clip('n2', '2026-12-22T12:00:00Z'),
-      clip('n1', '2026-12-22T11:00:00Z'),
-      clip('self', at),
-    ];
-    expect(closestClips('self', at, older, newer, clock)).toEqual({ previous: 'o1', next: 'n1' });
-  });
-
-  it('stop at the end of the day', () => {
-    const older = [clip('o1', '2026-12-21T23:00:00Z')];
-    const newer = [clip('n1', '2026-12-23T00:30:00Z')];
-    expect(closestClips('self', at, older, newer, clock)).toEqual({ previous: null, next: null });
   });
 });
 

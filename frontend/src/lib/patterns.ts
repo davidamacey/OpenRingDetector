@@ -1,26 +1,11 @@
 /**
  * A subject's habits in plain sentences, its pay log by month, and the layout of its eight-week
- * strip. `statsFrom` stands in for the plan's `GET /api/subjects/{uuid}/stats` until the server
- * sends it, with the same rules (ring_detector/api/present.py `subject_stats`).
+ * strip. The habits themselves come from `GET /api/subjects/{uuid}/stats`.
  */
 import type { Visit } from './api/client';
+import type { MonthTotal, SubjectStats } from './visitData';
 import { clockHour, shiftDay } from './activity';
 import { money, span, type Clock } from './format';
-
-export interface MonthTotal {
-  month: string;
-  visits: number;
-  paid_total: string;
-  unpaid_total: string;
-}
-
-export interface SubjectStats {
-  per_week: { week_start: string; visits: number }[];
-  usual_weekdays: number[];
-  usual_arrival: string | null;
-  median_minutes: number | null;
-  per_month: MonthTotal[];
-}
 
 /** Fewer visits say nothing about habits. */
 const ENOUGH = 3;
@@ -30,67 +15,7 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 const weekday = (day: string) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7;
 export const mondayOf = (day: string) => shiftDay(day, -weekday(day));
 
-function median(values: number[]): number | null {
-  if (!values.length) return null;
-  const s = [...values].sort((a, b) => a - b);
-  const mid = s.length >> 1;
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-}
-
 const pad = (n: number) => String(n).padStart(2, '0');
-
-/** The habits of `weeks` weeks up to the one of `today`, from the visits, newest first. */
-export function statsFrom(
-  visits: Visit[],
-  clock: Clock,
-  weeks: number,
-  today: string
-): SubjectStats {
-  const first = shiftDay(mondayOf(today), -7 * (weeks - 1));
-  const perWeek = new Map<string, number>();
-  for (let w = 0; w < weeks; w++) perWeek.set(shiftDay(first, 7 * w), 0);
-  const months = new Map<string, { visits: number; paid: number; owed: number }>();
-  const days = [0, 0, 0, 0, 0, 0, 0];
-  const arrivals: number[] = [];
-  const stays: number[] = [];
-  const monthStart = `${first.slice(0, 7)}-01`;
-  for (const v of visits) {
-    const day = clock.dayKey(v.arrived_at);
-    if (day < monthStart) continue;
-    const m = months.get(day.slice(0, 7)) ?? { visits: 0, paid: 0, owed: 0 };
-    m.visits += 1;
-    if (v.paid_at) m.paid += Number(v.amount ?? 0);
-    else if (v.payment_due) m.owed += Number(v.amount ?? 0);
-    months.set(day.slice(0, 7), m);
-    if (day < first) continue;
-    const week = mondayOf(day);
-    perWeek.set(week, (perWeek.get(week) ?? 0) + 1);
-    days[weekday(day)] += 1;
-    const { hour, minute } = clockHour(clock.time(v.arrived_at));
-    arrivals.push(hour * 60 + minute);
-    if (v.departed_at && v.departed_at > v.arrived_at)
-      stays.push((Date.parse(v.departed_at) - Date.parse(v.arrived_at)) / 60_000);
-  }
-  const enough = arrivals.length >= ENOUGH;
-  const most = Math.max(...days);
-  const arrival = enough ? median(arrivals) : null;
-  const stay = enough ? median(stays) : null;
-  return {
-    per_week: [...perWeek].map(([week_start, n]) => ({ week_start, visits: n })),
-    usual_weekdays: enough ? days.flatMap((n, d) => (n >= Math.max(2, most / 2) ? [d] : [])) : [],
-    usual_arrival:
-      arrival === null ? null : `${pad(Math.floor(arrival / 60))}:${pad(Math.floor(arrival % 60))}`,
-    median_minutes: stay === null ? null : Math.round(stay),
-    per_month: [...months]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([month, m]) => ({
-        month: `${month}-01`,
-        visits: m.visits,
-        paid_total: m.paid.toFixed(2),
-        unpaid_total: m.owed.toFixed(2),
-      })),
-  };
-}
 
 const and = (items: string[]) =>
   items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;

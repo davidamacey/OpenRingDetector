@@ -75,33 +75,6 @@ export function stayWindow(arrived: string, departed: string | null, now = new D
   return { start: new Date(start).toISOString(), end: new Date(end).toISOString() };
 }
 
-/** In a list newest first: the older item before this one and the newer one after it. */
-export function neighbours(list: { uuid: string }[], uuid: string) {
-  const at = list.findIndex((v) => v.uuid === uuid);
-  if (at < 0) return { previous: null, next: null };
-  return { previous: list[at + 1]?.uuid ?? null, next: list[at - 1]?.uuid ?? null };
-}
-
-/**
- * The clips just before and after one, on the same house day. `older` and `newer` are lists
- * newest first that end, or begin, at the clip itself.
- */
-export function closestClips(
-  uuid: string,
-  at: string,
-  older: { uuid: string; occurred_at: string }[],
-  newer: { uuid: string; occurred_at: string }[],
-  clock: Clock
-) {
-  const day = clock.dayKey(at);
-  const same = (c: { uuid: string; occurred_at: string }) =>
-    c.uuid !== uuid && clock.dayKey(c.occurred_at) === day;
-  return {
-    previous: older.find(same)?.uuid ?? null,
-    next: newer.filter(same).at(-1)?.uuid ?? null,
-  };
-}
-
 /** "Part of Housekeeper's visit, Today, 10:02 AM to 1:40 PM" */
 export function partOf(v: VisitSpan, clock: Clock, now = new Date()): string {
   const from = clock.when(v.arrived_at, now);

@@ -4,7 +4,7 @@
   import { ago, money } from '#lib/format.js';
   import { house } from '#lib/stores/clock.svelte.js';
 
-  let { subject, week }: { subject: SubjectDetail; week: number } = $props();
+  let { subject }: { subject: SubjectDetail } = $props();
   // Past a month "1191 days ago" says less than the date.
   const MONTH = 30 * 86_400_000;
   const owed = $derived(Number(subject.unpaid_total));
@@ -26,7 +26,7 @@
   </div>
   <div class="surface min-w-0 p-3 sm:p-4">
     <dt class="text-meta text-fg-2">Visits this week</dt>
-    <dd class="text-h1 font-semibold tabular-nums">{week}</dd>
+    <dd class="text-h1 font-semibold tabular-nums">{subject.visits_this_week}</dd>
   </div>
   <div class="surface min-w-0 p-3 sm:p-4">
     <dt class="text-meta text-fg-2">Visits this month</dt>
