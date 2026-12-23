@@ -557,6 +557,23 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * BacklogOut
+         * @description Old events read from Ring's history (`ringd history`), from the first that still waits.
+         */
+        BacklogOut: {
+            /** Waiting */
+            waiting: number;
+            /** Done */
+            done: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Seconds Left
+             * @description At the recent pace of old clips; null until the worker measured one
+             */
+            seconds_left: number | null;
+        };
         /** CameraOut */
         CameraOut: {
             /**
@@ -1132,6 +1149,8 @@ export interface components {
             disk_free_bytes: number;
             /** Waiting */
             waiting: number;
+            /** @description Null when no old event waits */
+            backlog: components["schemas"]["BacklogOut"] | null;
             /** Keep Routine Days */
             keep_routine_days: number;
             /** Keep Important Days */

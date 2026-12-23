@@ -186,6 +186,43 @@ def release_parked(db: Session, now: datetime) -> int:
     return len(db.scalars(released).all())
 
 
+@dataclass(frozen=True)
+class Backlog:
+    waiting: int
+    done: int
+    failed: int
+
+
+def backlog(db: Session, now: datetime) -> Backlog | None:
+    """The old events stored late (by a history read), from the first that still waits.
+
+    None when no old event waits."""
+    started = db.scalar(
+        select(func.min(Event.created_at)).where(
+            Event.status == "pending", Event.occurred_at < now - STALE
+        )
+    )
+    if started is None:
+        return None
+    counts = dict(
+        db.execute(
+            select(Event.status, func.count())
+            .where(Event.created_at >= started, Event.occurred_at < Event.created_at - STALE)
+            .group_by(Event.status)
+        ).all()
+    )
+    return Backlog(counts.get("pending", 0), counts.get("done", 0), counts.get("failed", 0))
+
+
+def newest_from_ring(db: Session) -> datetime | None:
+    return db.scalar(
+        select(Event.occurred_at)
+        .where(Event.ring_event_id.is_not(None))
+        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .limit(1)
+    )
+
+
 def next_to_describe(db: Session, now: datetime) -> Event | None:
     """The newest one that is due. It comes back later unless its description is stored."""
     event = db.scalar(

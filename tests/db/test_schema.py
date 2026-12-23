@@ -164,6 +164,7 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "fetched ahead": (lambda db: ev.fetched_ahead(db, NOW), "ix_events_fetched"),
     "oldest unlisted": (lambda db: ev.oldest_unlisted(db), "ix_events_queue"),
     "release parked": (lambda db: ev.release_parked(db, NOW), "ix_events_queue"),
+    "backlog start": (lambda db: ev.backlog(db, NOW), "ix_events_queue"),
     "describe": (lambda db: ev.next_to_describe(db, NOW), "ix_events_describe_queue"),
     "notable": (lambda db: ev.notable(db, 12), "ix_events_notable"),
     "camera pictures": (lambda db: ev.latest_pictures(db), "ix_events_camera_pictured"),
@@ -242,6 +243,14 @@ def test_query_uses_its_index(database: None, name: str) -> None:
     run, index = QUERIES[name]
     shown = plan(run)
     assert re.search(index, shown), shown
+
+
+def test_the_backlog_counts_use_their_index(database: None) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        ev.add_event(db, camera.id, 1, "motion", NOW - timedelta(days=30))
+    shown = plan(lambda db: ev.backlog(db, NOW), match="GROUP BY")
+    assert "ix_events_created_at" in shown, shown
 
 
 @pytest.mark.parametrize("name", NEAREST)
