@@ -12,29 +12,45 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ring_detector.api import present, schemas
-from ring_detector.api.deps import Config, Db, Files, found
-from ring_detector.db import alerts, people
+from ring_detector.api.deps import Config, Db, Files, found, need_offsets
+from ring_detector.db import activity, alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
 from ring_detector.services import teach
+from ring_detector.services.days import day_bounds, day_start, week_start
 from ring_detector.services.pipeline import Pipeline
 
 router = APIRouter()
 
 JPEG: dict[int | str, dict[str, Any]] = {200: {"content": {"image/jpeg": {}}}}
+NOTABLE = timedelta(days=7)
+TODAY_MARKS = 200
 
 
 @router.get("/overview", tags=["house"])
-def overview(db: Db) -> schemas.Overview:
-    """Who is there now, what needs paying, and what mattered lately."""
+def overview(db: Db, settings: Config) -> schemas.Overview:
+    """Who is there now, what needs paying, what today brought and what mattered lately."""
     latest = ev.page(db, ev.EventFilter(), None, 1)
     pictures = ev.latest_pictures(db)
+    now = datetime.now(UTC)
+    today = now.astimezone(settings.tz).date()
+    since, until = day_bounds(today, settings.tz)
+    week = day_start(week_start(today), settings.tz)
     return schemas.Overview(
         cameras=[present.overview_camera(c, pictures.get(c.id)) for c in ev.cameras(db)],
         here_now=[present.visit(v) for v in people.open_visits(db)],
         to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],
-        last_24_hours=ev.counts_since(db, datetime.now(UTC) - timedelta(hours=24)),
-        notable=present.events(db, ev.notable(db, 12)),
+        known_lately=present.known_lately(
+            people.last_visits(db), people.visits_by_subject(db, week)
+        ),
+        today=schemas.Today(
+            starts_at=since,
+            ends_at=until,
+            counts=present.category_counts(ev.counts_since(db, since, until)),
+            marks=present.marks(db, since, until, TODAY_MARKS)[0],
+            visits=[present.visit_span(v) for v in activity.visits_during(db, since, until)],
+        ),
+        notable=present.events(db, ev.notable(db, 12, now - NOTABLE)),
         scenes=[
             w.name
             for w in alerts.watches(db, enabled_only=True)
@@ -49,7 +65,8 @@ def overview(db: Db) -> schemas.Overview:
 
 @router.get("/cameras", tags=["cameras"])
 def list_cameras(db: Db) -> list[schemas.CameraOut]:
-    return [present.camera(c) for c in ev.cameras(db)]
+    pictures = ev.latest_pictures(db)
+    return [present.camera(c, pictures.get(c.id)) for c in ev.cameras(db)]
 
 
 @router.post("/cameras/{uuid}/snapshot", status_code=202, tags=["cameras"])
@@ -59,7 +76,7 @@ def request_snapshot(uuid: UUID, db: Db) -> schemas.CameraOut:
     if camera.ring_id is None:
         raise HTTPException(409, "This camera only has imported clips")
     camera.snapshot_requested_at, camera.snapshot_error = datetime.now(UTC), None
-    return present.camera(camera)
+    return present.camera(camera, ev.latest_pictures(db).get(camera.id))
 
 
 @router.get(
@@ -81,18 +98,34 @@ def list_visits(
     db: Db,
     subject: UUID | None = None,
     since: Annotated[datetime | None, Query(alias="from")] = None,
+    until: Annotated[datetime | None, Query(alias="to", description="Arrived before this")] = None,
     unpaid: bool = False,
+    paid: Annotated[bool | None, Query(description="Only paid, or only not paid")] = None,
     cursor: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> schemas.VisitPage:
+    need_offsets(since, until)
     rows = people.visits(
-        db, subject=subject, since=since, unpaid=unpaid, after=cursor, limit=limit + 1
+        db,
+        subject=subject,
+        since=since,
+        until=until,
+        unpaid=unpaid,
+        paid=paid,
+        after=cursor,
+        limit=limit + 1,
     )
     more = len(rows) > limit
     rows = rows[:limit]
     return schemas.VisitPage(
         items=[present.visit(v) for v in rows], next=rows[-1].uuid if more else None
     )
+
+
+@router.get("/visits/{uuid}", tags=["visits"])
+def get_visit(uuid: UUID, db: Db) -> schemas.VisitDetail:
+    """One stay: its clips, its pictures, and the visits before and after."""
+    return present.visit_detail(db, found(people.get_visit(db, uuid), "visit", uuid))
 
 
 @router.patch("/visits/{uuid}", tags=["visits"])
@@ -102,6 +135,8 @@ def edit_visit(
     visit = found(people.get_visit(db, uuid), "visit", uuid)
     if edit.departed and visit.departed_at is None:
         Pipeline(settings, files).depart(db, visit, datetime.now(UTC), "manual", None)
+    if edit.notes is not None:
+        visit.notes = edit.notes
     if edit.amount is not None:
         visit.amount = edit.amount
     if edit.paid is not None:
@@ -137,16 +172,34 @@ def add_subject(new: schemas.SubjectEdit, db: Db, settings: Config) -> schemas.S
 
 @router.get("/subjects/{uuid}", tags=["subjects"])
 def get_subject(uuid: UUID, db: Db, settings: Config) -> schemas.SubjectDetail:
-    """One subject, with its visits this month and what is still to pay."""
+    """One subject, with its visits this week and month and what is still to pay."""
     subject = found(people.get_subject(db, uuid), "subject", uuid)
-    month = datetime.now(settings.tz).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    visits, unpaid, total = people.visit_totals(db, subject.id, month)
+    today = datetime.now(settings.tz).date()
+    month, week = (day_start(d, settings.tz) for d in (today.replace(day=1), week_start(today)))
+    visits, this_week, unpaid, total = people.visit_totals(db, subject.id, month, week)
     return schemas.SubjectDetail(
         **_subjects(db, [subject])[0].model_dump(),
         visits_this_month=visits,
+        visits_this_week=this_week,
         unpaid_visits=unpaid,
         unpaid_total=total,
     )
+
+
+@router.get("/subjects/{uuid}/stats", tags=["subjects"])
+def subject_stats(
+    uuid: UUID, db: Db, settings: Config, weeks: Annotated[int, Query(ge=1, le=52)] = 12
+) -> schemas.SubjectStats:
+    """When it usually comes and how long it stays, over the last weeks."""
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    first_week = week_start(datetime.now(settings.tz).date()) - timedelta(weeks=weeks - 1)
+    # The month's totals are whole, so they reach back to the first of the month.
+    month = day_start(first_week.replace(day=1), settings.tz)
+    days = people.visits_per_day(db, subject.id, settings.timezone, month)
+    habits = people.visit_habits(
+        db, subject.id, settings.timezone, day_start(first_week, settings.tz)
+    )
+    return present.subject_stats(days, habits, first_week, weeks)
 
 
 @router.put("/subjects/{uuid}", tags=["subjects"])

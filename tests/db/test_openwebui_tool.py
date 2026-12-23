@@ -223,7 +223,7 @@ def test_counts_are_worded(tool: Any, happen: Happen) -> None:
     with session_scope() as db:
         here = [vehicle(x=10), vehicle(x=250), vehicle(x=500), thing("person")]
         here.append(thing("person"))
-        happen(db, 0, clip(here, here))
+        happen(db, 0, clip(here, here), at=datetime.now(UTC))
     text = asyncio.run(tool.find_events())
     assert text.startswith("1 event, newest first:")
     assert "3 cars" in text
@@ -231,7 +231,7 @@ def test_counts_are_worded(tool: Any, happen: Happen) -> None:
     assert "1 person," not in text
     assert "1 event labelled" in asyncio.run(tool.find_events("car"))
     status = asyncio.run(tool.house_status())
-    assert "in the last 24 hours: 1 person." in status
+    assert "Events today: 1 person." in status
     assert "in the last 1 day." in asyncio.run(tool.list_visits(days=1))
 
 

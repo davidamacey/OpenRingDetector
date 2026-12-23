@@ -1,30 +1,114 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import event as sa_event
+from sqlalchemy.orm import Session
 
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
-from ring_detector.db.models import Event, Subject, Visit, Watch
+from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
 from ring_detector.services.storage import Archive
 
-from .conftest import Words, clip, thing, vehicle
+from .conftest import Words, clip, direction, thing, vehicle
 
 pytestmark = pytest.mark.db
 Happen = Callable[..., Event]
+NOON = datetime(2026, 3, 10, 16, tzinfo=UTC)  # noon at the house
+
+
+def record(
+    db: Session,
+    at: datetime,
+    *shown: Subject,
+    camera: str = "Porch",
+    category: str = "vehicle",
+    status: str = "done",
+    **values: object,
+) -> Event:
+    """A stored clip with a picture, showing these subjects."""
+    ring_id = {"Porch": 1, "Side": 2}[camera]
+    event = Event(
+        camera=ev.upsert_camera(db, ring_id, camera),
+        kind="motion",
+        occurred_at=at,
+        category=category,
+        status=status,
+        **values,
+    )
+    db.add(event)
+    db.flush()
+    frame = Frame(
+        event_id=event.id,
+        t_s=0,
+        path=f"frames/{event.uuid}.jpg",
+        width=640,
+        height=360,
+        embedding=direction("frame"),
+    )
+    db.add(frame)
+    db.flush()
+    event.poster_frame_id = frame.id
+    for subject in shown:
+        db.add(
+            Detection(
+                event_id=event.id,
+                frame_id=frame.id,
+                label="car",
+                score=0.9,
+                x=0.1,
+                y=0.1,
+                w=0.4,
+                h=0.4,
+                subject_id=subject.id,
+            )
+        )
+    db.flush()
+    return event
+
+
+def known(db: Session, name: str, **values: object) -> Subject:
+    subject = Subject(name=name, kind="vehicle", **values)
+    db.add(subject)
+    db.flush()
+    return subject
+
+
+def stay(
+    db: Session,
+    subject: Subject,
+    arrived: datetime,
+    minutes: int | None = 60,
+    camera: str = "Porch",
+    **values: object,
+) -> Visit:
+    """A visit; `minutes` None is one still going on."""
+    departed = None if minutes is None else arrived + timedelta(minutes=minutes)
+    visit = Visit(
+        subject=subject,
+        camera=ev.upsert_camera(db, {"Porch": 1, "Side": 2}[camera], camera),
+        arrived_at=arrived,
+        last_seen_at=departed or arrived,
+        departed_at=departed,
+        **values,
+    )
+    db.add(visit)
+    db.flush()
+    return visit
 
 
 @pytest.fixture
@@ -431,22 +515,24 @@ def test_a_changed_scene_alert_starts_over(client: TestClient) -> None:
     assert scenes() == []
 
 
+def statements(client: TestClient, path: str) -> int:
+    """How many queries the answer to `path` takes."""
+    seen: list[str] = []
+
+    def count(*args: object) -> None:
+        seen.append(str(args[2]))
+
+    sa_event.listen(get_engine(), "before_cursor_execute", count)
+    try:
+        assert client.get(path).status_code == 200
+    finally:
+        sa_event.remove(get_engine(), "before_cursor_execute", count)
+    return len(seen)
+
+
 def test_lists_of_visits_take_the_same_queries_for_any_number(
     client: TestClient, happen: Happen
 ) -> None:
-    def queries(path: str) -> int:
-        seen: list[str] = []
-
-        def count(*args: object) -> None:
-            seen.append(str(args[2]))
-
-        sa_event.listen(get_engine(), "before_cursor_execute", count)
-        try:
-            assert client.get(path).status_code == 200
-        finally:
-            sa_event.remove(get_engine(), "before_cursor_execute", count)
-        return len(seen)
-
     def arrive(names: list[str], minutes: int) -> None:
         with session_scope() as db:
             seen = []
@@ -460,13 +546,13 @@ def test_lists_of_visits_take_the_same_queries_for_any_number(
             happen(db, minutes, clip(seen))
 
     arrive(["Alfa"], 0)
-    one = {path: queries(path) for path in ("/api/overview", "/api/subjects")}
+    one = {path: statements(client, path) for path in ("/api/overview", "/api/subjects")}
     # Each arrives in its own clip, while the ones before are still there.
     names = ["Alfa", "Bravo", "Charlie", "Delta"]
     for n in range(2, 5):
         arrive(names[:n], 10 * n)
     assert len(client.get("/api/overview").json()["here_now"]) == 4
-    assert {path: queries(path) for path in one} == one
+    assert {path: statements(client, path) for path in one} == one
 
 
 def test_search_says_why_each_event_matched(client: TestClient, happen: Happen) -> None:
@@ -479,3 +565,431 @@ def test_search_says_why_each_event_matched(client: TestClient, happen: Happen) 
     assert [(e["uuid"], e["match"]) for e in found] == [(named, "words"), (looks, "picture")]
     assert {e["match"] for e in client.get("/api/events").json()["items"]} == {None}
     assert client.get(f"/api/events/{looks}").json()["match"] is None
+
+
+def test_a_visit_keeps_notes(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        her = Subject(name="Alfa", kind="vehicle")
+        db.add(her)
+        db.flush()
+        happen(db, 0, clip([vehicle(subject=her.id)]))
+    [visit] = client.get("/api/visits").json()["items"]
+    assert visit["notes_preview"] == ""
+    url = f"/api/visits/{visit['uuid']}"
+    note = "Took the spare key. " * 10
+    assert client.patch(url, json={"notes": f"  {note}  "}).json()["notes_preview"] == note[:80]
+    assert client.patch(url, json={"paid": False}).json()["notes_preview"] == note[:80]
+    assert client.patch(url, json={"notes": "x" * 2001}).status_code == 422
+    assert client.patch(url, json={"notes": ""}).json()["notes_preview"] == ""
+
+
+def test_a_visit_shows_the_clips_around_it(client: TestClient) -> None:
+    def minutes(n: int) -> datetime:
+        return NOON + timedelta(minutes=n)
+
+    with session_scope() as db:
+        her, other = known(db, "Alfa"), known(db, "Bravo")
+        before = record(db, minutes(-6), her)
+        arrival = record(db, minutes(-1), her)
+        quiet = record(db, minutes(10), category="quiet", labels={"car": 1}, duration_s=12.0)
+        stranger = record(db, minutes(20), other)
+        record(db, minutes(30), her, camera="Side")
+        record(db, minutes(35), status="pending")
+        departure = record(db, minutes(60), her)
+        late = record(db, minutes(65), her)
+        record(db, minutes(66), her)
+        visit = stay(db, her, NOON, arrival_event=arrival, departure_event=departure, notes="key")
+        uuid = visit.uuid
+        shown = [str(e.uuid) for e in (arrival, quiet, stranger, departure, late)]
+        frames = [str(db.get_one(Frame, e.poster_frame_id).uuid) for e in (arrival, departure)]
+        assert before
+    found = client.get(f"/api/visits/{uuid}").json()
+    assert [c["uuid"] for c in found["clips"]] == shown
+    assert [c["shows_subject"] for c in found["clips"]] == [True, False, False, True, True]
+    assert [c["subjects"] for c in found["clips"][:3]] == [["Alfa"], [], ["Bravo"]]
+    assert found["clips"][1] | {"uuid": "", "occurred_at": ""} == {
+        "uuid": "",
+        "occurred_at": "",
+        "category": "quiet",
+        "headline_labels": {"car": 1},
+        "subjects": [],
+        "has_poster": True,
+        "duration_s": 12.0,
+        "shows_subject": False,
+    }
+    assert (found["notes"], found["notes_preview"], found["clips_more"]) == ("key", "key", False)
+    assert [found["arrival_frame"], found["departure_frame"]] == frames
+    assert (found["subject"], found["minutes"]) == ("Alfa", 60)
+    assert client.get(f"/api/visits/{uuid4()}").status_code == 404
+
+
+def test_a_visit_still_going_on_has_clips_up_to_now_and_at_most_200(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        start = datetime.now(UTC) - timedelta(hours=3)
+        for n in range(201):
+            record(db, start + timedelta(seconds=n * 10))
+        uuid = stay(db, her, start, minutes=None).uuid
+    found = client.get(f"/api/visits/{uuid}").json()
+    assert (len(found["clips"]), found["clips_more"]) == (200, True)
+    assert (found["departure_frame"], found["arrival_frame"]) == (None, None)
+
+
+def test_visits_know_the_one_before_and_after(client: TestClient) -> None:
+    with session_scope() as db:
+        her, other = known(db, "Alfa"), known(db, "Bravo")
+        days = [str(stay(db, her, NOON + timedelta(days=n)).uuid) for n in (0, 1, 2)]
+        stay(db, other, NOON + timedelta(days=1, hours=2))
+
+    def around(uuid: str) -> tuple[str | None, str | None]:
+        found = client.get(f"/api/visits/{uuid}").json()
+        return found["previous"], found["next"]
+
+    assert [around(u) for u in days] == [
+        (None, days[1]),
+        (days[0], days[2]),
+        (days[1], None),
+    ]
+
+
+def test_visits_up_to_a_time_and_by_payment(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        first = str(stay(db, her, NOON, paid_at=NOON).uuid)
+        second = str(stay(db, her, NOON + timedelta(days=1)).uuid)
+
+    def uuids(**params: str | bool) -> list[str]:
+        response = client.get("/api/visits", params=params)
+        assert response.status_code == 200, response.text
+        return [v["uuid"] for v in response.json()["items"]]
+
+    next_day = (NOON + timedelta(days=1)).isoformat()
+    assert uuids() == [second, first]
+    assert uuids(to=next_day) == [first]
+    assert uuids(**{"from": next_day}) == [second]
+    assert uuids(paid=True) == [first]
+    assert uuids(paid=False) == [second]
+    for name in ("from", "to"):
+        naive = client.get("/api/visits", params={name: "2026-01-01T00:00:00"})
+        assert naive.status_code == 422, name
+
+
+def test_visit_pages_take_the_same_queries_for_any_number(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        arrival = record(db, NOON, her)
+        departure = record(db, NOON + timedelta(minutes=60), her)
+        uuid = stay(db, her, NOON, arrival_event=arrival, departure_event=departure).uuid
+    paths = ("/api/visits", f"/api/visits/{uuid}")
+    one = [statements(client, p) for p in paths]
+    with session_scope() as db:
+        her = db.query(Subject).one()
+        for n in range(1, 4):
+            record(db, NOON + timedelta(minutes=n), her, known(db, f"Other {n}"))
+            day = NOON + timedelta(days=n)
+            stay(db, her, day, arrival_event=record(db, day, her))
+    assert [statements(client, p) for p in paths] == one
+
+
+def test_a_day_of_activity(client: TestClient) -> None:
+    midnight = datetime(2026, 3, 10, 4, tzinfo=UTC)  # at the house, after the clocks went forward
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, midnight - timedelta(days=3), category="person", labels={"person": 1})
+        record(db, midnight - timedelta(seconds=1), category="quiet")
+        first = record(db, midnight, her, category="known", labels={"car": 1}, duration_s=8.0)
+        bear = record(
+            db,
+            midnight + timedelta(hours=23),
+            category="wildlife",
+            labels={"bear": 1},
+            alerts=["Bear"],
+        )
+        record(db, midnight + timedelta(hours=2), status="pending")
+        record(db, midnight + timedelta(days=1), category="quiet")
+        overnight = stay(db, her, midnight - timedelta(hours=2), minutes=180, paid_at=NOON)
+        stay(db, known(db, "Bravo"), midnight - timedelta(hours=5))  # gone before the day
+        uuids = [str(first.uuid), str(bear.uuid)]
+        visit = str(overnight.uuid)
+    day = client.get("/api/activity", params={"day": "2026-03-10"}).json()
+    assert datetime.fromisoformat(day["starts_at"]) == midnight
+    assert datetime.fromisoformat(day["ends_at"]) == midnight + timedelta(days=1)
+    assert [m["uuid"] for m in day["marks"]] == uuids
+    assert day["marks"][0] | {"uuid": "", "at": ""} == {
+        "uuid": "",
+        "at": "",
+        "category": "known",
+        "alert": False,
+        "headline": "Alfa",
+        "subjects": ["Alfa"],
+        "has_poster": True,
+        "duration_s": 8.0,
+    }
+    assert (day["marks"][1]["alert"], day["marks"][1]["headline"]) == (True, "1 bear")
+    assert day["counts"] == {"known": 1, "wildlife": 1}
+    assert [(v["uuid"], v["subject"], v["paid"]) for v in day["visits"]] == [(visit, "Alfa", True)]
+    assert (day["day"], day["marks_more"]) == ("2026-03-10", False)
+    assert (day["previous_day"], day["next_day"]) == ("2026-03-09", "2026-03-11")
+    empty = client.get("/api/activity", params={"day": "2026-03-01"}).json()
+    assert (empty["marks"], empty["previous_day"], empty["next_day"]) == (
+        [],
+        None,
+        "2026-03-06",
+    )  # 23:00 on the 6th, in winter time
+    assert client.get("/api/activity").status_code == 422
+    assert client.get("/api/activity", params={"day": "9999-12-31"}).status_code == 422
+
+
+def test_a_busy_day_keeps_the_newest_500_marks(client: TestClient) -> None:
+    with session_scope() as db:
+        made = [str(record(db, NOON + timedelta(seconds=n)).uuid) for n in range(501)]
+    day = client.get("/api/activity", params={"day": "2026-03-10"}).json()
+    assert [m["uuid"] for m in day["marks"]] == made[1:]
+    assert day["marks_more"] is True
+    assert day["counts"] == {"vehicle": 501}
+
+
+def test_counts_by_day(client: TestClient) -> None:
+    late = datetime(2026, 3, 10, 3, 30, tzinfo=UTC)  # the evening of the 9th at the house
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, late, category="person")
+        record(db, NOON, category="vehicle")
+        record(db, NOON + timedelta(minutes=1), category="vehicle")
+        record(db, NOON + timedelta(minutes=2), status="pending")
+        stay(db, her, late)
+
+    def days(first: str, last: str) -> httpx.Response:
+        return client.get("/api/activity/days", params={"from": first, "to": last})
+
+    assert days("2026-03-08", "2026-03-10").json() == [
+        {"day": "2026-03-08", "counts": {}, "visits": 0},
+        {"day": "2026-03-09", "counts": {"person": 1}, "visits": 1},
+        {"day": "2026-03-10", "counts": {"vehicle": 2}, "visits": 0},
+    ]
+    assert len(days("2026-01-01", "2026-04-02").json()) == 92
+    assert days("2026-01-01", "2026-04-03").status_code == 422
+    assert days("2026-03-10", "2026-03-09").status_code == 422
+    assert client.get("/api/activity/days", params={"from": "2026-03-10"}).status_code == 422
+
+
+def test_activity_takes_the_same_queries_for_any_number(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, NOON, her)
+        stay(db, her, NOON)
+    paths = ("/api/activity?day=2026-03-10", "/api/activity/days?from=2026-03-01&to=2026-03-31")
+    one = [statements(client, p) for p in paths]
+    with session_scope() as db:
+        for n in range(1, 4):
+            other = known(db, f"Other {n}")
+            record(db, NOON + timedelta(minutes=n), other)
+            stay(db, other, NOON + timedelta(minutes=n))
+    assert [statements(client, p) for p in paths] == one
+
+
+HOUSE = ZoneInfo("America/New_York")
+
+
+def this_monday() -> date:
+    today = datetime.now(HOUSE).date()
+    return today - timedelta(days=today.weekday())
+
+
+def at_the_house(day: date, hour: int, minute: int = 0) -> datetime:
+    return datetime.combine(day, time(hour, minute), HOUSE)
+
+
+def test_a_subject_s_habits(client: TestClient) -> None:
+    monday = this_monday()
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        tuesdays = [monday - timedelta(weeks=n) + timedelta(days=1) for n in (1, 2, 3)]
+        stay(db, her, at_the_house(tuesdays[0], 10), 200, payment_due=True, amount=150)
+        stay(db, her, at_the_house(tuesdays[1], 10, 10), 210, paid_at=NOON, amount=150)
+        stay(db, her, at_the_house(tuesdays[2], 9, 50), 220)
+        stay(db, her, at_the_house(monday - timedelta(weeks=30), 15), 30)
+        stay(db, known(db, "Bravo"), at_the_house(tuesdays[0], 20), 5)
+        uuid = her.uuid
+    url = f"/api/subjects/{uuid}/stats"
+    found = client.get(url, params={"weeks": 4}).json()
+    assert found["per_week"] == [
+        {"week_start": str(monday - timedelta(weeks=n)), "visits": 0 if n == 0 else 1}
+        for n in (3, 2, 1, 0)
+    ]
+    assert (found["usual_weekdays"], found["usual_arrival"], found["median_minutes"]) == (
+        [1],
+        "10:00",
+        210,
+    )
+    months = {m["month"]: m for m in found["per_month"]}
+    assert sum(m["visits"] for m in months.values()) == 3
+    assert sum(float(m["paid_total"]) for m in months.values()) == 150
+    assert sum(float(m["unpaid_total"]) for m in months.values()) == 150
+    assert str(tuesdays[2].replace(day=1)) in months
+    assert len(client.get(url).json()["per_week"]) == 12
+    assert client.get(url, params={"weeks": 52}).status_code == 200
+    for weeks in (0, 53):
+        assert client.get(url, params={"weeks": weeks}).status_code == 422
+    assert client.get(f"/api/subjects/{uuid4()}/stats").status_code == 404
+
+
+def test_no_habits_are_told_from_two_visits(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        stay(db, her, at_the_house(this_monday(), 0, 1), 1)
+        stay(db, her, at_the_house(this_monday() - timedelta(weeks=1), 10))
+        uuid = her.uuid
+    found = client.get(f"/api/subjects/{uuid}/stats").json()
+    assert (found["usual_weekdays"], found["usual_arrival"], found["median_minutes"]) == (
+        [],
+        None,
+        None,
+    )
+    assert client.get(f"/api/subjects/{uuid}").json()["visits_this_week"] == 1
+
+
+def test_a_clip_knows_its_visits_and_the_clips_beside_it(client: TestClient) -> None:
+    midnight = datetime(2026, 3, 10, 4, tzinfo=UTC)
+    with session_scope() as db:
+        her, other, gone = known(db, "Alfa"), known(db, "Bravo"), known(db, "Charlie")
+        record(db, midnight - timedelta(seconds=1))
+        first = record(db, midnight, category="quiet")
+        shown = record(db, NOON, her, gone, camera="Side")
+        record(db, NOON + timedelta(minutes=1), status="pending")
+        last = record(db, NOON + timedelta(minutes=2))
+        record(db, midnight + timedelta(days=1))
+        hers = stay(db, her, NOON - timedelta(minutes=10), minutes=None)
+        stay(db, other, NOON - timedelta(minutes=10))  # there, but not in this clip
+        stay(db, gone, NOON - timedelta(days=1))  # in the clip, after its visit
+        uuids = [str(e.uuid) for e in (first, shown, last)]
+        visit = str(hers.uuid)
+
+    def detail(uuid: str) -> tuple[str | None, str | None, list[str]]:
+        found = client.get(f"/api/events/{uuid}").json()
+        return found["previous"], found["next"], [v["uuid"] for v in found["visits"]]
+
+    assert detail(uuids[0]) == (None, uuids[1], [])
+    assert detail(uuids[1]) == (uuids[0], uuids[2], [visit])
+    assert detail(uuids[2]) == (uuids[1], None, [])
+
+
+def test_the_overview_says_who_came_lately_and_what_today_brought(client: TestClient) -> None:
+    now = datetime.now(UTC)
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        known(db, "Bravo")  # named, never came
+        record(db, now - timedelta(days=8), her, important=True)
+        lately = str(record(db, now - timedelta(days=6), important=True).uuid)
+        today = str(record(db, now, her, important=True, category="known").uuid)
+        stay(db, her, now - timedelta(days=30))
+        visit = str(stay(db, her, now, minutes=None).uuid)
+    view = client.get("/api/overview").json()
+    assert [e["uuid"] for e in view["notable"]] == [today, lately]
+    assert "last_24_hours" not in view
+    alfa, bravo = view["known_lately"]
+    assert (alfa["subject"], alfa["last_visit"]["uuid"], alfa["visits_this_week"]) == (
+        "Alfa",
+        visit,
+        1,
+    )
+    assert (bravo["subject"], bravo["last_visit"], bravo["visits_this_week"]) == ("Bravo", None, 0)
+    assert [m["uuid"] for m in view["today"]["marks"]] == [today]
+    assert view["today"]["counts"] == {"known": 1}
+    assert [v["uuid"] for v in view["today"]["visits"]] == [visit]
+    starts = datetime.fromisoformat(view["today"]["starts_at"]).astimezone(HOUSE)
+    assert starts == at_the_house(now.astimezone(HOUSE).date(), 0)
+
+
+def test_today_keeps_the_newest_200_marks(client: TestClient) -> None:
+    with session_scope() as db:
+        start = datetime.now(UTC)
+        made = [str(record(db, start + timedelta(milliseconds=n)).uuid) for n in range(201)]
+    view = client.get("/api/overview").json()
+    assert [m["uuid"] for m in view["today"]["marks"]] == made[1:]
+    assert view["today"]["counts"] == {"vehicle": 201}
+
+
+def test_the_overview_takes_the_same_queries_for_any_number(client: TestClient) -> None:
+    now = datetime.now(UTC)
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, now, her, important=True)
+        stay(db, her, now - timedelta(minutes=1))
+    one = statements(client, "/api/overview")
+    with session_scope() as db:
+        for n in range(1, 4):
+            other = known(db, f"Other {n}")
+            record(db, now + timedelta(milliseconds=n), other, camera="Side", important=True)
+            stay(db, other, now - timedelta(minutes=n))
+    assert statements(client, "/api/overview") == one
+
+
+def test_a_camera_says_when_a_picture_was_asked_for_and_motion_seen(client: TestClient) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch").uuid
+
+    def shown() -> dict[str, str | None]:
+        [found] = client.get("/api/cameras").json()
+        assert client.get("/api/overview").json()["cameras"][0].items() >= found.items()
+        return found
+
+    assert (shown()["snapshot_requested_at"], shown()["last_motion_at"]) == (None, None)
+    with session_scope() as db:
+        record(db, NOON)
+    asked = client.post(f"/api/cameras/{camera}/snapshot").json()
+    assert asked["snapshot_requested_at"]
+    assert datetime.fromisoformat(str(asked["last_motion_at"])) == NOON
+    assert shown()["snapshot_requested_at"] == asked["snapshot_requested_at"]
+
+
+def box(db: Session, event: Event, **values: object) -> str:
+    """A detection nobody named in the event's picture."""
+    detection = Detection(
+        event_id=event.id,
+        frame_id=event.poster_frame_id,
+        score=0.9,
+        x=0.1,
+        y=0.1,
+        w=0.4,
+        h=0.4,
+        **values,
+    )
+    db.add(detection)
+    db.flush()
+    return str(detection.uuid)
+
+
+def test_vehicles_and_people_seen_lately_and_not_named(client: TestClient) -> None:
+    now = datetime.now(UTC)
+
+    def truck(db: Session, at: datetime, look: str, **values: object) -> str:
+        return box(
+            db,
+            record(db, at),
+            label="truck",
+            embedding=direction(look),
+            color=np.eye(48)[0],
+            **values,
+        )
+
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        truck(db, now - timedelta(days=3), "blue")
+        once = truck(db, now - timedelta(days=2), "red")
+        newest = truck(db, now - timedelta(days=1), "blue")
+        truck(db, now - timedelta(days=31), "old")
+        truck(db, now, "named", subject_id=her.id)
+        face = box(db, record(db, now), label="person", face=direction("face"))
+        box(db, record(db, now), label="dog", embedding=direction("dog"))
+
+    found = client.get("/api/detections/unnamed").json()
+    assert [(f["detection"], f["times_seen"]) for f in found] == [(newest, 2), (once, 1)]
+    assert found[0]["label"] == "truck"
+    assert client.get(f"/api/events/{found[0]['event']}").status_code == 200
+    assert datetime.fromisoformat(found[0]["at"]) == now - timedelta(days=1)
+    people_found = client.get("/api/detections/unnamed", params={"kind": "person"}).json()
+    assert [f["detection"] for f in people_found] == [face]
+    assert len(client.get("/api/detections/unnamed", params={"limit": 1}).json()) == 1
+    for params in ({"limit": 0}, {"limit": 51}, {"kind": "dog"}):
+        assert client.get("/api/detections/unnamed", params=params).status_code == 422

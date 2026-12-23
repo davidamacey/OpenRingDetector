@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
 import cv2
 import numpy as np
 from sqlalchemy.orm import Session
@@ -13,9 +17,11 @@ from ring_detector.services import past_visits
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Rules
 from ring_detector.vision.frames import encode_jpeg
-from ring_detector.vision.subjects import features, score_with_plate
+from ring_detector.vision.subjects import COSINE_ONLY_THRESHOLD, features, score_with_plate
 
 RESCAN = 4000
+UNNAMED_SINCE = timedelta(days=30)
+UNNAMED_ROWS = 200  # crops read to find who was seen lately
 
 
 class CannotTeach(Exception):
@@ -141,3 +147,33 @@ def rescan(db: Session, settings: Settings, subject: Subject) -> int:
     people.refresh_known(db)
     past_visits.rebuild(db, Rules.of(settings), renamed)
     return sum(1 for c in changes if c["subject_id"] is not None)
+
+
+@dataclass
+class Unnamed:
+    """One look-alike group among what nobody named: its newest crop and how often it was seen."""
+
+    detection: Detection
+    event: UUID
+    at: datetime
+    events: set[UUID]
+
+
+def unnamed(db: Session, settings: Settings, kind: str) -> list[Unnamed]:
+    """Vehicles or faces of the last 30 days that are nobody known, the most often seen first."""
+    rows = people.unnamed(db, kind, datetime.now(UTC) - UNNAMED_SINCE, UNNAMED_ROWS)
+    threshold = COSINE_ONLY_THRESHOLD if kind == "vehicle" else settings.face_threshold
+    groups: list[tuple[np.ndarray, Unnamed]] = []
+    for detection, event, at in rows:
+        vector = (
+            features(np.asarray(detection.embedding), np.asarray(detection.color))
+            if kind == "vehicle"
+            else np.asarray(detection.face)
+        )
+        like = next((g for first, g in groups if float(first @ vector) >= threshold), None)
+        if like is None:
+            groups.append((vector, Unnamed(detection, event, at, {event})))
+        else:
+            like.events.add(event)
+    # The rows came newest first, and the sort keeps that order among equals.
+    return sorted((g for _, g in groups), key=lambda g: -len(g.events))

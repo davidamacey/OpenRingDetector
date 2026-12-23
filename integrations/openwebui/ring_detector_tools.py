@@ -46,7 +46,7 @@ class Tools:
 
     async def house_status(self, __event_emitter__=None) -> str:
         """
-        What is going on at the vacation house right now: who is there, unpaid visits, snow, the last 24 hours and
+        What is going on at the vacation house right now: who is there, unpaid visits, snow, today's events and
         the latest notable events.
         """
 
@@ -59,8 +59,8 @@ class Tools:
                 lines.append("True now: " + ", ".join(view["scenes"]) + ".")
             for visit in view["to_pay"]:
                 lines.append("Not paid yet: " + _visit(api, visit))
-            counts = [_count(n, c) for c, n in view["last_24_hours"].items()]
-            lines.append("Events in the last 24 hours: " + (", ".join(counts) or "none") + ".")
+            counts = [_count(n, c) for c, n in view["today"]["counts"].items()]
+            lines.append("Events today: " + (", ".join(counts) or "none") + ".")
             if view["last_event_at"]:
                 lines.append(f"Last motion: {api.when(view['last_event_at'])}.")
             if view["notable"]:

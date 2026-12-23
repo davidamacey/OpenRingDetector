@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -20,6 +20,7 @@ from pydantic import (
 Category = Literal["incident", "wildlife", "known", "person", "vehicle", "animal", "quiet"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
 class Out(BaseModel):
@@ -33,7 +34,9 @@ class CameraOut(Out):
     battery: int | None
     snapshot_at: datetime | None
     snapshot_pending: bool
+    snapshot_requested_at: datetime | None = Field(description="Since when it is being taken")
     snapshot_error: str | None
+    last_motion_at: datetime | None = Field(description="The newest clip with a stored picture")
 
 
 class EventOut(Out):
@@ -88,12 +91,39 @@ class FrameOut(Out):
     detections: list[DetectionOut]
 
 
+class VisitSpan(BaseModel):
+    uuid: UUID
+    subject: str
+    subject_uuid: UUID
+    arrived_at: datetime
+    departed_at: datetime | None
+    paid: bool
+
+
+class Mark(BaseModel):
+    """A clip on a day's bar."""
+
+    uuid: UUID
+    at: datetime
+    category: Category
+    alert: bool = Field(description="It set off an alert")
+    headline: str = Field(description="What to call it")
+    subjects: list[str]
+    has_poster: bool
+    duration_s: float | None
+
+
 class EventDetail(EventOut):
     error: str | None
     ring_description: str | None
     described_by: str | None
     describe_status: Literal["none", "pending", "done", "failed"]
     frames: list[FrameOut]
+    visits: list[VisitSpan] = Field(
+        description="Visits of those seen in the clip that were going on at its time"
+    )
+    previous: UUID | None = Field(description="The clip before this one on the same day")
+    next: UUID | None
 
 
 class EventEdit(BaseModel):
@@ -104,6 +134,14 @@ class SimilarOut(BaseModel):
     detection_uuid: UUID
     similarity: float
     event: EventOut
+
+
+class UnnamedSighting(BaseModel):
+    detection: UUID = Field(description="Its newest crop")
+    event: UUID
+    at: datetime
+    label: str
+    times_seen: int = Field(description="Clips of the last 30 days with something that looks alike")
 
 
 class SubjectOut(Out):
@@ -125,8 +163,31 @@ class SubjectOut(Out):
 
 class SubjectDetail(SubjectOut):
     visits_this_month: int = Field(description="Visits that began this month at the house")
+    visits_this_week: int = Field(description="Visits that began since Monday at the house")
     unpaid_visits: int = Field(description="Ended visits with a payment still due")
     unpaid_total: Decimal = Field(description="What those visits come to")
+
+
+class WeekCount(BaseModel):
+    week_start: date = Field(description="A Monday at the house")
+    visits: int
+
+
+class MonthTotal(BaseModel):
+    month: date = Field(description="Its first day")
+    visits: int
+    paid_total: Decimal
+    unpaid_total: Decimal = Field(description="Still to pay for the ended visits of the month")
+
+
+class SubjectStats(BaseModel):
+    per_week: list[WeekCount] = Field(description="Every week asked for, oldest first")
+    usual_weekdays: list[int] = Field(
+        description="0 is Monday. Empty under 3 visits, or when no day stands out"
+    )
+    usual_arrival: str | None = Field(description="HH:MM at the house; null under 3 visits")
+    median_minutes: int | None = Field(description="Of the visits seen to end; null under 3 visits")
+    per_month: list[MonthTotal] = Field(description="The months with visits, whole, oldest first")
 
 
 class SubjectEdit(BaseModel):
@@ -177,6 +238,30 @@ class VisitOut(Out):
     )
     arrival_event: UUID | None
     departure_event: UUID | None
+    notes_preview: str = Field(description="The first 80 characters of the notes")
+
+
+class VisitClip(BaseModel):
+    uuid: UUID
+    occurred_at: datetime
+    category: Category
+    headline_labels: dict[str, int] = Field(description="What was seen, most at once")
+    subjects: list[str]
+    has_poster: bool
+    duration_s: float | None
+    shows_subject: bool = Field(description="The visit's vehicle or person is in it")
+
+
+class VisitDetail(VisitOut):
+    notes: str
+    arrival_frame: UUID | None = Field(description="The picture of the arrival, if still stored")
+    departure_frame: UUID | None = Field(description="The picture of the departure, if seen")
+    clips: list[VisitClip] = Field(
+        description="The camera's clips from 5 minutes before to 5 minutes after, oldest first"
+    )
+    clips_more: bool = Field(description="There are more clips than the 200 listed")
+    previous: UUID | None = Field(description="The subject's visit before this one")
+    next: UUID | None
 
 
 class VisitPage(BaseModel):
@@ -188,6 +273,25 @@ class VisitEdit(BaseModel):
     paid: bool | None = None
     amount: Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=2)] | None = None
     departed: Literal[True] | None = Field(None, description="End an open visit now")
+    notes: Notes | None = None
+
+
+class DayActivity(BaseModel):
+    day: date
+    starts_at: datetime = Field(description="Midnight at the house")
+    ends_at: datetime = Field(description="The next midnight; 23 or 25 hours on when clocks change")
+    marks: list[Mark] = Field(description="The day's clips, oldest first")
+    marks_more: bool = Field(description="Only the newest 500 are listed")
+    visits: list[VisitSpan] = Field(description="Visits going on at some point of the day")
+    counts: dict[Category, int]
+    previous_day: date | None = Field(description="The last day before this one that has clips")
+    next_day: date | None
+
+
+class DayCount(BaseModel):
+    day: date
+    counts: dict[Category, int]
+    visits: int = Field(description="Visits that began this day")
 
 
 class WatchOut(Out):
@@ -250,14 +354,30 @@ class OverviewCamera(CameraOut):
     picture: CameraPicture | None = Field(description="The newest picture there is of this camera")
 
 
+class KnownLately(BaseModel):
+    subject: str
+    subject_uuid: UUID
+    last_visit: VisitSpan | None
+    visits_this_week: int
+
+
+class Today(BaseModel):
+    starts_at: datetime = Field(description="Midnight at the house")
+    ends_at: datetime
+    counts: dict[Category, int]
+    marks: list[Mark] = Field(description="The newest 200 clips of today, oldest first")
+    visits: list[VisitSpan] = Field(description="Visits going on at some point of today")
+
+
 class Overview(BaseModel):
     """What is going on at the house now."""
 
     cameras: list[OverviewCamera]
     here_now: list[VisitOut]
     to_pay: list[VisitOut]
-    last_24_hours: dict[str, int]
-    notable: list[EventOut] = Field(description="Latest important events, newest first")
+    known_lately: list[KnownLately] = Field(description="Latest visitor first, then the rest")
+    today: Today
+    notable: list[EventOut] = Field(description="Important events of the last 7 days, newest first")
     scenes: list[str] = Field(description="Scene watches that are true now, such as snow")
     last_event_at: datetime | None
 
