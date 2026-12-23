@@ -8,7 +8,7 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import VisitActions from '#lib/components/VisitActions.svelte';
-  import { CATEGORY, headline } from '#lib/events.js';
+  import { CATEGORY } from '#lib/events.js';
   import { ago, money, span } from '#lib/format.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
@@ -38,7 +38,7 @@
 <PageShell title="Overview" wide>
   <PageHeader
     title="Overview"
-    description="The camera now, who you named is at the house, and the clips worth a look."
+    description="The latest picture, who you named is at the house, and the clips worth a look."
   />
   {#if overview.error}
     <div class="mb-4"><ErrorState message={overview.error} onretry={overview.load} /></div>
@@ -66,47 +66,44 @@
         class="grid content-start gap-4 {view.cameras.length > 1 ? 'md:grid-cols-2' : ''}"
       >
         {#each view.cameras as camera (camera.uuid)}
+          {const picture = $derived(camera.picture)}
           <article class="surface overflow-hidden">
-            {#if camera.snapshot_at}
+            {#if picture?.event}
+              <a href="/events/{picture.event}" class="block focus-visible:-outline-offset-2">
+                <img
+                  src={media.poster(picture.event, 1280)}
+                  alt="{camera.name}, {house.clock.when(picture.at)}"
+                  fetchpriority="high"
+                  class="aspect-video w-full bg-surface-2 object-cover"
+                />
+              </a>
+            {:else if picture}
               <img
-                src={media.snapshot(camera.uuid, camera.snapshot_at)}
-                alt="Last picture from {camera.name}"
+                src={media.snapshot(camera.uuid, picture.at)}
+                alt="{camera.name}, {house.clock.when(picture.at)}"
                 fetchpriority="high"
                 class="aspect-video w-full bg-surface-2 object-cover"
               />
             {:else}
-              {const last = $derived(
-                view.notable.find((e) => e.camera_uuid === camera.uuid && e.has_poster)
-              )}
-              {#if last}
-                <a href="/events/{last.uuid}" class="block focus-visible:-outline-offset-2">
-                  <img
-                    src={media.poster(last.uuid, 1280)}
-                    alt="{headline(last)}, the last notable event on {camera.name}"
-                    fetchpriority="high"
-                    class="aspect-video w-full bg-surface-2 object-cover"
-                  />
-                </a>
-              {:else}
-                <div class="grid aspect-video place-items-center bg-surface-2 text-fg-3">
-                  <Icon name="camera" size={32} />
-                </div>
-              {/if}
+              <div class="grid aspect-video place-items-center bg-surface-2 text-fg-3">
+                <Icon name="camera" size={32} />
+              </div>
             {/if}
             <div class="flex flex-wrap items-center gap-2 p-3">
               <div class="min-w-48 flex-1">
                 <h2 class="text-title font-semibold">{camera.name}</h2>
                 <p class="text-meta text-fg-2">
-                  {#if camera.snapshot_pending}
-                    Taking a picture
-                  {:else if camera.snapshot_error}
-                    <span class="text-warn-text">{camera.snapshot_error}</span>
-                  {:else if camera.snapshot_at}
-                    Picture from {ago(camera.snapshot_at)}
+                  {#if picture}
+                    Picture from {house.clock.when(picture.at)}
                   {:else}
-                    No live picture yet. Look now takes one.
+                    No picture yet. Look now takes one.
                   {/if}
                 </p>
+                {#if camera.snapshot_pending}
+                  <p class="text-meta text-fg-2">Taking a picture</p>
+                {:else if camera.snapshot_error}
+                  <p class="text-meta text-warn-text">{camera.snapshot_error}</p>
+                {/if}
               </div>
               {#each view.scenes as scene (scene)}
                 <span class="chip chip-accent"><Icon name="snowflake" size={12} /> {scene}</span>

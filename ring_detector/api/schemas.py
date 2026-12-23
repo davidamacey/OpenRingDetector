@@ -231,10 +231,19 @@ class NotificationOut(Out):
     sent_at: datetime | None
 
 
+class CameraPicture(BaseModel):
+    at: datetime
+    event: UUID | None = Field(description="The event it is from; null: the last live snapshot")
+
+
+class OverviewCamera(CameraOut):
+    picture: CameraPicture | None = Field(description="The newest picture there is of this camera")
+
+
 class Overview(BaseModel):
     """What is going on at the house now."""
 
-    cameras: list[CameraOut]
+    cameras: list[OverviewCamera]
     here_now: list[VisitOut]
     to_pay: list[VisitOut]
     last_24_hours: dict[str, int]

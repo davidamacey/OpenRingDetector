@@ -553,6 +553,19 @@ export interface components {
             /** Snapshot Error */
             snapshot_error: string | null;
         };
+        /** CameraPicture */
+        CameraPicture: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Event
+             * @description The event it is from; null: the last live snapshot
+             */
+            event: string | null;
+        };
         /** CheckOut */
         CheckOut: {
             /** Key */
@@ -840,7 +853,7 @@ export interface components {
          */
         Overview: {
             /** Cameras */
-            cameras: components["schemas"]["CameraOut"][];
+            cameras: components["schemas"]["OverviewCamera"][];
             /** Here Now */
             here_now: components["schemas"]["VisitOut"][];
             /** To Pay */
@@ -861,6 +874,28 @@ export interface components {
             scenes: string[];
             /** Last Event At */
             last_event_at: string | null;
+        };
+        /** OverviewCamera */
+        OverviewCamera: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Name */
+            name: string;
+            /** Model */
+            model: string;
+            /** Battery */
+            battery: number | null;
+            /** Snapshot At */
+            snapshot_at: string | null;
+            /** Snapshot Pending */
+            snapshot_pending: boolean;
+            /** Snapshot Error */
+            snapshot_error: string | null;
+            /** @description The newest picture there is of this camera */
+            picture: components["schemas"]["CameraPicture"] | null;
         };
         /** Problem */
         Problem: {
