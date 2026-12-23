@@ -5,10 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 from uuid import uuid4
 
 import numpy as np
 import pytest
+from sqlalchemy import event as sa_event
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -16,7 +18,7 @@ from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Notification, Subject, Visit, Watch
-from ring_detector.db.session import session_scope
+from ring_detector.db.session import get_engine, session_scope
 from ring_detector.services import teach
 from ring_detector.services.describe import Description
 from ring_detector.services.pipeline import Pipeline, apply_retention
@@ -316,6 +318,76 @@ def test_the_queue_gives_each_event_to_one_worker(database: None) -> None:
         assert mine
         assert mine.ring_description == "A car arrives"
         assert ev.claim_next(two, now + timedelta(minutes=1), timedelta(minutes=10)) is None
+
+
+def test_new_clips_go_first_then_old_ones_newest_first(database: None) -> None:
+    now = datetime.now(UTC)
+    ages = {1: 30, 2: 600, 3: 90, 4: 200, 5: 10}  # ring event: minutes ago
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        for ring_id, age in ages.items():
+            ev.add_event(db, camera.id, ring_id, "motion", now - timedelta(minutes=age))
+    with session_scope() as db:
+        later = now + timedelta(minutes=1)
+        taken = [ev.claim_next(db, later, timedelta(minutes=10)) for _ in ages]
+        assert [e.ring_event_id for e in taken if e] == [3, 1, 5, 4, 2]
+
+
+def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
+    asked: list[tuple[str, Any]] = []
+
+    def note(_c: object, _cur: object, sql: str, args: object, *_: object) -> None:
+        asked.append((sql, args))
+
+    with session_scope() as db:
+        sa_event.listen(get_engine(), "before_cursor_execute", note)
+        try:
+            assert ev.claim_next(db, datetime.now(UTC), timedelta(minutes=1)) is None
+        finally:
+            sa_event.remove(get_engine(), "before_cursor_execute", note)
+        db.execute(text("SET LOCAL enable_seqscan = off"))
+        db.execute(text("SET LOCAL enable_sort = off"))
+        plans = [
+            "\n".join(db.connection().exec_driver_sql("EXPLAIN " + sql, args).scalars())
+            for sql, args in asked
+        ]
+    assert len(plans) == 2
+    for plan in plans:
+        assert "ix_events_queue" in plan, plan
+        assert "Sort" not in plan, plan
+
+
+def test_an_old_clip_opens_no_visit(happen: Happen) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        here = clip([vehicle(subject=her.id)], [vehicle(subject=her.id)])
+        old = happen(db, 0, here, days_ago=10)
+        happen(db, 1, here, days_ago=10)
+        assert ev.subject_names(db, [old.id]) == {old.id: ["Housekeeper"]}
+        assert not db.scalars(select(Visit)).all()
+        happen(db, 0, here)
+        assert people.open_visits(db)[0].arrived_at > datetime.now(UTC) - timedelta(hours=3)
+
+
+def test_an_old_clip_does_not_move_todays_visit(happen: Happen) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        happen(db, 0, clip([vehicle(subject=her.id)], [vehicle(subject=her.id)]))
+        visit = people.open_visits(db)[0]
+        before = (visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses)
+        happen(db, 0, clip([], []), days_ago=1)
+        happen(db, 0, clip([vehicle(subject=her.id)], [], []), days_ago=1)
+        assert db.scalars(select(Visit)).one() is visit
+        assert visit.departed_at is None
+        assert (visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses) == before
+
+
+def test_an_old_clip_between_new_ones_keeps_the_cooldown(happen: Happen) -> None:
+    with session_scope() as db:
+        happen(db, 0, clip([thing("bear")]))
+        happen(db, 0, clip([thing("bear")]), days_ago=10)
+        happen(db, 5, clip([thing("bear")]))
+        assert titles(db) == ["Bear"]
 
 
 def test_search_finds_words_and_looks(happen: Happen) -> None:

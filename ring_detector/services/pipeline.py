@@ -27,7 +27,6 @@ from ring_detector.vision.frames import contact_sheet, encode_jpeg
 log = logging.getLogger(__name__)
 
 IMPORTANT = {"incident", "wildlife", "known"}
-STALE = timedelta(hours=3)  # an alert about older news only confuses
 FRAME_WIDTH = 1280
 SCENE_CONTRAST = [
     "a photo of a porch and a driveway",
@@ -159,6 +158,9 @@ class Pipeline:
     # --- Visits ---
 
     def _visits(self, db: Session, event: Event, analysis: Analysis) -> None:
+        # Old clips come newest first, after the new ones: they cannot tell who came or went.
+        if self._stale(event.occurred_at):
+            return
         seen = analysis.subject_ids()
         open_here = {v.subject_id for v in people.open_visits(db) if v.camera_id == event.camera_id}
         for subject in people.subjects(db):
@@ -348,7 +350,7 @@ class Pipeline:
             and abs(event.occurred_at - last) < timedelta(minutes=watch.cooldown_minutes)
         ):
             return False
-        watch.last_fired_at = event.occurred_at
+        watch.last_fired_at = max(last or event.occurred_at, event.occurred_at)
         event.alerts = list(dict.fromkeys([*(event.alerts or []), watch.name]))
         if not self._stale(event.occurred_at):
             self._queue(
@@ -481,7 +483,7 @@ class Pipeline:
         return at.astimezone(self._settings.tz).strftime("%-I:%M %p")
 
     def _stale(self, at: datetime) -> bool:
-        return datetime.now(UTC) - at > STALE
+        return datetime.now(UTC) - at > ev.STALE
 
     def _amount(self, visit: Visit, before: str = " ") -> str:
         return f"{before}${visit.amount:,.2f}" if visit.amount is not None else ""
