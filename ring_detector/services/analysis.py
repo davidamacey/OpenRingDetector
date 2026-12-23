@@ -204,10 +204,7 @@ def assign_vehicle(cars: list[Found], matcher: sub.VehicleMatcher, threshold: fl
     if not cars:
         return
     x = np.stack([sub.features(c.embedding, c.color) for c in cars if c.color is not None])
-    scores = matcher.score(x)
-    for i, car in enumerate(cars):
-        if matcher.plate and sub.same_plate(car.plate, matcher.plate):
-            scores[i] = 2.0
+    scores = sub.score_with_plate(matcher, x, [c.plate for c in cars])
     best = int(scores.argmax())
     score = float(scores[best])
     if score >= threshold and score > (cars[best].subject_score or -1.0):

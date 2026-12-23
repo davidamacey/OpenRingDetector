@@ -1,0 +1,75 @@
+"""Teaching and deleting examples rename recent detections by the same rules as new ones."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+from sqlalchemy import select
+
+from ring_detector.config import Settings
+from ring_detector.db.models import Detection, Event, Frame, Subject
+from ring_detector.db.session import session_scope
+from ring_detector.services import teach
+from ring_detector.services.storage import Archive
+
+from .conftest import clip, direction, thing, vehicle
+
+pytestmark = pytest.mark.db
+
+
+def names() -> list[tuple[int | None, float | None]]:
+    with session_scope() as db:
+        rows = db.scalars(select(Detection).order_by(Detection.id))
+        return [(d.subject_id, d.subject_score) for d in rows]
+
+
+def test_a_rescan_keeps_and_finds_matches_by_plate(
+    happen: Callable[..., Event], config: Settings
+) -> None:
+    with session_scope() as db:
+        subject = Subject(name="Housekeeper", kind="vehicle", plate="ABC1234")
+        db.add(subject)
+        db.flush()
+        named, unnamed = vehicle(subject=subject.id), vehicle(x=110)
+        named.plate = unnamed.plate = "ABC1234"
+        happen(db, 0, clip([named], [named]))
+        happen(db, 10, clip([unnamed]))
+
+        assert teach.rescan(db, config, subject) == 3
+
+    assert names() == [(1, 1.0)] * 3
+
+
+def test_a_rescan_still_unnames_a_car_that_neither_looks_nor_reads_like_it(
+    happen: Callable[..., Event], config: Settings
+) -> None:
+    with session_scope() as db:
+        subject = Subject(name="Housekeeper", kind="vehicle", plate="ABC1234")
+        db.add(subject)
+        db.flush()
+        other = vehicle("beta", subject=subject.id)
+        other.plate = "XYZ9876"
+        happen(db, 0, clip([other]))
+
+        assert teach.rescan(db, config, subject) == 0
+
+    assert names() == [(None, None)]
+
+
+def test_teaching_a_face_names_only_the_faces_that_match(
+    happen: Callable[..., Event], config: Settings, archive: Archive
+) -> None:
+    ann, stranger = thing("person"), thing("person")
+    ann.face, stranger.face = direction("ann"), direction("stranger")
+    with session_scope() as db:
+        subject = Subject(name="Ann", kind="person")
+        db.add(subject)
+        db.flush()
+        happen(db, 0, clip([ann, stranger]))
+        first = db.scalars(select(Detection).order_by(Detection.id).limit(1)).one()
+        frame = db.get_one(Frame, first.frame_id)
+
+        assert teach.teach(db, archive, config, subject, first, frame, True) == 1
+
+    assert [subject_id for subject_id, _ in names()] == [1, None]

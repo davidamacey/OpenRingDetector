@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import cv2
@@ -17,6 +18,8 @@ COSINE_ONLY_THRESHOLD = 0.93
 # The classifier only knows the kinds of picture it was shown: it gave a truck at night 0.51. A
 # crop also has to resemble an example. Measured: the car from 0.73, every other vehicle to 0.68.
 RESEMBLES = 0.70
+# Above anything the looks can score, so a plate wins the frame. Stored as 1.
+PLATE_SCORE = 2.0
 
 
 def color_histogram(crop: Image) -> np.ndarray:
@@ -76,3 +79,11 @@ def same_plate(read: str | None, known: str) -> bool:
     if len(b) < 4 or len(a) != len(b):
         return False
     return sum(x != y for x, y in zip(a, b, strict=True)) <= (1 if len(b) >= 5 else 0)
+
+
+def score_with_plate(
+    matcher: VehicleMatcher, x: np.ndarray, plates: Sequence[str | None]
+) -> np.ndarray:
+    """The matcher's scores, but a crop whose plate reads as the subject's is the subject."""
+    read = np.array([same_plate(p, matcher.plate) for p in plates], dtype=bool)
+    return np.where(read, PLATE_SCORE, matcher.score(x))
