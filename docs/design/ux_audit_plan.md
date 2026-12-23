@@ -15,7 +15,7 @@ The owner said:
 
 How the audit was done: the live web app walked read-only in Playwright (every non-GET request blocked), at 1440,
 820 and 390 px, with the data there is (one 2023 housekeeper visit from history, the Housekeeper subject, a few
-December clips). Screenshots are in `.claude/tmp/ux/` (git-ignored; they show guests, never publish them). Code read:
+December clips). The screenshots are not in the repository (they show guests, never publish them). Code read:
 `frontend/src/routes/**`, `frontend/src/lib/components/**`, `ring_detector/api/*`, `ring_detector/db/{events,people}.py`.
 
 ## 0. Findings in one table
@@ -412,7 +412,7 @@ All in the existing style: thin handlers in `ring_detector/api/*`, SQL only in `
 
 ## 7. Build lanes
 
-Use the `lane-waves` skill. Each lane is one agent in its own worktree under `.claude/worktrees/`, light checks only
+Use the `lane-waves` skill. Each lane is one agent in its own git worktree, light checks only
 (ruff, mypy, `npm run check`, vitest for touched files, `pytest tests/unit`); the coordinator merges with `--no-ff`
 and runs one test wave (DB tests, full vitest, build, browser check).
 
@@ -492,7 +492,7 @@ Tests (vitest, logic only):
 1. `pytest -v` (unit and DB), `npm run check`, `npm run lint`, `npm test`, `npm run build`, `npm run unused`.
 2. Rebuild the API and web images together; confirm `/api/openapi.json` lists `GET /api/subjects/{uuid}` and the new
    routes.
-3. Browser check, read-only, at 390, 820 and 1440 px, with a copy of `.claude/tmp/web2/shot.mjs` (block every
+3. Browser check, read-only, at 390, 820 and 1440 px, with a throwaway screenshot script (block every
    non-GET request; token read inside the script only). Pages: `/`, `/activity`, `/visits`, a visit, `/known`, a
    subject, `/timeline`, a clip. Check: no horizontal overflow; the Overview camera tile ≤ 480 px wide at 1440; the
    mobile header is one row; nothing hidden under the tab bar; every visit link opens `/visits/[uuid]`; no link to

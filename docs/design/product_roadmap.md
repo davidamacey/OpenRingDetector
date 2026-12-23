@@ -10,7 +10,7 @@ The product watches one Ring camera at a rented cabin. The owner wants these thi
 2. Hear about bears, snow and accidents.
 3. Keep useful video, within reason, and not every guest unloading a car.
 4. "Ring or Google Lens like" understanding of each clip.
-5. Fast, light, professional and easy. The family can ask about the cabin in chat (Hearth, Open WebUI).
+5. Fast, light, professional and easy. The family can ask about the cabin in chat (Open WebUI).
 
 ## 0. Summary
 
@@ -187,7 +187,7 @@ user cares.
 | Topic | Best products | Here today | Gap | User value |
 |---|---|---|---|---|
 | Roles | Household members with owner or viewer rights; each sets their own alerts | One `API_TOKEN` for everything, one `READ_TOKEN` for Open WebUI (`docs/security.md`); one ntfy topic for all | No person accounts, no per-person alerts | The spouse gets bears, the owner gets pay reminders |
-| Chat | Google "Ask Home" in Gemini | Read-only Open WebUI tool: `house_status`, `find_events`, `show_event`, `list_visits`, `show_camera`, with linked citations (`integrations/openwebui/`) | Ahead of most products. It does not read summaries, stays or pay logs yet | The family asks "did anyone come today?" in Hearth |
+| Chat | Google "Ask Home" in Gemini | Read-only Open WebUI tool: `house_status`, `find_events`, `show_event`, `list_visits`, `show_camera`, with linked citations (`integrations/openwebui/`) | Ahead of most products. It does not read summaries, stays or pay logs yet | The family asks "did anyone come today?" in chat |
 
 ### 2.6 Handle the house
 
@@ -243,7 +243,7 @@ that fails before the change; API types generated from the OpenAPI contract; SQL
 | X4 | **"Is this the housekeeper?" review.** Matches between the floor and "sure" go to a short queue on Known; one tap adds a positive or negative example | The match gets surer every week | M | `services/teach.py`, Known page, API | none | A confirmed example moves the score; margin measured before and after on stored clips |
 | X5 | **Health alerts.** Low battery; no events for N days while empty; clip downloads failing. Ring sign-in lost already exists | Silence means quiet, not broken | S | worker, `pipeline.trouble` | X1 for "while empty" | Unit tests with a fake clock |
 | X6 | **Family roles and routing.** Named users with owner or viewer rights; each picks alert kinds and a topic | Each person gets their own alerts | M | `api/auth.py`, `db/`, Settings | N2, N4 | Auth tests per role; update `docs/security.md` |
-| X7 | **Chat tool v2.** Reads the brief, stays, pay log and wildlife log; answers "is anyone there now" in one line | Real answers in Hearth | S | `integrations/openwebui/` | N5, X1, X2 | Tool tests against a stand-in API; one chat by hand |
+| X7 | **Chat tool v2.** Reads the brief, stays, pay log and wildlife log; answers "is anyone there now" in one line | Real answers in chat | S | `integrations/openwebui/` | N5, X1, X2 | Tool tests against a stand-in API; one chat by hand |
 | X8 | **Wildlife log and snow report.** Bears and deer by month with the best pictures; a morning snow picture while snow is on | A record worth keeping; a note for guests | S | frontend, keep rule in `services/pipeline.py` | none | Component tests; replay of the public-photo clips |
 
 ### Later
