@@ -1,129 +1,83 @@
-# CLAUDE.md — OpenRingDetector
+# CLAUDE.md: OpenRingDetector
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Self-hosted monitoring for Ring cameras: known vehicles and visits, wildlife, snow, incidents,
+alerts, a web app and an Open WebUI tool. User guide: `README.md`. Design: `docs/design/v3_plan.md`.
+**The repository is public:** no names, addresses, LAN IPs, topics, tokens or pictures of a property.
 
-## Project Overview
+## Layout
 
-**OpenRingDetector** — self-hosted AI replacement for Ring's paid detection features. Listens for Ring motion events via Firebase push, runs YOLO11 detection + optional Gemma 3 captioning on GPU, matches vehicles against saved references, detects and identifies known persons via face recognition, tracks arrivals/departures, and sends push notifications (with snapshot images) via ntfy.
-
-## Setup
-
-```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"
-cp .env.example .env
-bash download_model.sh          # YOLO11m weights
-bash download_face_models.sh    # SCRFD-10G + ArcFace w600k_r50 ONNX models
-docker compose up -d                    # Start PostgreSQL (schema applied automatically)
-```
+| Path | Contents |
+|---|---|
+| `ring_detector/api/` | FastAPI routes, schemas, sign-in |
+| `ring_detector/services/` | pipeline, analysis, visit rules, teaching, notify, describe, status, storage |
+| `ring_detector/db/` | models and queries, migration runner |
+| `ring_detector/vision/` | ONNX detector, CLIP, frames, plates, faces, vehicle matcher |
+| `ring_detector/{worker,ring_client,cli,config}.py` | background loops, Ring account, `ringd`, settings |
+| `alembic/versions/` | migrations (`0100_baseline.py`) |
+| `frontend/` | SvelteKit static app, served by nginx, which proxies `/api` |
+| `integrations/openwebui/` | read-only chat tool |
+| `tests/unit`, `tests/db`, `tests/test_models.py` | no services / PostgreSQL / model files |
 
 ## Commands
 
 ```bash
-ring-auth        # Authenticate with Ring (email + password + 2FA)
-ring-watch       # Main event loop (push → detect → match → track → notify)
-ring-embed DIR   # Batch process images
-ring-ref DIR --name cleaners_car --display-name "Cleaner"
-ring-visits      # View visit history (--active, --name, --limit)
-ring-refs        # List configured vehicle references
-ring-status      # Health check: DB, GPU, model, Ring token, Ollama, archive
-ring-test FILE   # Test detection pipeline on local images/videos
-
-ring-face add david photo.jpg --display-name "David"   # Add face profile
-ring-face list                                          # List face profiles
-ring-face delete david                                  # Remove face profile
-
-ruff check --fix . && ruff format .
-pytest -v
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+(cd frontend && npm ci)
+.venv/bin/pre-commit install
+.venv/bin/pre-commit run --all-files     # ruff, format, mypy, unit tests, svelte-check, eslint, vitest
+.venv/bin/pytest tests/unit
+DB_HOST=localhost DB_PORT=<port> DB_PASSWORD=<pw> .venv/bin/pytest   # all; needs PostgreSQL + pgvector
+(cd frontend && npm run check && npm run lint && npm test && npm run build)
+(cd frontend && API_URL=http://127.0.0.1:9553 npm run dev)
+.venv/bin/ringd --help                   # migrate, worker, api, auth, import, healthcheck, openapi
+bash scripts/download_models.sh [--faces]
+docker compose up -d --build
 ```
+
+After any change to a route or schema, regenerate the contract and the frontend types, and commit
+both (a unit test compares `frontend/openapi.json` with the app):
+
+```bash
+.venv/bin/ringd openapi > frontend/openapi.json && (cd frontend && npm run gen:api)
+```
+
+In a git worktree the venv's `ringd` may import the main checkout. Use
+`PYTHONPATH=$PWD .venv/bin/python -m ring_detector.cli` there.
 
 ## Architecture
 
-1. `RingEventListener` (Firebase push) → event queue
-2. Dedup + cooldown (30s) → download snapshot → archive video to NAS
-3. YOLO11 detects objects → crop vehicles (COCO class 2=car, 7=truck)
-4. Optional: Gemma 3 4B caption via Ollama
-5. Vehicle crops → 512-dim CLIP embeddings → `match_against_references()` (pgvector cosine)
-6. SCRFD-10G detects faces → Umeyama align → ArcFace w600k_r50 → 512-dim embeddings
-7. Face embeddings → `match_against_face_profiles()` (pgvector cosine, threshold 0.6)
-8. Match → `record_arrival()` + `notify_arrival()` / `notify_known_person()` with snapshot
-9. Subsequent motion → `extend_visit()` (resets departure timer)
-10. No motion for `DEPARTURE_TIMEOUT` → `record_departure()` + "Time to pay!"
+`db` (PostgreSQL 17 + pgvector), `migrate` (one shot), `worker`, `api`, `web`, `ntfy`.
+The worker and API share the database and the archive folder; they do not call each other.
 
-### Package (`ring_detector/`)
+- The worker is a set of asyncio loops. Each reads its work from the database (`FOR UPDATE SKIP
+  LOCKED`), so a restart resumes. Blocking work goes to `asyncio.to_thread`.
+- Push and Ring history both insert events; `(camera_id, ring_event_id)` is unique.
+- Order per event: analyse, store, visits, watches. Description by a vision model comes later.
+- The API asks the worker for things through the database (snapshot request, retry, describe).
 
-| Module | Role |
-|--------|------|
-| `config.py` | All settings from `.env` |
-| `ring_api.py` | Ring auth + Firebase push + async download |
-| `models.py` | YOLO11, CLIP ViT-B/32, SCRFD + ArcFace on GPU |
-| `face_detector.py` | FaceDetector ABC (local ONNX + Triton backends) |
-| `face_utils.py` | SCRFD decode, Umeyama alignment, ArcFace preprocessing |
-| `detector.py` | Detection + embedding + face pipeline |
-| `captioner.py` | Gemma 3 4B via Ollama (optional) |
-| `image_utils.py` | I/O, resize, pad, batch prep |
-| `database.py` | SQLAlchemy 2.0 + pgvector — all tables |
-| `notifications.py` | ntfy with snapshot attachments |
-| `watcher.py` | Main async event loop |
-| `cli.py` | All CLI commands |
+## Rules that are not obvious from the code
 
-### Database (PostgreSQL 17 + pgvector + Alembic)
-
-`metadata`, `detections`, `embeddings` (512-dim CLIP), `face_embeddings` (512-dim ArcFace), `references`, `face_profiles`, `visit_events`
-
-### Model Stack
-
-| Component | Model | Dim |
-|-----------|-------|-----|
-| Object detection | YOLO11m | — |
-| Vehicle embedding | CLIP ViT-B/32 (OpenAI) | 512 |
-| Face detection | SCRFD-10G (`scrfd_10g_bnkps.onnx`) | — |
-| Face embedding | ArcFace w600k_r50 (`arcface_w600k_r50.onnx`) | 512 |
-
-### Face Recognition Stack (self-contained, no external service)
-
-| Component | Model | Details |
-|-----------|-------|---------|
-| Detection | SCRFD-10G (`scrfd_10g_bnkps.onnx`) | 5-point landmarks, 95.2%/93.9%/83.1% WiderFace |
-| Alignment | Umeyama similarity transform | Maps landmarks to 112×112 ArcFace reference |
-| Embedding | ArcFace w600k_r50 (`arcface_w600k_r50.onnx`) | 512-dim L2-normalized, 99.8% LFW |
-
-All inference runs locally via `onnxruntime-gpu` (GPU) or `onnxruntime` (CPU fallback).
-Download models once: `bash scripts/download_face_models.sh`
-
-Migrations live in `alembic/versions/`. They run automatically on every app startup via `run_migrations()` in `database.py`.
-
-```bash
-# Manual migration commands (run from project root with venv active)
-alembic upgrade head                               # Apply pending migrations
-alembic downgrade -1                               # Roll back one migration
-alembic revision --autogenerate -m "description"  # Generate migration from model changes
-alembic current                                    # Show current schema revision
-alembic history                                    # Show all migrations
-
-# Existing DB bootstrapped before Alembic was introduced — stamp it first:
-alembic stamp 001
-```
-
-### Key Constraints
-
-- `torch>=2.5` — no upper pin (facenet-pytorch removed)
-- `onnxruntime-gpu>=1.19` — SCRFD + ArcFace inference
-- Docker: `pgvector/pgvector:pg17` — single container
-- Captioner: disabled by default (`CAPTIONER_ENABLED=false`)
-- Firebase push — not polling
-- Face detection: enabled by default (`ENABLE_FACE_DETECTION=true`)
-- Face match threshold: 0.6 cosine similarity (`FACE_MATCH_THRESHOLD`)
-- Face min size: 50px (`FACE_MIN_SIZE`) — filters tiny/blurry faces
-- DB migration required from v2.0 (576-dim → 512-dim): `docker compose down -v && docker compose up -d`
-
-### Notification Types
-
-| Trigger | Function | Message |
-|---------|----------|---------|
-| Known vehicle | `notify_arrival` | "Cleaner's car arrived at Front Door (car, David)" |
-| Known person (no vehicle) | `notify_known_person` | "David arrived at Front Door" |
-| Unknown visitor | `notify_unknown_visitor` | "Unknown visitor at Front Door (person)" |
-| Motion only | `notify_motion` | "Motion at Front Door" |
-| Doorbell | `notify_ding` | "Someone rang the doorbell at Front Door" |
-| Departure | `notify_departure` | "Cleaner left Front Door after ~5 min. Time to pay!" |
+- Integer keys inside; only UUIDs leave the backend. Queries live in `db/`.
+- Cursor paging only. A new frequent query needs an index and a case in
+  `tests/db/test_schema.py`.
+- Alerts are never sent directly: insert into the notification outbox with a `dedupe_key`, so a
+  retried analysis sends nothing twice. Events older than 3 hours send no watch or arrival alert.
+- `services/visits.py` is pure. Change visit behaviour there, with a table test.
+- One visit per subject can be open; a partial unique index enforces it.
+- API handlers are plain `def` (run in a thread pool). The `Db` dependency commits before the
+  response is sent.
+- Models and migration must agree (tested). `migrate` moves v2 tables to schema `v2`; never drop them.
+- Starter watches are added only when the `watches` table is empty.
+- No torch. ONNX Runtime CPU is the default; CPU and GPU packages share one module, so the image
+  installs exactly one. The image installs from `requirements.lock`: change it with dependencies.
+- Text in pictures and model output is untrusted data.
+- `DB_PORT` defaults to 9550, the published port of the compose database. `Settings` also reads
+  `.env` from the current directory.
+- Compose sets `DB_HOST`, `DB_PORT`, `ARCHIVE_DIR`, `MODELS_DIR`, the Ring paths and `NTFY_URL` in
+  the containers, over `.env`.
+- The Open WebUI tool imports only what Open WebUI ships, and only reads.
+- Frontend: import with `#lib/`, use design tokens, no emoji or glyph icons
+  (`designRules.scan.test.ts`). Generated `types.ts` is never edited by hand.
+- Vehicle matching thresholds in `vision/subjects.py` and `config.py` are measured. Re-measure before
+  changing them.
+- A live Ring sign-in cannot be tested without the owner's password and 2FA code.
