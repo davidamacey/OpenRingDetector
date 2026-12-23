@@ -35,13 +35,13 @@ def test_ntfy_headers_survive_accents_and_newlines(monkeypatch: pytest.MonkeyPat
     put = Put()
     monkeypatch.setattr(httpx, "put", put)
     message = notify.Message(
-        "José\narrived", "Here", picture=b"jpg", link="http://x/1", action_label="Pay, now",
+        "José\narrived", "Here", picture=b"jpg", link="https://x/1", action_label="Pay, now",
         action_url="https://pay.test",
     )  # fmt: skip
     notify.send(settings(ntfy_url="http://ntfy.test/ring"), "ntfy", message)
     assert all(v.isascii() and "\n" not in v for v in put.headers.values())
     assert put.headers["Title"].startswith("=?UTF-8?B?")
-    assert put.headers["Actions"] == "view, Open, http://x/1; view, Pay now, https://pay.test"
+    assert put.headers["Actions"] == "view, Open, https://x/1; view, Pay now, https://pay.test"
     assert put.content == b"jpg"
 
 
@@ -60,6 +60,30 @@ def test_a_payment_link_with_a_comma_stays_one_action(monkeypatch: pytest.Monkey
     message = notify.Message("a", "b", action_label="Pay", action_url="https://p.test/?n=a,b;c")
     notify.send(settings(ntfy_url="http://ntfy.test/ring"), "ntfy", message)
     assert put.headers["Actions"] == "view, Pay, https://p.test/?n=a%2Cb%3Bc"
+
+
+@pytest.mark.parametrize(
+    ("link", "opens"),
+    [("http://localhost:9554/events/x", False), ("https://ring.example/events/x", True)],
+)
+def test_the_open_link_is_sent_only_over_https(
+    monkeypatch: pytest.MonkeyPatch, link: str, opens: bool
+) -> None:
+    put = Put()
+    monkeypatch.setattr(httpx, "put", put)
+    message = notify.Message("a", "b", link=link, action_label="Pay", action_url="https://p.test")
+    notify.send(settings(ntfy_url="http://ntfy.test/ring"), "ntfy", message)
+    assert put.headers.get("Click") == (link if opens else None)
+    actions = [f"view, Open, {link}"] if opens else []
+    assert put.headers["Actions"] == "; ".join([*actions, "view, Pay, https://p.test"])
+
+
+def test_a_token_is_sent_as_a_bearer_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    put = Put()
+    monkeypatch.setattr(httpx, "put", put)
+    config = settings(ntfy_url="http://ntfy.test/ring", ntfy_token="tk_example")
+    notify.send(config, "ntfy", notify.Message("a", "b", picture=b"jpg"))
+    assert put.headers["Authorization"] == "Bearer tk_example"
 
 
 def test_a_mistyped_address_is_reported() -> None:

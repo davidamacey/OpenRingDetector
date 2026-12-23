@@ -70,7 +70,8 @@ def _ntfy(settings: Settings, m: Message) -> None:
     if m.tags:
         headers["Tags"] = m.tags
     actions = []
-    if m.link:
+    # A plain http address is usually one of the home network, and a dead tap away from it.
+    if m.link.startswith("https://"):
         headers["Click"] = m.link
         actions.append(f"view, Open, {m.link}")
     if m.action_url:
