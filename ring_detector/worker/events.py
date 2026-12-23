@@ -15,6 +15,7 @@ from ring_detector.db import people
 from ring_detector.db.models import Event
 from ring_detector.db.session import session_scope
 from ring_detector.ring_client import READY, RingRecording
+from ring_detector.services import health
 from ring_detector.services.analysis import Analysis, Known
 from ring_detector.vision.frames import ClipError
 from ring_detector.worker.backfill import HOLD, Backfill
@@ -117,6 +118,7 @@ class Events(Backfill):
                         await asyncio.to_thread(self._decode_ahead, event, target)
                     await asyncio.to_thread(self._clip_saved, event, path, size)
                     return True
+                await asyncio.to_thread(self._download_failed, event)
                 wait = timedelta(minutes=self._settings.clip_wait_minutes)
                 why = "Ring did not serve the clip (404)"
             elif found.status:
@@ -127,6 +129,7 @@ class Events(Backfill):
             # That says nothing about the clip, so it waits, longer after each error.
             why = f"Ring: {err}" if isinstance(err, RingError) else str(err)
             why = why if why.strip(": ") else "not connected to Ring"
+            await asyncio.to_thread(self._download_failed, event)
             if self._now() - event.created_at > KEEP_FETCHING:
                 raise ClipError(f"no recording: {why}") from err
             again = RETRY_CLIP * 2 ** min(event.attempts, RETRY_MAX_DOUBLINGS)
@@ -205,6 +208,13 @@ class Events(Backfill):
                 row.attempts = 0  # from here they count analyses
                 row.next_try_at = self._now()  # an old one is analysed by the events loop
                 row.error = None
+            health.clip_fetched(db, self._pipeline)
+
+    def _download_failed(self, event: Event) -> None:
+        if not self._connected.is_set():
+            return  # without a connection, that is its own alert
+        with session_scope() as db:
+            health.clip_failed(db, self._pipeline, event.uuid)
 
     def _retry_later(
         self, event: Event, why: str, after: timedelta, *, trouble: bool = False

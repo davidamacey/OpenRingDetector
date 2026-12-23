@@ -82,6 +82,9 @@ class Settings(BaseSettings):
     email_from: str = ""
     email_to: str = ""
     digest_hour: int | None = None
+    # Health alerts; 0 turns one off.
+    quiet_alert_days: Annotated[int, Field(ge=0)] = 7
+    low_battery_percent: Annotated[int, Field(ge=0, le=100)] = 20
 
     # Descriptions. Empty llm_provider asks every one set up: local, claude, openai
     llm_provider: str = ""

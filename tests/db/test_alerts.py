@@ -1,4 +1,4 @@
-"""Alert buttons and the replacing description, against the database."""
+"""Alert buttons, the replacing description and the health checks, against the database."""
 
 from __future__ import annotations
 
@@ -14,9 +14,10 @@ from sqlalchemy import select
 
 from ring_detector.config import Settings
 from ring_detector.db import actions as used
-from ring_detector.db.models import Event, Notification, Subject, Visit, Watch
+from ring_detector.db import events as ev
+from ring_detector.db.models import Event, Notification, Subject, Visit, Watch, WorkerState
 from ring_detector.db.session import session_scope
-from ring_detector.services import actions
+from ring_detector.services import actions, health
 from ring_detector.services.describe import Description
 from ring_detector.services.pipeline import Pipeline
 
@@ -126,3 +127,21 @@ def test_the_description_replaces_the_alerts_of_the_clip(
     assert {(r[0], r[1], r[2], r[3]) for r in updates} == {
         (r[0], said.summary, "low", r[4]) for r in first
     }
+
+
+def test_health_problems_are_told_once(
+    database: None, pipeline: Pipeline, config: Settings
+) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch", battery=5)
+        ev.add_event(db, camera.id, 1, "motion", NOW - timedelta(days=9))
+    for _ in range(2):
+        with session_scope() as db:
+            health.look_around(db, pipeline, config, NOW, ring_is_read=True)
+    assert [r[0] for r in sent("title")] == ["No events for 7 days", "Low battery at Porch"]
+    with session_scope() as db:
+        ev.upsert_camera(db, 1, "Porch", battery=100)
+    with session_scope() as db:
+        health.look_around(db, pipeline, config, NOW, ring_is_read=True)
+        keys = db.scalars(select(WorkerState.key).where(WorkerState.key.like("health:%")))
+        assert len(list(keys)) == 2

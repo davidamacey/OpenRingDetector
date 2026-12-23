@@ -479,12 +479,30 @@ class Pipeline:
             )
         alerts.enqueue(db, updates)
 
+    # --- Trouble ---
+
+    def health(self, db: Session, key: str, problem: tuple[str, str] | None) -> None:
+        """A problem (title and body) is told when it starts, and forgotten when it is over."""
+        name = f"health:{key}"
+        state = alerts.get_state(db, name)
+        since = state.value.get("since") if state else None
+        if problem is None:
+            if since:
+                alerts.set_state(db, name, {})
+        elif not since:
+            since = now().isoformat()
+            alerts.set_state(db, name, {"since": since})
+            self._alarm(db, f"{name}:{since}", *problem)
+
     def trouble(self, db: Session, title: str, body: str) -> None:
         """Once a day while it lasts: nobody looks at the System page of a quiet house."""
         day = now().astimezone(self._settings.tz)
+        self._alarm(db, f"trouble:{title}:{day:%Y%m%d}", title, body)
+
+    def _alarm(self, db: Session, key: str, title: str, body: str) -> None:
         self._queue(
             db,
-            f"trouble:{title}:{day:%Y%m%d}",
+            key,
             title=title,
             body=body,
             priority="high",

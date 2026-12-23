@@ -65,4 +65,4 @@ def set_state(db: Session, key: str, value: dict[str, Any]) -> None:
 
 
 def get_state(db: Session, key: str) -> WorkerState | None:
-    return db.get(WorkerState, key)
+    return db.get(WorkerState, key, populate_existing=True)  # `set_state` passes the session by

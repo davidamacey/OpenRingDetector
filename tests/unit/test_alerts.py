@@ -19,7 +19,7 @@ from ring_detector.db import actions as db_actions
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Camera, Event, Notification, Watch
-from ring_detector.services import actions, notify, wording
+from ring_detector.services import actions, health, notify, wording
 from ring_detector.services import pipeline as module
 from ring_detector.services.describe import Description
 from ring_detector.services.pipeline import Pipeline
@@ -335,3 +335,68 @@ def test_a_used_token_is_refused(web: TestClient, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(db_actions, "use", lambda *_: False)
     token = actions.sign(settings(), "paid", uuid4(), datetime.now(UTC))
     assert web.post("/api/actions", content=token).status_code == 409
+
+
+# --- Health ---
+
+
+def look(store: Store, config: Settings | None = None, *, read: bool = True) -> None:
+    config = config or settings()
+    health.look_around(DB, pipeline(config), config, store.now, ring_is_read=read)
+
+
+def test_silence_is_told_once_and_again_after_it_ended(store: Store) -> None:
+    store.newest = NOW - timedelta(days=6)
+    look(store)
+    assert not store.sent
+    store.now = NOW + timedelta(days=2)
+    look(store)
+    look(store)
+    assert store.titles() == ["No events for 7 days"]
+    store.newest = store.now  # motion again
+    look(store)
+    store.now += timedelta(days=8)
+    look(store)
+    assert len(store.sent) == 2
+
+
+def test_silence_is_not_told_while_ring_is_not_read(store: Store) -> None:
+    store.newest = NOW - timedelta(days=30)
+    look(store, read=False)
+    look(store, settings(quiet_alert_days=0))
+    assert not store.sent
+
+
+def test_a_low_battery_is_told_once_until_charged(store: Store) -> None:
+    camera = Camera(uuid=uuid4(), ring_id=1, name="Side", battery=20)
+    store.cameras = [camera]
+    for level in (20, 25, 15):  # hovering at the limit says nothing again
+        camera.battery = level
+        look(store)
+    assert store.titles() == ["Low battery at Side"]
+    store.now += timedelta(days=30)
+    for level in (100, 10):
+        camera.battery = level
+        look(store)
+    assert len(store.sent) == 2
+
+
+def test_a_wired_camera_has_no_battery_to_tell_of(store: Store) -> None:
+    store.cameras = [Camera(uuid=uuid4(), ring_id=1, name="Door", battery=None)]
+    look(store)
+    assert not store.sent
+
+
+def test_failing_downloads_are_told_after_three_clips(store: Store) -> None:
+    first = uuid4()
+    for event in (first, first, first, uuid4()):
+        health.clip_failed(DB, pipeline(), event)
+    assert not store.sent
+    for _ in range(3):
+        health.clip_failed(DB, pipeline(), uuid4())
+    assert store.titles() == ["Clips are not downloading"]
+    health.clip_fetched(DB, pipeline())
+    store.now += timedelta(hours=1)
+    for _ in range(3):
+        health.clip_failed(DB, pipeline(), uuid4())
+    assert len(store.sent) == 2

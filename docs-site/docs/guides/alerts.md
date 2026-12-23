@@ -30,6 +30,18 @@ These need `PUBLIC_URL` to be an https address that your phone can reach. A tap 
 
 Each button works once, from the lock screen, without signing in. Email has no buttons. The buttons have not been tried on an iPhone.
 
+## Health alerts
+
+Each is told once, and again only after the problem has ended and come back.
+
+| Alert | When |
+| --- | --- |
+| No events for 7 days | Ring is being read and has had nothing for `QUIET_ALERT_DAYS`. It does not yet know whether the house is empty. |
+| Low battery | Ring reports a camera's battery at `LOW_BATTERY_PERCENT` or less. Wired cameras report none. |
+| Clips are not downloading | Three clips in a row could not be downloaded. |
+
+Losing the Ring sign-in or the connection has its own alert, repeated daily.
+
 ## Add one in words
 
 On **Alerts**, press **New alert**, choose **Anything, in words**, and describe the thing, for example `a photo of a delivery van`. Press **Try on past clips** and move the slider until the right clips pass. Then **Save**. Choose **How it looks** for a state of the place, such as standing water. Words work for things that are easy to see. They cannot judge actions, such as someone falling.
