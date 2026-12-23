@@ -16,7 +16,7 @@ from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
 from ring_detector.db import people
 from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
-from ring_detector.services import clip_processing
+from ring_detector.services import clip_processing, describers
 from ring_detector.services.days import day_bounds, now
 
 
@@ -214,7 +214,9 @@ def event_detail(db: Session, e: Event, settings: Settings) -> s.EventDetail:
             )
             for f in e.frames
         ],
-        processing=s.ProcessingOut.model_validate(clip_processing.processing(e, settings)),
+        processing=s.ProcessingOut.model_validate(
+            clip_processing.processing(e, settings, describers.choices(db, settings))
+        ),
     )
 
 

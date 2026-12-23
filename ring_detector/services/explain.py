@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
-from ring_detector.services import describe, notify
+from ring_detector.services import describe, describers, notify
 from ring_detector.services.analysis import PLATE_CROPS
 from ring_detector.services.pipeline import span
 from ring_detector.services.status import RING
@@ -89,6 +89,7 @@ class Reader:
 
     def __init__(self, db: Session, settings: Settings) -> None:
         self.settings = settings
+        self.chain = describe.providers(settings, describers.choices(db, settings))
         self._models = alerts.get_state(db, "models")
         self._timings = alerts.get_state(db, "timings")
         self.timings: dict[str, Any] = self._timings.value if self._timings else {}
@@ -327,8 +328,8 @@ def _match(r: Reader, known: int) -> Stage:
 
 def _describe(r: Reader) -> Stage:
     s = r.settings
-    chain = describe.providers(s)
-    models = [_writer(p, i) for i, p in enumerate(chain)]
+    chain = r.chain
+    models = [_writer(p.kind, p.name, i) for i, p in enumerate(chain)]
     facts = [
         (
             "The frames go as one picture,"
@@ -351,7 +352,12 @@ def _describe(r: Reader) -> Stage:
         bool(chain),
         models,
         [
-            setting(s, "llm_provider", "Order", s.llm_provider or "every one set up"),
+            setting(
+                s,
+                "llm_provider",
+                "Order (changed under Setup)",
+                " then ".join(p.kind for p in chain) or "none set up",
+            ),
             setting(s, "backfill_describe_quiet", "Describe quiet old clips"),
         ],
         facts,
@@ -362,20 +368,19 @@ def _describe(r: Reader) -> Stage:
 LOCAL = "Your own model server"
 
 
-def _writer(provider: describe.Provider, order: int) -> Model:
+WHERE = {"local": LOCAL, "claude": "Anthropic's servers", "openai": "OpenAI's servers"}
+
+
+def _writer(kind: str, model: str, order: int) -> Model:
     role = "First choice" if order == 0 else "When the one before fails"
-    if isinstance(provider, describe.Claude):
-        return Model(provider.name, role, None, None, "Anthropic's servers")
-    if isinstance(provider, describe.OpenAI):
-        return Model(provider.name, role, None, None, "OpenAI's servers")
-    return Model(provider.name, role, None, None, LOCAL)
+    return Model(model, role, None, None, WHERE[kind])
 
 
-def writer_label(name: str, settings: Settings) -> str:
+def writer_label(name: str, choices: list[describe.Choice]) -> str:
     """Who wrote a description, by the model name it carries."""
-    for provider in describe.providers(settings):
-        if provider.name == name:
-            return f"{_writer(provider, 0).device}, {name}"
+    for choice in choices:
+        if choice.model == name:
+            return f"{WHERE[choice.name]}, {name}"
     return name
 
 
@@ -476,7 +481,7 @@ def _limits(r: Reader, known: int) -> list[Limit]:
     )
     limits.append(
         Limit(True, "Describes clips and recognises accidents")
-        if describe.providers(s)
+        if r.chain
         else Limit(False, "Describes nothing and recognises no accident: no vision model is set up")
     )
     return limits

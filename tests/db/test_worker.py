@@ -11,18 +11,19 @@ from typing import Any, ClassVar
 import cv2
 import numpy as np
 import pytest
+from pydantic import SecretStr
 from ring_doorbell import RingError
 from sqlalchemy import select
 
 from ring_detector import cli
 from ring_detector import worker as module
 from ring_detector.config import Settings
-from ring_detector.db import alerts
+from ring_detector.db import alerts, llm
 from ring_detector.db import events as ev
 from ring_detector.db.models import Event, Frame, Notification, Subject
 from ring_detector.db.session import session_scope
 from ring_detector.ring_client import READY, NotSignedIn, RingCamera, RingMoment, RingRecording
-from ring_detector.services import notify
+from ring_detector.services import describers, notify
 from ring_detector.services.analysis import Analysis
 from ring_detector.services.describe import DescribeError, Description, Unavailable
 from ring_detector.worker import Worker
@@ -539,7 +540,7 @@ def test_a_clip_is_described_once_the_vision_model_is_back(
     worker: Worker, clock: Clock, happen: Callable[..., Event]
 ) -> None:
     class Vision:
-        name = "vision"
+        kind, name = "local", "vision"
         down = True
 
         def describe(self, sheet: bytes, notes: str) -> Description:
@@ -548,7 +549,7 @@ def test_a_clip_is_described_once_the_vision_model_is_back(
             return Description(summary="A crash.", incident="likely", incident_reason="A crash.")
 
     vision = Vision()
-    worker._providers = [vision]
+    worker._chain = lambda: [vision]
     with session_scope() as db:
         happen(db, 60, clip([thing("person")])).describe_status = "pending"
     for _ in range(10):
@@ -586,7 +587,7 @@ def test_an_alert_waits_out_a_long_outage(
 
 
 class Vision:
-    name = "vision"
+    kind, name = "local", "vision"
 
     def __init__(self, trouble: Exception | None) -> None:
         self.trouble = trouble
@@ -601,7 +602,7 @@ class Vision:
 
 def _to_describe(worker: Worker, happen: Callable[..., Event], trouble: Exception) -> Vision:
     vision = Vision(trouble)
-    worker._providers = [vision]
+    worker._chain = lambda: [vision]
     with session_scope() as db:
         happen(db, 60, clip([thing("person")])).describe_status = "pending"
     return vision
@@ -1009,7 +1010,7 @@ def test_each_stage_s_time_is_kept_on_the_clip_and_over_the_last_clips(
     monkeypatch.setattr(Models, "clip", lambda self, *_: timed)
 
     class Vision:
-        name = "vision"
+        kind, name = "local", "vision"
 
         def describe(self, sheet: bytes, notes: str) -> Description:
             return Description(summary="A man.", incident="none", incident_reason="")
@@ -1018,7 +1019,7 @@ def test_each_stage_s_time_is_kept_on_the_clip_and_over_the_last_clips(
     minutes_pass(worker, clock, 1)
     with session_scope() as db:
         db.scalars(select(Event)).one().describe_status = "pending"
-    worker._providers = [Vision()]
+    worker._chain = lambda: [Vision()]
     assert worker._describe()
     with session_scope() as db:
         stages = db.scalars(select(Event)).one().processing["stages_ms"]
@@ -1028,3 +1029,52 @@ def test_each_stage_s_time_is_kept_on_the_clip_and_over_the_last_clips(
     assert list(stages) == ["decode", "detect", "describe"]
     assert summary["stages"]["detect"] == {"median_ms": 80.0, "p90_ms": 80.0, "clips": 1}
     assert summary["stages"]["describe"]["clips"] == 1
+
+
+def test_the_owners_choice_of_models_reaches_the_worker_and_each_try_is_kept(
+    worker: Worker, config: Settings, clock: Clock, happen: Callable[..., Event]
+) -> None:
+    config.vlm_url, config.vlm_model, config.anthropic_api_key = (
+        "http://llm.test/v1",
+        "small",
+        SecretStr("a"),
+    )
+    with session_scope() as db:
+        happen(db, 60, clip([thing("person")])).describe_status = "pending"
+        # The owner put Claude first and turned the local model off.
+        describers.save(
+            db,
+            config,
+            [
+                {"name": "claude", "enabled": True, "model": ""},
+                {"name": "local", "enabled": False, "model": ""},
+                {"name": "openai", "enabled": True, "model": ""},
+            ],
+        )
+    worker._chain = describers.Chain(config)
+    assert [(p.kind, p.name) for p in worker._chain()] == [("claude", "claude-haiku-5-5")]
+
+    class Away:
+        kind, name = "claude", "claude-haiku-5-5"
+
+        def describe(self, sheet: bytes, notes: str) -> Description:
+            raise Unavailable("connection refused")
+
+    class Up:
+        kind, name = "local", "small"
+
+        def describe(self, sheet: bytes, notes: str) -> Description:
+            return Description(summary="A man.", incident="none", incident_reason="")
+
+    worker._chain = lambda: [Away(), Up()]
+    clock.forward(minutes=1)
+    assert worker._describe()
+    with session_scope() as db:
+        assert db.scalars(select(Event.described_by)).one() == "small"
+        kept = llm.stored(db)
+        assert kept["claude"].last_error
+        assert kept["claude"].last_ok_at is None
+        assert kept["local"].last_ok_at
+        assert kept["local"].last_error is None
+        # A try kept no choice: the local model is still off.
+        assert kept["local"].enabled is False

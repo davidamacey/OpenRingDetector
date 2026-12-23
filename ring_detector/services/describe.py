@@ -10,11 +10,16 @@ import base64
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Literal, Protocol
 
 import anthropic
+import cv2
 import httpx
+import numpy as np
 from pydantic import BaseModel, Field, ValidationError
 
 from ring_detector.config import Settings
@@ -86,7 +91,8 @@ def _claude_kind(err: Exception) -> type[DescribeError]:
 
 
 class Provider(Protocol):
-    name: str
+    kind: str  # local | claude | openai
+    name: str  # the model
 
     def describe(self, sheet: bytes, notes: str) -> Description: ...
 
@@ -103,10 +109,13 @@ class OpenAICompatible:
     https://docs.vllm.ai/en/latest/features/tool_calling.html
     """
 
-    def __init__(self, url: str, model: str, key: str) -> None:
+    kind = "local"
+
+    def __init__(self, url: str, model: str, key: str, timeout_s: float = 120) -> None:
         self.name = model
         self._url = url.rstrip("/") + "/chat/completions"
         self._headers = {"Authorization": f"Bearer {key}"} if key else {}
+        self._timeout = httpx.Timeout(timeout_s, connect=3)
 
     def describe(self, sheet: bytes, notes: str) -> Description:
         image = "data:image/jpeg;base64," + base64.b64encode(sheet).decode()
@@ -137,7 +146,7 @@ class OpenAICompatible:
                 self._url,
                 json=body,
                 headers=self._headers,
-                timeout=httpx.Timeout(120, connect=3),
+                timeout=self._timeout,
             )
             response.raise_for_status()
             choice = response.json()["choices"][0]
@@ -169,8 +178,10 @@ class OpenAI(OpenAICompatible):
     https://developers.openai.com/api/docs/guides/images-vision
     """
 
-    def __init__(self, model: str, key: str) -> None:
-        super().__init__("https://api.openai.com/v1", model, key)
+    kind = "openai"
+
+    def __init__(self, model: str, key: str, timeout_s: float = 120) -> None:
+        super().__init__("https://api.openai.com/v1", model, key, timeout_s)
 
     def _request(self, name: str, schema: dict[str, Any]) -> dict[str, Any]:
         strict = {**schema, "additionalProperties": False}
@@ -184,9 +195,11 @@ class OpenAI(OpenAICompatible):
 
 
 class Claude:
-    def __init__(self, model: str, key: str) -> None:
+    kind = "claude"
+
+    def __init__(self, model: str, key: str, timeout_s: float = 60, retries: int = 2) -> None:
         self.name = model
-        self._client = anthropic.Anthropic(api_key=key, timeout=60)
+        self._client = anthropic.Anthropic(api_key=key, timeout=timeout_s, max_retries=retries)
 
     def describe(self, sheet: bytes, notes: str) -> Description:
         image = {
@@ -220,24 +233,79 @@ class Claude:
         return response.parsed_output
 
 
-def providers(settings: Settings) -> list[Provider]:
-    """Who to ask, in order: those LLM_PROVIDER names, or else every one that is set up."""
-    found: dict[str, Provider] = {}
-    if settings.vlm_url and settings.vlm_model:
-        key = settings.vlm_api_key.get_secret_value() if settings.vlm_api_key else ""
-        found["local"] = OpenAICompatible(settings.vlm_url, settings.vlm_model, key)
-    if settings.anthropic_api_key:
-        found["claude"] = Claude(
-            settings.anthropic_model, settings.anthropic_api_key.get_secret_value()
-        )
-    if settings.openai_api_key:
-        found["openai"] = OpenAI(settings.openai_model, settings.openai_api_key.get_secret_value())
-    return [found[name] for name in settings.llm_providers or found if name in found]
+NAMES = ("local", "claude", "openai")
 
 
-def describe(chain: list[Provider], sheet: bytes, notes: str) -> tuple[Description, str]:
+@dataclass(frozen=True)
+class Choice:
+    """How the owner wants one provider used. The key is never here: it stays in .env."""
+
+    name: str  # local | claude | openai
+    enabled: bool
+    model: str
+    url: str = ""  # the local model's address
+
+
+def defaults(settings: Settings) -> list[Choice]:
+    """The .env choices: LLM_PROVIDER's order and only those, or else every one, local first."""
+    listed = settings.llm_providers
+    models = {
+        "local": settings.vlm_model,
+        "claude": settings.anthropic_model,
+        "openai": settings.openai_model,
+    }
+    order = listed + [n for n in NAMES if n not in listed]
+    return [
+        Choice(n, not listed or n in listed, models[n], settings.vlm_url if n == "local" else "")
+        for n in order
+    ]
+
+
+def key(settings: Settings, name: str) -> str:
+    secret = {
+        "local": settings.vlm_api_key,
+        "claude": settings.anthropic_api_key,
+        "openai": settings.openai_api_key,
+    }[name]
+    return secret.get_secret_value() if secret else ""
+
+
+def set_up(settings: Settings, choice: Choice) -> bool:
+    """It can be asked: a local address and model, or a cloud key."""
+    if choice.name == "local":
+        return bool(choice.url and choice.model)
+    return bool(choice.model and key(settings, choice.name))
+
+
+def build(settings: Settings, choice: Choice, timeout_s: float | None = None) -> Provider:
+    """The client for one choice. A timeout given is a test: one quick try, no retries."""
+    secret = key(settings, choice.name)
+    if choice.name == "local":
+        return OpenAICompatible(choice.url, choice.model, secret, timeout_s or 120)
+    if choice.name == "claude":
+        return Claude(choice.model, secret, timeout_s or 60, 0 if timeout_s else 2)
+    return OpenAI(choice.model, secret, timeout_s or 120)
+
+
+def ready(settings: Settings, choices: list[Choice] | None = None) -> list[Choice]:
+    """Those to ask, in order: enabled and set up."""
+    given = defaults(settings) if choices is None else choices
+    return [c for c in given if c.enabled and set_up(settings, c)]
+
+
+def providers(settings: Settings, choices: list[Choice] | None = None) -> list[Provider]:
+    """Who to ask, in order, from these choices or else from .env alone."""
+    return [build(settings, c) for c in ready(settings, choices)]
+
+
+Report = Callable[[Provider, float, DescribeError | None], None]
+
+
+def describe(
+    chain: list[Provider], sheet: bytes, notes: str, report: Report | None = None
+) -> tuple[Description, str]:
     """A clip in words, from the first provider that answers. Raises as _first does."""
-    text, by = _first(chain, lambda p: p.describe(sheet, notes))
+    text, by = _first(chain, lambda p: p.describe(sheet, notes), report)
     text.summary, text.incident_reason = clean(text.summary), clean(text.incident_reason)
     return text, by
 
@@ -255,19 +323,73 @@ def write(chain: list[Provider], system: str, data: Mapping[str, object]) -> tup
     return _first(chain, ask)
 
 
-def _first[T](chain: list[Provider], ask: Callable[[Provider], T]) -> tuple[T, str]:
-    """The first provider that answers, and its name.
+def _first[T](
+    chain: list[Provider], ask: Callable[[Provider], T], report: Report | None = None
+) -> tuple[T, str]:
+    """The first provider that answers, and its name. One that is away or fails hands the
+    request to the next at once; `report` hears how each one asked went.
 
     Raises Unavailable when every provider was, DescribeError otherwise.
     """
     errors: list[DescribeError] = []
     for provider in chain:
+        began = time.monotonic()
         try:
-            return ask(provider), provider.name
+            answer = ask(provider)
         except DescribeError as err:
             log.warning("Description failed: %s", err)
             errors.append(err)
+            if report:
+                report(provider, time.monotonic() - began, err)
+            continue
+        if report:
+            report(provider, time.monotonic() - began, None)
+        return answer, provider.name
     away = bool(errors) and all(isinstance(e, Unavailable) for e in errors)
     raise (Unavailable if away else DescribeError)(
         "; ".join(map(str, errors)) or "no provider configured"
     )
+
+
+def plain(err: DescribeError) -> str:
+    """What went wrong, for the owner: the cause, not the client library's words."""
+    cause = err.__cause__
+    status = None
+    if isinstance(cause, httpx.HTTPStatusError):
+        status = cause.response.status_code
+    elif isinstance(cause, anthropic.APIStatusError):
+        status = cause.status_code
+    if status in (401, 403):
+        return f"The key was refused (HTTP {status}). Check it in .env"
+    if status == 404:
+        return "No such model, or nothing at that address (HTTP 404). Check the model name"
+    if status in (402, 429):
+        return f"Too many requests or no credit left (HTTP {status})"
+    if status is not None and status >= 500:
+        return f"The service is down or busy (HTTP {status})"
+    if status is not None:
+        return f"It refused the request (HTTP {status})"
+    if isinstance(cause, httpx.TimeoutException | anthropic.APITimeoutError):
+        if isinstance(cause, httpx.ConnectTimeout):
+            return "Nothing answers at that address"
+        return "No answer in time"
+    if isinstance(cause, httpx.TransportError | httpx.InvalidURL):
+        return "Nothing answers at that address"
+    if isinstance(cause, anthropic.APIConnectionError):
+        return "The service cannot be reached"
+    if isinstance(cause, ValueError | KeyError | IndexError | TypeError):
+        return "It answered, but not in the expected form"
+    return clean(str(err), 300)
+
+
+@lru_cache(maxsize=1)
+def test_picture() -> bytes:
+    """A small made-up picture for "Test": no camera picture leaves the house for it."""
+    ramp = np.linspace(0, 255, 64, dtype=np.uint8)
+    image = np.dstack(
+        [np.tile(ramp, (64, 1)), np.tile(ramp[:, None], (1, 64)), np.full((64, 64), 90, np.uint8)]
+    )
+    ok, jpeg = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    if not ok:
+        raise RuntimeError("could not encode the test picture")
+    return jpeg.tobytes()
