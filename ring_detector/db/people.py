@@ -165,7 +165,12 @@ def open_visits(db: Session) -> list[Visit]:
             select(Visit)
             .where(Visit.departed_at.is_(None))
             .order_by(Visit.arrived_at)
-            .options(joinedload(Visit.subject), joinedload(Visit.camera))
+            .options(
+                joinedload(Visit.subject),
+                joinedload(Visit.camera),
+                joinedload(Visit.arrival_event),
+                joinedload(Visit.departure_event),
+            )
         )
     )
 

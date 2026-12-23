@@ -8,12 +8,13 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from sqlalchemy import event as sa_event
 
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db.models import Event, Subject, Visit, Watch
-from ring_detector.db.session import session_scope
+from ring_detector.db.session import get_engine, session_scope
 from ring_detector.services.storage import Archive
 
 from .conftest import Words, clip, thing, vehicle
@@ -308,3 +309,41 @@ def test_a_changed_scene_alert_starts_over(client: TestClient) -> None:
     assert changed["scene_on"] is False
     turn_on()
     assert scenes() == []
+
+
+def test_lists_of_visits_take_the_same_queries_for_any_number(
+    client: TestClient, happen: Happen
+) -> None:
+    def queries(path: str) -> int:
+        seen: list[str] = []
+
+        def count(*args: object) -> None:
+            seen.append(str(args[2]))
+
+        sa_event.listen(get_engine(), "before_cursor_execute", count)
+        try:
+            assert client.get(path).status_code == 200
+        finally:
+            sa_event.remove(get_engine(), "before_cursor_execute", count)
+        return len(seen)
+
+    def arrive(names: list[str], minutes: int) -> None:
+        with session_scope() as db:
+            seen = []
+            for i, name in enumerate(names):
+                her = db.query(Subject).filter_by(name=name).one_or_none()
+                if her is None:
+                    her = Subject(name=name, kind="vehicle")
+                    db.add(her)
+                    db.flush()
+                seen.append(vehicle(subject=her.id, x=100 + 150 * i))
+            happen(db, minutes, clip(seen))
+
+    arrive(["Alfa"], 0)
+    one = {path: queries(path) for path in ("/api/overview", "/api/subjects")}
+    # Each arrives in its own clip, while the ones before are still there.
+    names = ["Alfa", "Bravo", "Charlie", "Delta"]
+    for n in range(2, 5):
+        arrive(names[:n], 10 * n)
+    assert len(client.get("/api/overview").json()["here_now"]) == 4
+    assert {path: queries(path) for path in one} == one
