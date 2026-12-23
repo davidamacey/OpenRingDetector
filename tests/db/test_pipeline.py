@@ -14,6 +14,7 @@ from sqlalchemy import event as sa_event
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from ring_detector import cli
 from ring_detector.config import Settings
 from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
@@ -427,6 +428,20 @@ def test_rebuilding_past_visits_twice_gives_the_same_rows(happen: Happen, config
         assert rebuilt[0] == before[0]
         assert len(rebuilt) == 2
         assert db.scalars(select(Visit).where(Visit.paid_at.is_not(None))).one().arrived_at == OLD
+
+
+def test_the_owner_can_rebuild_past_visits_from_the_clips(
+    happen: Happen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        happen(db, 0, clip([vehicle(subject=her.id)]), at=OLD)
+        db.execute(text("DELETE FROM visits"))
+    for _ in range(2):
+        monkeypatch.setattr("sys.argv", ["ringd", "visits", "--rebuild"])
+        cli.main()
+        with session_scope() as db:
+            assert [(a, d) for a, d, _, _ in past(db)] == [(OLD, OLD)]
 
 
 def test_an_old_clip_does_not_move_todays_visit(happen: Happen) -> None:
