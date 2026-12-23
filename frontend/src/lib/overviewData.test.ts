@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Visit } from './api/client';
-import { lately } from './overviewData';
+import { lately, pictureLine } from './overviewData';
 
 const visit = (subject: string, arrived_at: string) =>
   ({
@@ -38,5 +38,19 @@ describe('known lately', () => {
       week
     );
     expect(out[0].visits_this_week).toBe(2);
+  });
+});
+
+describe('the line under the camera picture', () => {
+  const now = new Date('2026-12-22T15:00:00Z');
+  const at = '2026-12-19T15:00:00Z';
+
+  it('says where it came from, when it was and how old it is', () => {
+    expect(pictureLine({ event: 'e1', at }, 'Dec 19, 10:00 AM', now)).toBe(
+      'Last clip, Dec 19, 10:00 AM (3 days ago)'
+    );
+    expect(pictureLine({ event: null, at }, 'Dec 19, 10:00 AM', now)).toBe(
+      'Live picture Dec 19, 10:00 AM (3 days ago)'
+    );
   });
 });
