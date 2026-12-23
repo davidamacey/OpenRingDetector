@@ -1,6 +1,7 @@
 # OpenRingDetector. `docker compose up -d` after filling .env (see README.md).
 #
 #   Open WebUI:     COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml
+#   Shared ntfy:    COMPOSE_FILE=docker-compose.yml:docker-compose.ntfy-shared.yml
 #   Graphics card:  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
 
 x-app: &app
@@ -111,6 +112,8 @@ services:
       # iPhones only wake up through ntfy.sh. It receives a message id, not the message.
       NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL-https://ntfy.sh}
       NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
+      # An attachment expires no later than its message leaves the cache (12h unless set).
+      NTFY_CACHE_DURATION: 72h
       NTFY_ATTACHMENT_CACHE_DIR: /var/lib/ntfy/attachments
       NTFY_ATTACHMENT_TOTAL_SIZE_LIMIT: 1G
       NTFY_ATTACHMENT_FILE_SIZE_LIMIT: 10M

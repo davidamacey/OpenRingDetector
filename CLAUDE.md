@@ -37,7 +37,8 @@ notifications, worker_state. Integer keys inside, `uuid` columns outside.
 ```
 
 Services: `db` (pgvector 0.8.2-pg17, host port 9550), `migrate`, `worker`, `api` (9553), `web` (9554),
-`ntfy` (9552). Overlays: `docker-compose.gpu.yml` (ONNX on CUDA), `docker-compose.openwebui.yml`.
+`ntfy` (9552). Overlays: `docker-compose.gpu.yml` (ONNX on CUDA), `docker-compose.openwebui.yml`,
+`docker-compose.ntfy-shared.yml`.
 
 ## Checks
 

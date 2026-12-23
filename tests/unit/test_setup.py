@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 
 from ring_detector.config import Settings
 from ring_detector.services import status
@@ -62,6 +63,22 @@ def test_the_shared_server_needs_a_publish_token() -> None:
     without = status._notifications(settings(**values))
     assert (without.state, "NTFY_TOKEN" in without.help) == ("todo", True)
     assert status._notifications(settings(**values, ntfy_token="tk_example")).state == "ok"
+
+
+def test_the_shared_overlay_leaves_the_bundled_ntfy_off() -> None:
+    shared = yaml.safe_load(Path("docker-compose.ntfy-shared.yml").read_text())
+    assert shared["services"]["ntfy"]["profiles"] == ["bundled-ntfy"]
+    for service in ("worker", "api"):
+        assert shared["services"][service]["networks"] == ["default", "shared_ntfy"]
+    assert shared["networks"]["shared_ntfy"] == {
+        "external": True,
+        "name": "${SHARED_NTFY_NETWORK:-homelab_ntfy}",
+    }
+
+
+def test_the_bundled_ntfy_keeps_messages_as_long_as_their_pictures() -> None:
+    env = yaml.safe_load(Path("docker-compose.yml").read_text())["services"]["ntfy"]["environment"]
+    assert env["NTFY_CACHE_DURATION"] == env["NTFY_ATTACHMENT_EXPIRY_DURATION"] == "72h"
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write anywhere")

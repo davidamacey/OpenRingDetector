@@ -55,7 +55,20 @@ an https name, add it to `ALLOWED_HOSTS`. The rule is Starlette's `TrustedHostMi
 
 ## The ntfy topic is a secret
 
-Anyone who knows `NTFY_TOPIC` can read every alert and its picture. Choose a long random topic
-(`openssl rand -hex 8`), or protect it with `NTFY_TOKEN`. The app never writes the topic into
-the notifications list, the logs or an API answer: a refused send is reported as
-"ntfy answered 403", an unreachable server as "ntfy cannot be reached (ConnectError)".
+Anyone who knows `NTFY_TOPIC` and can reach the server can read every alert and its picture. Choose
+a long random topic (`openssl rand -hex 8`). The app never writes the topic into the notifications
+list, the logs or an API answer: a refused send is reported as "ntfy answered 403", an unreachable
+server as "ntfy cannot be reached (ConnectError)".
+
+An ntfy server that the internet can reach needs more than a secret topic:
+
+- Refuse everyone by default (ntfy's `auth-default-access: deny-all`), so the topic is no longer the
+  only lock.
+- Give each app its own user that may only write to its own topics, and set that user's token as
+  `NTFY_TOKEN`. It is sent as `Authorization: Bearer`. A leaked token then cannot read alerts.
+- Give the phone a user that may only read.
+- Keep the token in `.env`, which git ignores. To revoke it, remove it on the ntfy server.
+
+The "Open" link in an alert is sent only when `PUBLIC_URL` is https. Email keeps the link as text.
+
+Source: [ntfy, access control](https://docs.ntfy.sh/config/#access-control).

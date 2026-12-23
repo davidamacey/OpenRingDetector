@@ -86,7 +86,7 @@ Open `.env` in an editor. Set at least these:
 | `BIND_ADDR` | `0.0.0.0` so that your phone can reach the server. The default, `127.0.0.1`, allows only this computer. |
 | `API_TOKEN` | A sign-in token. Make one with `openssl rand -hex 24`. Required if `BIND_ADDR` is `0.0.0.0`. |
 | `PUBLIC_URL` | The address you open the app at, for example `http://<server-address>:9554`. |
-| `NTFY_BASE_URL` | The address your phone uses for ntfy, for example `http://<server-address>:9552`. |
+| `NTFY_BASE_URL` | The address your phone uses for ntfy, for example `http://<server-address>:9552`. Away from home it must be https. |
 | `NTFY_TOPIC` | A name nobody can guess. Make one with `openssl rand -hex 16`. |
 
 `<server-address>` is a placeholder for your server's name or IP address on your network.
@@ -139,6 +139,15 @@ message. To turn that off, set `NTFY_UPSTREAM_BASE_URL=` (empty) in `.env`.
 
 To use ntfy.sh or another ntfy server instead, set `NTFY_PUBLISH_URL` to the address with the topic,
 and `NTFY_TOKEN` if it needs one.
+
+For an ntfy server that another compose project runs for the whole house, add
+`docker-compose.ntfy-shared.yml` to `COMPOSE_FILE`: the bundled ntfy is then not started, and the app
+joins that server's Docker network (`SHARED_NTFY_NETWORK`, default `homelab_ntfy`). Set
+`NTFY_PUBLISH_URL=http://homelab-ntfy/<topic>`, `NTFY_TOKEN` and `NTFY_BASE_URL`.
+
+Away from home, an iPhone shows only "New message" unless `NTFY_BASE_URL` is an https address it can
+reach over the mobile network. The **Setup** page says so while it is not. Alerts carry an "Open"
+link only when `PUBLIC_URL` is https.
 
 **Email**, as well or instead: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and
 `EMAIL_TO`. Use port 587 or 465.
