@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -86,6 +87,15 @@ def test_compose_pins_what_it_pulls_and_versions_what_it_builds() -> None:
     assert [image for image in built if image.split(":")[-1] in (image, "latest")] == []
 
 
+# `docker run --rm --pull never --entrypoint sh IMAGE -c SCRIPT`; a folder stands in for the image.
+FAKE_DOCKER = """#!/bin/bash
+[[ "$3 $4" == "--pull never" ]] || exit 64
+[[ "${@: -3:1}" == missing:latest ]] && exit 125
+script="${!#}"
+PATH="$FAKE_IMAGE/bin" exec /bin/sh -c "${script//\\/app/$FAKE_IMAGE\\/app}"
+"""
+
+
 def executable(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
@@ -101,6 +111,67 @@ def run_script(script: str, *args: str, path: Path, **env: str) -> subprocess.Co
         text=True,
         check=False,
     )
+
+
+def check_contents(
+    tmp_path: Path,
+    files: tuple[str, ...],
+    packages: tuple[str, ...] = ("fastapi",),
+    image: str = "some:latest",
+) -> subprocess.CompletedProcess[str]:
+    """Run the content check on an image holding `files` under /app and `packages`."""
+    root = tmp_path / "image"
+    (root / "bin").mkdir(parents=True)
+    find = shutil.which("find")
+    assert find
+    (root / "bin" / "find").symlink_to(find)
+    for name in files:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("")
+    listing = "".join(f"echo 'pkg {package}'\n" for package in packages)
+    executable(root / "bin" / "python", f"#!/bin/sh\n{listing}")
+    executable(tmp_path / "host" / "docker", FAKE_DOCKER)
+    return run_script(
+        "check_image_contents.sh", image, path=tmp_path / "host", FAKE_IMAGE=str(root)
+    )
+
+
+def test_an_image_with_only_what_runs_passes(tmp_path: Path) -> None:
+    result = check_contents(
+        tmp_path,
+        files=("app/ring_detector/cli.py", "app/alembic.ini"),
+        packages=("fastapi", "mypy-extensions"),
+    )
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("path", ["app/tests/test_x.py", "app/ring_detector/tests/__init__.py"])
+def test_tests_in_the_image_fail_it(tmp_path: Path, path: str) -> None:
+    result = check_contents(tmp_path, files=(path,))
+    assert result.returncode == 1, result.stderr
+    assert "tests" in result.stderr
+
+
+@pytest.mark.parametrize("package", ["pytest", "ruff", "mypy", "pre_commit"])
+def test_a_development_tool_in_the_image_fails_it(tmp_path: Path, package: str) -> None:
+    result = check_contents(tmp_path, files=("app/alembic.ini",), packages=(package,))
+    assert result.returncode == 1, result.stderr
+    assert package.replace("_", "-") in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("image", "files", "packages"),
+    [
+        ("missing:latest", ("app/alembic.ini",), ("fastapi",)),
+        ("some:latest", (), ("fastapi",)),  # no /app
+        ("some:latest", ("app/alembic.ini",), ()),  # nothing listed
+    ],
+)
+def test_an_image_that_cannot_be_inspected_is_not_reported_clean(
+    tmp_path: Path, image: str, files: tuple[str, ...], packages: tuple[str, ...]
+) -> None:
+    result = check_contents(tmp_path, files=files, packages=packages, image=image)
+    assert result.returncode == 2, result.stderr
 
 
 def gate(tmp_path: Path, mode: str, status: int = 0) -> tuple[int, list[str]]:
