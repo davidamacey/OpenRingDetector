@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from ring_detector.api.app import create_app
+from ring_detector.api.deps import get_archive, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
 from ring_detector.db.models import Event
@@ -98,3 +101,15 @@ def happen(pipeline: Pipeline) -> Callable[..., Event]:
         return event
 
     return _happen
+
+
+@pytest.fixture
+def client(config: Settings, archive: Archive) -> Iterator[TestClient]:
+    app = create_app()
+    app.dependency_overrides |= {
+        get_settings: lambda: config,
+        get_archive: lambda: archive,
+        text_encoder: lambda: Words,
+    }
+    with TestClient(app, base_url="http://ring.test") as c:
+        yield c

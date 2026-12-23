@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -16,7 +16,7 @@ from sqlalchemy import event as sa_event
 from sqlalchemy.orm import Session
 
 from ring_detector.api.app import create_app
-from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
+from ring_detector.api.deps import get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
@@ -24,7 +24,7 @@ from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Wat
 from ring_detector.db.session import get_engine, session_scope
 from ring_detector.services.storage import Archive
 
-from .conftest import Words, clip, direction, thing, vehicle
+from .conftest import clip, direction, thing, vehicle
 
 pytestmark = pytest.mark.db
 Happen = Callable[..., Event]
@@ -109,18 +109,6 @@ def stay(
     db.add(visit)
     db.flush()
     return visit
-
-
-@pytest.fixture
-def client(config: Settings, archive: Archive) -> Iterator[TestClient]:
-    app = create_app()
-    app.dependency_overrides |= {
-        get_settings: lambda: config,
-        get_archive: lambda: archive,
-        text_encoder: lambda: Words,
-    }
-    with TestClient(app, base_url="http://ring.test") as c:
-        yield c
 
 
 def test_paging_shows_every_event_once(client: TestClient, happen: Happen) -> None:

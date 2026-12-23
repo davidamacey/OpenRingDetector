@@ -7,16 +7,16 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal, cast
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import Row
 from sqlalchemy.orm import Session
 
 from ring_detector.api import schemas as s
-from ring_detector.config import get_settings
+from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
 from ring_detector.db import people
 from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
+from ring_detector.services import clip_processing
 from ring_detector.services.days import day_bounds, now
 
 
@@ -190,7 +190,8 @@ def detection(d: Detection) -> s.DetectionOut:
     )
 
 
-def event_detail(db: Session, e: Event, tz: ZoneInfo) -> s.EventDetail:
+def event_detail(db: Session, e: Event, settings: Settings) -> s.EventDetail:
+    tz = settings.tz
     [base] = events(db, [e])
     seen = sorted({d.subject_id for f in e.frames for d in f.detections if d.subject_id})
     visits = people.visits_of_at(db, seen, e.occurred_at) if seen else []
@@ -213,6 +214,7 @@ def event_detail(db: Session, e: Event, tz: ZoneInfo) -> s.EventDetail:
             )
             for f in e.frames
         ],
+        processing=s.ProcessingOut.model_validate(clip_processing.processing(e, settings)),
     )
 
 
