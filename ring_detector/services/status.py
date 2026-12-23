@@ -16,7 +16,7 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.services import describe, notify
 from ring_detector.services.pipeline import span
-from ring_detector.vision import clip, detector
+from ring_detector.vision import clip, detector, onnx
 
 State = Literal["ok", "todo", "off", "error"]
 RingStep = Literal["sign_in", "sign_in_again", "connecting", "connected", "offline"]
@@ -56,7 +56,7 @@ def checks(db: Session, settings: Settings) -> list[Check]:
         _worker(db),
         _ring(db, settings),
         *_backlog_line(db),
-        _models(settings),
+        _models(db, settings),
         _notifications(settings),
         _vehicle(db),
         _descriptions(settings),
@@ -125,7 +125,7 @@ def _ring(db: Session, settings: Settings) -> Check:
     return Check("ring", "Ring account", state, detail, help_text)
 
 
-def _models(settings: Settings) -> Check:
+def _models(db: Session, settings: Settings) -> Check:
     names = [detector.MODEL, clip.VISION_MODEL, clip.TEXT_MODEL, clip.TOKENIZER]
     missing = [n for n in names if not (settings.models_dir / n).is_file()]
     if missing:
@@ -136,8 +136,28 @@ def _models(settings: Settings) -> Check:
             "Missing: " + ", ".join(missing),
             "bash scripts/download_models.sh",
         )
-    where = "graphics card" if settings.onnx_device == "cuda" else "processor, no graphics memory"
-    return Check("models", "Vision models", "ok", f"Loaded on the {where}")
+    if settings.onnx_device != "cuda":
+        return Check("models", "Vision models", "ok", "Loaded on the processor, no graphics memory")
+    return _on_the_card(db)
+
+
+def _on_the_card(db: Session) -> Check:
+    """What the worker got when it opened them: this process has none of them open."""
+    saved = alerts.get_state(db, "models")
+    got: dict[str, str] = saved.value["models"] if saved else {}
+    fell_back = [name for name, provider in got.items() if provider != onnx.CUDA]
+    if fell_back:
+        return Check(
+            "models",
+            "Vision models",
+            "error",
+            "On the processor, not the graphics card: " + ", ".join(fell_back),
+            "docker compose logs worker",
+        )
+    if not got:
+        detail = "The monitor has not reported yet whether it uses the graphics card"
+        return Check("models", "Vision models", "todo", detail)
+    return Check("models", "Vision models", "ok", "Loaded on the graphics card")
 
 
 def _phone_address(settings: Settings) -> str:

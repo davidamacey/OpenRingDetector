@@ -30,6 +30,7 @@ from ring_detector.services.analysis import Analysis, Analyzer, Known
 from ring_detector.services.pipeline import Pipeline, apply_retention
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Look
+from ring_detector.vision import onnx
 from ring_detector.vision.frames import ClipError, ClipFrames
 
 log = logging.getLogger(__name__)
@@ -729,4 +730,6 @@ class Worker:
             log.critical("Stuck, so ending the process: %s", ", ".join(stuck))
             os._exit(1)  # a normal exit would wait for the stuck thread
         await asyncio.to_thread(self._save, "heartbeat", {"at": now().isoformat()})
+        # Faces are opened with the first person, so this is not only true at the start.
+        await asyncio.to_thread(self._save, "models", {"models": dict(onnx.opened)})
         return False
