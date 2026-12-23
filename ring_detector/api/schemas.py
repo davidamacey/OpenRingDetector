@@ -20,6 +20,7 @@ from pydantic import (
 Category = Literal["incident", "wildlife", "known", "person", "vehicle", "animal", "quiet"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 
 
 class Out(BaseModel):
@@ -177,6 +178,7 @@ class VisitOut(Out):
     )
     arrival_event: UUID | None
     departure_event: UUID | None
+    notes_preview: str = Field(description="The first 80 characters of the notes")
 
 
 class VisitPage(BaseModel):
@@ -188,6 +190,7 @@ class VisitEdit(BaseModel):
     paid: bool | None = None
     amount: Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=2)] | None = None
     departed: Literal[True] | None = Field(None, description="End an open visit now")
+    notes: Notes | None = None
 
 
 class WatchOut(Out):

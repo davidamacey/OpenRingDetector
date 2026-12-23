@@ -33,6 +33,29 @@ def test_models_and_migrations_agree(database: None) -> None:
     command.check(ALEMBIC)
 
 
+def test_visits_kept_before_notes_get_empty_ones(database: None) -> None:
+    command.downgrade(ALEMBIC, "0105")
+    try:
+        with get_engine().begin() as conn:
+            for sql in (
+                "INSERT INTO cameras (name) VALUES ('Porch')",
+                "INSERT INTO subjects (name, kind) VALUES ('Housekeeper', 'vehicle')",
+                (
+                    "INSERT INTO visits (subject_id, camera_id, arrived_at, last_seen_at)"
+                    " SELECT s.id, c.id, now(), now() FROM subjects s, cameras c"
+                ),
+            ):
+                conn.execute(text(sql))
+        for _ in range(2):
+            command.upgrade(ALEMBIC, "head")
+            command.check(ALEMBIC)
+            with get_engine().connect() as conn:
+                assert conn.scalar(text("SELECT notes FROM visits")) == ""
+            command.downgrade(ALEMBIC, "0105")
+    finally:
+        command.upgrade(ALEMBIC, "head")
+
+
 def test_down_and_up_again(database: None) -> None:
     command.downgrade(ALEMBIC, "base")
     assert inspect(get_engine()).get_table_names() == ["alembic_version"]

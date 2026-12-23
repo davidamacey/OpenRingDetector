@@ -132,6 +132,7 @@ def visit(v: Visit) -> s.VisitOut:
         from_history=v.from_history,
         arrival_event=v.arrival_event.uuid if v.arrival_event else None,
         departure_event=v.departure_event.uuid if v.departure_event else None,
+        notes_preview=v.notes[:80],
     )
 
 

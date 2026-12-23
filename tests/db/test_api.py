@@ -410,22 +410,24 @@ def test_a_changed_scene_alert_starts_over(client: TestClient) -> None:
     assert scenes() == []
 
 
+def statements(client: TestClient, path: str) -> int:
+    """How many queries the answer to `path` takes."""
+    seen: list[str] = []
+
+    def count(*args: object) -> None:
+        seen.append(str(args[2]))
+
+    sa_event.listen(get_engine(), "before_cursor_execute", count)
+    try:
+        assert client.get(path).status_code == 200
+    finally:
+        sa_event.remove(get_engine(), "before_cursor_execute", count)
+    return len(seen)
+
+
 def test_lists_of_visits_take_the_same_queries_for_any_number(
     client: TestClient, happen: Happen
 ) -> None:
-    def queries(path: str) -> int:
-        seen: list[str] = []
-
-        def count(*args: object) -> None:
-            seen.append(str(args[2]))
-
-        sa_event.listen(get_engine(), "before_cursor_execute", count)
-        try:
-            assert client.get(path).status_code == 200
-        finally:
-            sa_event.remove(get_engine(), "before_cursor_execute", count)
-        return len(seen)
-
     def arrive(names: list[str], minutes: int) -> None:
         with session_scope() as db:
             seen = []
@@ -439,13 +441,13 @@ def test_lists_of_visits_take_the_same_queries_for_any_number(
             happen(db, minutes, clip(seen))
 
     arrive(["Alfa"], 0)
-    one = {path: queries(path) for path in ("/api/overview", "/api/subjects")}
+    one = {path: statements(client, path) for path in ("/api/overview", "/api/subjects")}
     # Each arrives in its own clip, while the ones before are still there.
     names = ["Alfa", "Bravo", "Charlie", "Delta"]
     for n in range(2, 5):
         arrive(names[:n], 10 * n)
     assert len(client.get("/api/overview").json()["here_now"]) == 4
-    assert {path: queries(path) for path in one} == one
+    assert {path: statements(client, path) for path in one} == one
 
 
 def test_search_says_why_each_event_matched(client: TestClient, happen: Happen) -> None:
@@ -458,3 +460,19 @@ def test_search_says_why_each_event_matched(client: TestClient, happen: Happen) 
     assert [(e["uuid"], e["match"]) for e in found] == [(named, "words"), (looks, "picture")]
     assert {e["match"] for e in client.get("/api/events").json()["items"]} == {None}
     assert client.get(f"/api/events/{looks}").json()["match"] is None
+
+
+def test_a_visit_keeps_notes(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        her = Subject(name="Alfa", kind="vehicle")
+        db.add(her)
+        db.flush()
+        happen(db, 0, clip([vehicle(subject=her.id)]))
+    [visit] = client.get("/api/visits").json()["items"]
+    assert visit["notes_preview"] == ""
+    url = f"/api/visits/{visit['uuid']}"
+    note = "Took the spare key. " * 10
+    assert client.patch(url, json={"notes": f"  {note}  "}).json()["notes_preview"] == note[:80]
+    assert client.patch(url, json={"paid": False}).json()["notes_preview"] == note[:80]
+    assert client.patch(url, json={"notes": "x" * 2001}).status_code == 422
+    assert client.patch(url, json={"notes": ""}).json()["notes_preview"] == ""

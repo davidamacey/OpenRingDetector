@@ -4153,6 +4153,18 @@
             ],
             "title": "Departed",
             "description": "End an open visit now"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
           }
         },
         "type": "object",
@@ -4285,6 +4297,11 @@
               }
             ],
             "title": "Departure Event"
+          },
+          "notes_preview": {
+            "type": "string",
+            "title": "Notes Preview",
+            "description": "The first 80 characters of the notes"
           }
         },
         "type": "object",
@@ -4305,7 +4322,8 @@
           "pay_per_visit",
           "from_history",
           "arrival_event",
-          "departure_event"
+          "departure_event",
+          "notes_preview"
         ],
         "title": "VisitOut"
       },

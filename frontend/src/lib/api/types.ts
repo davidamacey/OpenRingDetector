@@ -1188,6 +1188,8 @@ export interface components {
              * @description End an open visit now
              */
             departed?: true | null;
+            /** Notes */
+            notes?: string | null;
         };
         /** VisitOut */
         VisitOut: {
@@ -1243,6 +1245,11 @@ export interface components {
             arrival_event: string | null;
             /** Departure Event */
             departure_event: string | null;
+            /**
+             * Notes Preview
+             * @description The first 80 characters of the notes
+             */
+            notes_preview: string;
         };
         /** VisitPage */
         VisitPage: {

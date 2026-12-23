@@ -102,6 +102,8 @@ def edit_visit(
     visit = found(people.get_visit(db, uuid), "visit", uuid)
     if edit.departed and visit.departed_at is None:
         Pipeline(settings, files).depart(db, visit, datetime.now(UTC), "manual", None)
+    if edit.notes is not None:
+        visit.notes = edit.notes
     if edit.amount is not None:
         visit.amount = edit.amount
     if edit.paid is not None:
