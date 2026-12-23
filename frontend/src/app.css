@@ -42,6 +42,16 @@
   --color-danger-text: rgb(252 165 165);
   --color-danger-fill: rgb(201 36 28);
 
+  /*
+   * Chart series by slot, in this order; validated as a set on surface-1 with the dataviz
+   * skill's validate_palette.js (worst adjacent colour-blind difference 11.1). Status colours
+   * are never a series.
+   */
+  --color-series-1: #338ced;
+  --color-series-2: #e76624;
+  --color-series-3: #00a888;
+  --color-series-4: #d28e05;
+
   --shadow-e1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.5);
   --shadow-e2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 4px 14px rgb(0 0 0 / 0.45);
   --shadow-e3: 0 12px 32px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
@@ -113,6 +123,31 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* A new picture: a short white flash, as a shutter would. */
+@keyframes shutter {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 0;
   }
 }
 
@@ -346,6 +381,19 @@
   }
   .range:disabled {
     opacity: 0.5;
+  }
+
+  /* Something on its way: a soft light sweeping left to right. */
+  .shimmer {
+    background-image: linear-gradient(
+      100deg,
+      transparent 30%,
+      rgb(255 255 255 / 0.08) 50%,
+      transparent 70%
+    );
+    background-size: 200% 100%;
+    background-repeat: no-repeat;
+    animation: shimmer 1.4s linear infinite;
   }
 
   .card-grid {

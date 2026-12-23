@@ -3,7 +3,6 @@ import type { components, paths } from './types';
 import { session } from '#lib/stores/session.svelte.js';
 
 type S = components['schemas'];
-export type Camera = S['CameraOut'];
 export type Category = S['EventOut']['category'];
 export type CabinEvent = S['EventOut'];
 export type Detection = S['DetectionOut'];

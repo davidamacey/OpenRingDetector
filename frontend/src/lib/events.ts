@@ -42,3 +42,39 @@ export function headline(e: CabinEvent): string {
   if (e.category === 'quiet') return seen ? `Nothing new (${seen} parked)` : 'Motion only';
   return seen.charAt(0).toUpperCase() + seen.slice(1);
 }
+
+/** Nothing seen and no alert: the clips a reader skips. */
+export function isQuiet(e: Pick<CabinEvent, 'category' | 'alerts'>): boolean {
+  return e.category === 'quiet' && !e.alerts.length;
+}
+
+export type Row<E> = { kind: 'clip'; event: E } | { kind: 'quiet'; events: E[] };
+
+/** A list of clips with each run of two or more `quiet` ones folded into one row. */
+export function foldQuiet<E>(items: E[], quiet: (item: E) => boolean): Row<E>[] {
+  const rows: Row<E>[] = [];
+  let run: E[] = [];
+  const flush = () => {
+    if (run.length > 1) rows.push({ kind: 'quiet', events: run });
+    else if (run.length) rows.push({ kind: 'clip', event: run[0] });
+    run = [];
+  };
+  for (const item of items) {
+    if (quiet(item)) run.push(item);
+    else {
+      flush();
+      rows.push({ kind: 'clip', event: item });
+    }
+  }
+  flush();
+  return rows;
+}
+
+export function quietRun(n: number, from: string, to: string): string {
+  return `${n} clips with nothing new, ${from} to ${to}`;
+}
+
+/** Activity for a house day, `2026-12-22`. */
+export function dayHref(key: string): string {
+  return `/activity?day=${key}`;
+}
