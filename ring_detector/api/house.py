@@ -279,6 +279,18 @@ def teach_subject(
     return schemas.TeachOut(matches=n)
 
 
+@router.get("/review", tags=["subjects"])
+def review_queue(
+    db: Db,
+    settings: Config,
+    cursor: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 5,
+) -> schemas.ReviewPage:
+    """Matches the monitor is not sure of, to answer with "teach". Newest clip first. A page can
+    be empty and still have a cursor."""
+    return schemas.ReviewPage.model_validate(teach.review(db, settings, cursor, limit))
+
+
 @router.get("/examples/{uuid}/crop", tags=["subjects"], response_class=Response, responses=JPEG)
 def example_crop(uuid: UUID, db: Db, files: Files) -> Response:
     example = found(people.get_example(db, uuid), "example", uuid)

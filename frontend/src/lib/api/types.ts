@@ -287,6 +287,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Queue
+         * @description Matches the monitor is not sure of, to answer with "teach". Newest clip first. A page can
+         *     be empty and still have a cursor.
+         */
+        get: operations["review_queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/examples/{uuid}/crop": {
         parameters: {
             query?: never;
@@ -1673,7 +1694,7 @@ export interface components {
             plates: string[];
             /**
              * Written By
-             * @description Where the description was written, and by what
+             * @description Where the description was written
              */
             written_by: string | null;
             /**
@@ -1702,6 +1723,42 @@ export interface components {
              * @description Null when no provider has that model now
              */
             provider: ("local" | "claude" | "openai") | null;
+        };
+        /** ReviewItem */
+        ReviewItem: {
+            /**
+             * Uuid
+             * Format: uuid
+             * @description The crop's detection; teach it to the subject to answer
+             */
+            uuid: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** ReviewPage */
+        ReviewPage: {
+            /** Items */
+            items: components["schemas"]["ReviewItem"][];
+            /**
+             * Next
+             * @description Ask with this cursor for older questions
+             */
+            next: string | null;
         };
         /** RingSignInIn */
         RingSignInIn: {
@@ -3285,6 +3342,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VisitOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_queue: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPage"];
                 };
             };
             /** @description Validation Error */

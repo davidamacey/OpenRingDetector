@@ -1430,6 +1430,85 @@
         }
       }
     },
+    "/api/review": {
+      "get": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Review Queue",
+        "description": "Matches the monitor is not sure of, to answer with \"teach\". Newest clip first. A page can\nbe empty and still have a cursor.",
+        "operationId": "review_queue",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 5,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/examples/{uuid}/crop": {
       "get": {
         "tags": [
@@ -5630,7 +5709,7 @@
               }
             ],
             "title": "Written By",
-            "description": "Where the description was written, and by what"
+            "description": "Where the description was written"
           },
           "thresholds_then": {
             "type": "boolean",
@@ -5697,6 +5776,74 @@
           "provider"
         ],
         "title": "RecentDescriptionOut"
+      },
+      "ReviewItem": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid",
+            "description": "The crop's detection; teach it to the subject to answer"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "subject_uuid",
+          "subject",
+          "event",
+          "at"
+        ],
+        "title": "ReviewItem"
+      },
+      "ReviewPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Ask with this cursor for older questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "ReviewPage"
       },
       "RingSignInIn": {
         "properties": {

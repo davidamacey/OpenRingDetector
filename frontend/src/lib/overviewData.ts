@@ -8,6 +8,7 @@ import { api, unwrap, type Visit } from './api/client';
 import type { components } from './api/types';
 import { bounds, shiftDay } from './activity';
 import { loadDay, toSpan, type Mark, type VisitSpan } from './activityData';
+import { ago } from './format';
 
 export type Overview = components['schemas']['Overview'];
 export type OverviewCamera = components['schemas']['OverviewCamera'];
@@ -41,6 +42,16 @@ export function requestedAt(camera: OverviewCamera): string | null {
 
 export function lastMotion(view: Overview, camera: OverviewCamera): string | null {
   return (camera as SentCamera).last_motion_at ?? view.last_event_at;
+}
+
+/** Under the camera picture: where it came from, when it was taken and how old that is. */
+export function pictureLine(
+  picture: { event: string | null; at: string },
+  when: string,
+  now = new Date()
+): string {
+  const from = picture.event ? 'Last clip,' : 'Live picture';
+  return `${from} ${when} (${ago(picture.at, now)})`;
 }
 
 /** Each named subject's last visit and its visits in the last seven house days, newest first. */

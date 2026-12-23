@@ -8,6 +8,7 @@
   import { ago } from '#lib/format.js';
   import {
     lastMotion,
+    pictureLine,
     requestedAt,
     type Overview,
     type OverviewCamera,
@@ -158,11 +159,8 @@
         <span class="text-warn-text">{shot.error}</span>
       {:else if !picture}
         The camera has not sent a picture yet.
-      {:else if picture.event}
-        Last clip, {house.clock.when(picture.at)}
-        {#if old}<span class="chip chip-warn ml-1">Old</span>{/if}
       {:else}
-        Live picture {house.clock.when(picture.at)} ({ago(picture.at)})
+        {pictureLine(picture, house.clock.when(picture.at))}
         {#if old}<span class="chip chip-warn ml-1">Old</span>{/if}
       {/if}
     </p>

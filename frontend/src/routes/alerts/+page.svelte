@@ -41,7 +41,7 @@
   function explain(w: Watch): string {
     if (w.kind === 'incident')
       return system.data?.describer
-        ? `A vision model reads every clip (${system.data.describer})`
+        ? 'A vision model reads every clip'
         : 'Off until a vision model is set up';
     if (w.kind === 'ding') return 'Someone presses the button';
     const what = w.prompt ? w.prompt.replace(/^a photo of /, '') : w.label;

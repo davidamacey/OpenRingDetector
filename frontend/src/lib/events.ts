@@ -71,7 +71,7 @@ export function foldQuiet<E>(items: E[], quiet: (item: E) => boolean): Row<E>[] 
 }
 
 export function quietRun(n: number, from: string, to: string): string {
-  return `${n} clips with nothing new, ${from} to ${to}`;
+  return `${n} quiet clips, ${from} to ${to}`;
 }
 
 /** Activity for a house day, `2026-12-22`. */

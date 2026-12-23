@@ -155,7 +155,7 @@ class ProcessingOut(Out):
     faces: int = Field(description="Person boxes in which a face was found")
     plates_tried: int | None = Field(description="Vehicle boxes searched for a plate")
     plates: list[str]
-    written_by: str | None = Field(description="Where the description was written, and by what")
+    written_by: str | None = Field(description="Where the description was written")
     thresholds_then: bool = Field(
         description="True: the thresholds when the clip was analysed; false: today's"
     )
@@ -285,6 +285,19 @@ class TeachIn(BaseModel):
 
 class TeachOut(BaseModel):
     matches: int = Field(description="Recent detections that are now this subject")
+
+
+class ReviewItem(Out):
+    uuid: UUID = Field(description="The crop's detection; teach it to the subject to answer")
+    subject_uuid: UUID
+    subject: str
+    event: UUID
+    at: datetime
+
+
+class ReviewPage(Out):
+    items: list[ReviewItem]
+    next: UUID | None = Field(description="Ask with this cursor for older questions")
 
 
 class VisitOut(Out):

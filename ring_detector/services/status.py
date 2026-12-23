@@ -252,7 +252,7 @@ def _not_answering(db: Session, settings: Settings) -> str:
 
 
 def _descriptions(db: Session, settings: Settings) -> Check:
-    names = [c.model for c in describers.ready(db, settings)]
+    names = [describers.LABELS[c.name] for c in describers.ready(db, settings)]
     if names and describer_state(db, settings) == "waiting":
         detail = _not_answering(db, settings)
         return Check("descriptions", "Descriptions and accidents", "error", detail)
