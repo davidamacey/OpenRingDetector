@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from ring_doorbell import Auth, Ring, RingError, RingEventListener
 
@@ -32,8 +33,13 @@ class Device:
             for i in ids[:limit]
         ]
 
-    async def async_recording_download(self, *_: Any, **__: Any) -> bytes:
-        raise self.error or AssertionError
+    async def async_recording_download(self, *_: Any, **__: Any) -> bytes | None:
+        if self.error:
+            raise self.error
+        return None
+
+    async def async_recording_url(self, recording_id: int) -> str | None:
+        return f"https://cdn.test/{recording_id}.mp4" if recording_id == 7 else None
 
 
 @pytest.fixture
@@ -65,6 +71,22 @@ def test_a_recording_that_is_not_there_is_not_an_error(
     Missing.status = 503
     with pytest.raises(RingError):
         asyncio.run(account.clip(1, 5))
+
+
+def test_a_recording_comes_by_its_share_link_when_the_old_address_fails(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def get(url: str, **_: Any) -> httpx.Response:
+        request = httpx.Request("GET", url)
+        return httpx.Response(200, content=b"mp4 " + url.encode(), request=request)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", lambda self, url, **kw: _ready(get(url)))
+    assert asyncio.run(account.clip(1, 7)) == b"mp4 https://cdn.test/7.mp4"
+    assert asyncio.run(account.clip(1, 8)) is None
+
+
+async def _ready(value: Any) -> Any:
+    return value
 
 
 def _connected(account: RingAccount, monkeypatch: pytest.MonkeyPatch) -> Auth:

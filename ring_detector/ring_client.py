@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import httpx
 from ring_doorbell import (
     Auth,
     AuthenticationError,
@@ -229,12 +230,33 @@ class RingAccount:
 
     async def clip(self, ring_id: int, event_id: int) -> bytes | None:
         """The recording, or None when Ring has none (yet)."""
+        device = self._device(ring_id)
         try:
-            return await self._device(ring_id).async_recording_download(event_id, timeout=60)
+            found = await device.async_recording_download(event_id, timeout=60)
+        except RingError as err:
+            if getattr(err.__cause__, "status", None) != 404:
+                raise
+            found = None
+        # In December 2026 Ring answered 404 at that address for clips it had, and served them
+        # by the share link that its app uses.
+        return found or await self._shared_clip(device, event_id)
+
+    async def _shared_clip(self, device: Any, event_id: int) -> bytes | None:
+        try:
+            url = await device.async_recording_url(event_id)
         except RingError as err:
             if getattr(err.__cause__, "status", None) == 404:
                 return None
             raise
+        if not url:
+            return None
+        async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client:
+            response = await client.get(url, follow_redirects=True)
+        if response.status_code == 404:
+            return None
+        if response.is_error:
+            raise RingError(f"clip download answered {response.status_code}")
+        return response.content
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         """A picture taken now. Battery cameras refuse while they record."""
