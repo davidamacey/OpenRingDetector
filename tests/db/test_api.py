@@ -666,3 +666,100 @@ def test_visit_pages_take_the_same_queries_for_any_number(client: TestClient) ->
             day = NOON + timedelta(days=n)
             stay(db, her, day, arrival_event=record(db, day, her))
     assert [statements(client, p) for p in paths] == one
+
+
+def test_a_day_of_activity(client: TestClient) -> None:
+    midnight = datetime(2026, 3, 10, 4, tzinfo=UTC)  # at the house, after the clocks went forward
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, midnight - timedelta(days=3), category="person", labels={"person": 1})
+        record(db, midnight - timedelta(seconds=1), category="quiet")
+        first = record(db, midnight, her, category="known", labels={"car": 1}, duration_s=8.0)
+        bear = record(
+            db,
+            midnight + timedelta(hours=23),
+            category="wildlife",
+            labels={"bear": 1},
+            alerts=["Bear"],
+        )
+        record(db, midnight + timedelta(hours=2), status="pending")
+        record(db, midnight + timedelta(days=1), category="quiet")
+        overnight = stay(db, her, midnight - timedelta(hours=2), minutes=180, paid_at=NOON)
+        stay(db, known(db, "Bravo"), midnight - timedelta(hours=5))  # gone before the day
+        uuids = [str(first.uuid), str(bear.uuid)]
+        visit = str(overnight.uuid)
+    day = client.get("/api/activity", params={"day": "2026-03-10"}).json()
+    assert datetime.fromisoformat(day["starts_at"]) == midnight
+    assert datetime.fromisoformat(day["ends_at"]) == midnight + timedelta(days=1)
+    assert [m["uuid"] for m in day["marks"]] == uuids
+    assert day["marks"][0] | {"uuid": "", "at": ""} == {
+        "uuid": "",
+        "at": "",
+        "category": "known",
+        "alert": False,
+        "headline": "Alfa",
+        "subjects": ["Alfa"],
+        "has_poster": True,
+        "duration_s": 8.0,
+    }
+    assert (day["marks"][1]["alert"], day["marks"][1]["headline"]) == (True, "1 bear")
+    assert day["counts"] == {"known": 1, "wildlife": 1}
+    assert [(v["uuid"], v["subject"], v["paid"]) for v in day["visits"]] == [(visit, "Alfa", True)]
+    assert (day["day"], day["marks_more"]) == ("2026-03-10", False)
+    assert (day["previous_day"], day["next_day"]) == ("2026-03-09", "2026-03-11")
+    empty = client.get("/api/activity", params={"day": "2026-03-01"}).json()
+    assert (empty["marks"], empty["previous_day"], empty["next_day"]) == (
+        [],
+        None,
+        "2026-03-06",
+    )  # 23:00 on the 6th, in winter time
+    assert client.get("/api/activity").status_code == 422
+    assert client.get("/api/activity", params={"day": "9999-12-31"}).status_code == 422
+
+
+def test_a_busy_day_keeps_the_newest_500_marks(client: TestClient) -> None:
+    with session_scope() as db:
+        made = [str(record(db, NOON + timedelta(seconds=n)).uuid) for n in range(501)]
+    day = client.get("/api/activity", params={"day": "2026-03-10"}).json()
+    assert [m["uuid"] for m in day["marks"]] == made[1:]
+    assert day["marks_more"] is True
+    assert day["counts"] == {"vehicle": 501}
+
+
+def test_counts_by_day(client: TestClient) -> None:
+    late = datetime(2026, 3, 10, 3, 30, tzinfo=UTC)  # the evening of the 9th at the house
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, late, category="person")
+        record(db, NOON, category="vehicle")
+        record(db, NOON + timedelta(minutes=1), category="vehicle")
+        record(db, NOON + timedelta(minutes=2), status="pending")
+        stay(db, her, late)
+
+    def days(first: str, last: str) -> httpx.Response:
+        return client.get("/api/activity/days", params={"from": first, "to": last})
+
+    assert days("2026-03-08", "2026-03-10").json() == [
+        {"day": "2026-03-08", "counts": {}, "visits": 0},
+        {"day": "2026-03-09", "counts": {"person": 1}, "visits": 1},
+        {"day": "2026-03-10", "counts": {"vehicle": 2}, "visits": 0},
+    ]
+    assert len(days("2026-01-01", "2026-04-02").json()) == 92
+    assert days("2026-01-01", "2026-04-03").status_code == 422
+    assert days("2026-03-10", "2026-03-09").status_code == 422
+    assert client.get("/api/activity/days", params={"from": "2026-03-10"}).status_code == 422
+
+
+def test_activity_takes_the_same_queries_for_any_number(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, NOON, her)
+        stay(db, her, NOON)
+    paths = ("/api/activity?day=2026-03-10", "/api/activity/days?from=2026-03-01&to=2026-03-31")
+    one = [statements(client, p) for p in paths]
+    with session_scope() as db:
+        for n in range(1, 4):
+            other = known(db, f"Other {n}")
+            record(db, NOON + timedelta(minutes=n), other)
+            stay(db, other, NOON + timedelta(minutes=n))
+    assert [statements(client, p) for p in paths] == one

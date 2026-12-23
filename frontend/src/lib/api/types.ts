@@ -407,6 +407,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Day Activity
+         * @description One day at the house: its clips as marks, its visits and counts.
+         */
+        get: operations["day_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/activity/days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Activity Days
+         * @description Every day of the span, oldest first, with its clips by category and the visits begun.
+         */
+        get: operations["activity_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/watches": {
         parameters: {
             query?: never;
@@ -609,6 +649,69 @@ export interface components {
             detail: string;
             /** Help */
             help: string;
+        };
+        /** DayActivity */
+        DayActivity: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Starts At
+             * Format: date-time
+             * @description Midnight at the house
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             * @description The next midnight; 23 or 25 hours on when clocks change
+             */
+            ends_at: string;
+            /**
+             * Marks
+             * @description The day's clips, oldest first
+             */
+            marks: components["schemas"]["Mark"][];
+            /**
+             * Marks More
+             * @description Only the newest 500 are listed
+             */
+            marks_more: boolean;
+            /**
+             * Visits
+             * @description Visits going on at some point of the day
+             */
+            visits: components["schemas"]["VisitSpan"][];
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Previous Day
+             * @description The last day before this one that has clips
+             */
+            previous_day: string | null;
+            /** Next Day */
+            next_day: string | null;
+        };
+        /** DayCount */
+        DayCount: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Visits
+             * @description Visits that began this day
+             */
+            visits: number;
         };
         /** DetectionOut */
         DetectionOut: {
@@ -846,6 +949,43 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * Mark
+         * @description A clip on a day's bar.
+         */
+        Mark: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "incident" | "wildlife" | "known" | "person" | "vehicle" | "animal" | "quiet";
+            /**
+             * Alert
+             * @description It set off an alert
+             */
+            alert: boolean;
+            /**
+             * Headline
+             * @description What to call it
+             */
+            headline: string;
+            /** Subjects */
+            subjects: string[];
+            /** Has Poster */
+            has_poster: boolean;
+            /** Duration S */
+            duration_s: number | null;
         };
         /** NotificationOut */
         NotificationOut: {
@@ -1386,6 +1526,30 @@ export interface components {
             items: components["schemas"]["VisitOut"][];
             /** Next */
             next: string | null;
+        };
+        /** VisitSpan */
+        VisitSpan: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            /**
+             * Arrived At
+             * Format: date-time
+             */
+            arrived_at: string;
+            /** Departed At */
+            departed_at: string | null;
+            /** Paid */
+            paid: boolean;
         };
         /** WatchEdit */
         WatchEdit: {
@@ -2526,6 +2690,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SimilarOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    day_activity: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayActivity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activity_days: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Included */
+                to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayCount"][];
                 };
             };
             /** @description Validation Error */

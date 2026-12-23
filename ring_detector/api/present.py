@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -68,6 +69,69 @@ def found(db: Session, hits: list[tuple[Event, ev.Match]]) -> list[s.EventOut]:
     """Search results, each saying why it matched."""
     names = ev.subject_names(db, [e.id for e, _ in hits]) if hits else {}
     return [event(e, names, match) for e, match in hits]
+
+
+_PLURALS = {"person": "people", "deer": "deer", "bus": "buses", "fox": "foxes"}
+
+
+def _things(labels: dict[str, int]) -> str:
+    """{"car": 2, "person": 1} as "2 cars, 1 person", the most first."""
+    ranked = sorted(labels.items(), key=lambda item: -item[1])
+    return ", ".join(
+        f"{n} {label if n == 1 else _PLURALS.get(label, label + 's')}" for label, n in ranked
+    )
+
+
+def category_counts(counts: dict[str, int]) -> dict[s.Category, int]:
+    """The stored categories are the known ones; the response model checks it."""
+    return cast("dict[s.Category, int]", counts)
+
+
+def headline(e: Event, names: list[str]) -> str:
+    """What to call an event in a list, as the web app's `headline` does."""
+    seen = _things(e.labels)
+    if names:
+        return " and ".join(names)
+    if e.kind == "ding":
+        return "Doorbell"
+    if e.category == "quiet" and e.alerts:
+        return " and ".join(e.alerts)
+    if not seen and e.incident not in (None, "none"):
+        return f"{'Likely' if e.incident == 'likely' else 'Possible'} accident or damage"
+    if e.category == "quiet":
+        return f"Nothing new ({seen} parked)" if seen else "Motion only"
+    return seen[:1].upper() + seen[1:]
+
+
+def marks(db: Session, since: datetime, until: datetime, limit: int) -> tuple[list[s.Mark], bool]:
+    """The clips of this time, oldest first, and whether older ones than those were left out."""
+    rows = ev.page(db, ev.EventFilter(since, until), None, limit + 1)
+    shown = rows[:limit][::-1]
+    names = ev.subject_names(db, [e.id for e in shown]) if shown else {}
+    return [
+        s.Mark(
+            uuid=e.uuid,
+            at=e.occurred_at,
+            category=e.category,
+            alert=bool(e.alerts),
+            headline=headline(e, names.get(e.id, [])),
+            subjects=names.get(e.id, []),
+            has_poster=e.poster_frame_id is not None,
+            duration_s=e.duration_s,
+        )
+        for e in shown
+    ], len(rows) > limit
+
+
+def visit_span(v: Visit) -> s.VisitSpan:
+    return s.VisitSpan(
+        uuid=v.uuid,
+        subject=v.subject.name,
+        subject_uuid=v.subject.uuid,
+        arrived_at=v.arrived_at,
+        departed_at=v.departed_at,
+        paid=v.paid_at is not None,
+    )
 
 
 def _teachable(d: Detection) -> str | None:

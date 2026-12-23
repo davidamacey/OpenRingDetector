@@ -2018,6 +2018,142 @@
         }
       }
     },
+    "/api/activity": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Day Activity",
+        "description": "One day at the house: its clips as marks, its visits and counts.",
+        "operationId": "day_activity",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Day"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DayActivity"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/activity/days": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Activity Days",
+        "description": "Every day of the span, oldest first, with its clips by category and the visits begun.",
+        "operationId": "activity_days",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Included",
+              "title": "To"
+            },
+            "description": "Included"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DayCount"
+                  },
+                  "title": "Response Activity Days"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/watches": {
       "get": {
         "tags": [
@@ -2746,6 +2882,143 @@
         ],
         "title": "CheckOut"
       },
+      "DayActivity": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At",
+            "description": "Midnight at the house"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At",
+            "description": "The next midnight; 23 or 25 hours on when clocks change"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/Mark"
+            },
+            "type": "array",
+            "title": "Marks",
+            "description": "The day's clips, oldest first"
+          },
+          "marks_more": {
+            "type": "boolean",
+            "title": "Marks More",
+            "description": "Only the newest 500 are listed"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/VisitSpan"
+            },
+            "type": "array",
+            "title": "Visits",
+            "description": "Visits going on at some point of the day"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "incident",
+                "wildlife",
+                "known",
+                "person",
+                "vehicle",
+                "animal",
+                "quiet"
+              ]
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "previous_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Day",
+            "description": "The last day before this one that has clips"
+          },
+          "next_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "starts_at",
+          "ends_at",
+          "marks",
+          "marks_more",
+          "visits",
+          "counts",
+          "previous_day",
+          "next_day"
+        ],
+        "title": "DayActivity"
+      },
+      "DayCount": {
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "incident",
+                "wildlife",
+                "known",
+                "person",
+                "vehicle",
+                "animal",
+                "quiet"
+              ]
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits",
+            "description": "Visits that began this day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "day",
+          "counts",
+          "visits"
+        ],
+        "title": "DayCount"
+      },
       "DetectionOut": {
         "properties": {
           "uuid": {
@@ -3374,6 +3647,78 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "Mark": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "incident",
+              "wildlife",
+              "known",
+              "person",
+              "vehicle",
+              "animal",
+              "quiet"
+            ],
+            "title": "Category"
+          },
+          "alert": {
+            "type": "boolean",
+            "title": "Alert",
+            "description": "It set off an alert"
+          },
+          "headline": {
+            "type": "string",
+            "title": "Headline",
+            "description": "What to call it"
+          },
+          "subjects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Subjects"
+          },
+          "has_poster": {
+            "type": "boolean",
+            "title": "Has Poster"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "at",
+          "category",
+          "alert",
+          "headline",
+          "subjects",
+          "has_poster",
+          "duration_s"
+        ],
+        "title": "Mark",
+        "description": "A clip on a day's bar."
       },
       "NotificationOut": {
         "properties": {
@@ -4756,6 +5101,55 @@
           "next"
         ],
         "title": "VisitPage"
+      },
+      "VisitSpan": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "arrived_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Arrived At"
+          },
+          "departed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Departed At"
+          },
+          "paid": {
+            "type": "boolean",
+            "title": "Paid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "subject",
+          "subject_uuid",
+          "arrived_at",
+          "departed_at",
+          "paid"
+        ],
+        "title": "VisitSpan"
       },
       "WatchEdit": {
         "properties": {

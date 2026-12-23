@@ -12,7 +12,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import alerts, people, summaries
+from ring_detector.db import activity, alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Detection, Visit, Watch
@@ -231,6 +231,26 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "next summary": (lambda db: summaries.next_to_write(db), "ix_summaries_queue"),
     "visits of a time": (
         lambda db: summaries.visits_between(db, NOW - timedelta(days=1), NOW),
+        "ix_visits_arrived_at_id",
+    ),
+    "last clip before a day": (
+        lambda db: ev.page(db, ev.EventFilter(until=NOW), None, 1),
+        "ix_events_occurred_at_id",
+    ),
+    "first clip after a day": (
+        lambda db: activity.clip_from(db, NOW),
+        "ix_events_occurred_at_id",
+    ),
+    "visits during a day": (
+        lambda db: activity.visits_during(db, NOW - timedelta(days=1), NOW),
+        "ix_visits_arrived_at_id",
+    ),
+    "clips by day": (
+        lambda db: activity.counts_by_day(db, "America/New_York", NOW - timedelta(days=9), NOW),
+        "ix_events_(category_)?occurred_at_id",
+    ),
+    "visits by day": (
+        lambda db: activity.visits_by_day(db, "America/New_York", NOW - timedelta(days=9), NOW),
         "ix_visits_arrived_at_id",
     ),
     "alerts by key": (

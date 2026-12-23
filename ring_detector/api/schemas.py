@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
@@ -214,6 +214,46 @@ class VisitEdit(BaseModel):
     amount: Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=2)] | None = None
     departed: Literal[True] | None = Field(None, description="End an open visit now")
     notes: Notes | None = None
+
+
+class Mark(BaseModel):
+    """A clip on a day's bar."""
+
+    uuid: UUID
+    at: datetime
+    category: Category
+    alert: bool = Field(description="It set off an alert")
+    headline: str = Field(description="What to call it")
+    subjects: list[str]
+    has_poster: bool
+    duration_s: float | None
+
+
+class VisitSpan(BaseModel):
+    uuid: UUID
+    subject: str
+    subject_uuid: UUID
+    arrived_at: datetime
+    departed_at: datetime | None
+    paid: bool
+
+
+class DayActivity(BaseModel):
+    day: date
+    starts_at: datetime = Field(description="Midnight at the house")
+    ends_at: datetime = Field(description="The next midnight; 23 or 25 hours on when clocks change")
+    marks: list[Mark] = Field(description="The day's clips, oldest first")
+    marks_more: bool = Field(description="Only the newest 500 are listed")
+    visits: list[VisitSpan] = Field(description="Visits going on at some point of the day")
+    counts: dict[Category, int]
+    previous_day: date | None = Field(description="The last day before this one that has clips")
+    next_day: date | None
+
+
+class DayCount(BaseModel):
+    day: date
+    counts: dict[Category, int]
+    visits: int = Field(description="Visits that began this day")
 
 
 class WatchOut(Out):
