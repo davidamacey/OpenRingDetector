@@ -1,6 +1,7 @@
 <script lang="ts">
   import AboutDialog from '#lib/components/shell/AboutDialog.svelte';
   import CopyBlock from '#lib/components/CopyBlock.svelte';
+  import DescribeOlder from '#lib/components/system/DescribeOlder.svelte';
   import DescriberSettings from '#lib/components/system/DescriberSettings.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -89,6 +90,9 @@
               {:else if check.help}
                 <pre
                   class="mt-2 rounded-control border border-line bg-surface-0 p-2 text-meta break-words whitespace-pre-wrap select-all">{check.help}</pre>
+              {/if}
+              {#if check.key === 'descriptions' && s.describer && s.undescribed}
+                <DescribeOlder clips={s.undescribed} />
               {/if}
             </div>
           </div>

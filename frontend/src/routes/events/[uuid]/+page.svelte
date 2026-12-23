@@ -27,6 +27,7 @@
   import { house } from '#lib/stores/clock.svelte.js';
   import { system } from '#lib/stores/house.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import { describingHeld, pollSeconds } from '#lib/summaries.js';
   import { partOf } from '#lib/visit.js';
 
   const uuid = $derived(page.params.uuid ?? '');
@@ -35,9 +36,9 @@
     return new Resource(() => unwrap(api.GET('/api/events/{uuid}', { params: { path } })));
   });
   const e = $derived(event.data);
-  const waiting = $derived(e?.status === 'pending' || e?.describe_status === 'pending');
+  const every = $derived(pollSeconds(e, system.data?.describer_state));
   $effect(() => {
-    if (waiting) return event.poll(4);
+    if (every) return event.poll(every);
     void event.load();
   });
 
@@ -462,7 +463,11 @@
             <p class="text-body">{e.summary}</p>
             <p class="mt-1 text-meta text-fg-3">Written by {writtenBy(e.described_by)}</p>
           {:else if e.describe_status === 'pending'}
-            <p class="text-body text-fg-2">Being described now.</p>
+            <p class="text-body text-fg-2">
+              {describingHeld(e, system.data?.describer_state)
+                ? 'Waiting for the model.'
+                : 'Being described now.'}
+            </p>
           {:else if e.describe_status === 'failed'}
             <p class="text-body text-warn-text">The vision model did not answer.</p>
           {:else}

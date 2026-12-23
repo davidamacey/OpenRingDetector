@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, unwrap } from '#lib/api/client.js';
+  import DaySummary from '#lib/components/DaySummary.svelte';
   import EventCard from '#lib/components/EventCard.svelte';
   import CameraTile from '#lib/components/overview/CameraTile.svelte';
   import TodayCard from '#lib/components/overview/TodayCard.svelte';
@@ -9,6 +10,7 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import VisitActions from '#lib/components/VisitActions.svelte';
+  import { dayHref } from '#lib/events.js';
   import { money, span } from '#lib/format.js';
   import { loadKnownLately, loadToday } from '#lib/overviewData.js';
   import { Resource } from '#lib/resource.svelte.js';
@@ -86,6 +88,25 @@
 
       <!-- One column beside the camera on a wide screen; its cards join the grid below that. -->
       <div class="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-4">
+        {#if view.summary}
+          <!-- First on a phone, where the morning alert opens this page. -->
+          <section
+            class="surface order-1 grid gap-2 p-4 md:order-first md:col-span-2 lg:order-none"
+            aria-labelledby="told"
+          >
+            <h2 id="told" class="text-title font-semibold">
+              {house.clock.day(view.summary.starts_at)}
+            </h2>
+            <DaySummary summary={view.summary} />
+            <a
+              href={dayHref(view.summary.day)}
+              class="flex w-fit items-center gap-0.5 text-body text-accent-text hover:underline max-md:min-h-11 pointer-coarse:min-h-11"
+            >
+              See the clips <Icon name="chevron-right" size={14} />
+            </a>
+          </section>
+        {/if}
+
         <section
           class="surface order-1 p-4 md:order-none {view.here_now.length
             ? 'border-success-line'
