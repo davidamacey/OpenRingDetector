@@ -140,7 +140,7 @@
 
   <div class="mb-5 flex flex-wrap items-center gap-2 md:gap-3">
     <form
-      class="relative w-full md:max-lg:flex-1 lg:w-80"
+      class="relative w-full lg:w-80"
       role="search"
       onsubmit={(e) => {
         e.preventDefault();

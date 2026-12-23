@@ -391,6 +391,7 @@
     .btn-sm,
     .input,
     .select {
+      min-width: 2.75rem;
       min-height: 2.75rem;
     }
     .check,
