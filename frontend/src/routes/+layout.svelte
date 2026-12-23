@@ -48,6 +48,11 @@
           <span class="truncate max-[26rem]:sr-only">OpenRingDetector</span>
         </span>
         <StatusChips />
+        {#if session.role === 'viewer'}
+          <span class="chip shrink-0" title="{session.name}: you can look, but not change">
+            View only
+          </span>
+        {/if}
         {#each HEADER as entry (entry.href)}
           <a
             href={entry.href}

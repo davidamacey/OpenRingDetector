@@ -33,6 +33,8 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 - Visits found in older clips, and `ringd visits --rebuild` to work them out again.
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool. Its pictures are shown to the person in the chat.
+- People with an owner or viewer role and their own token, managed on Setup. Each chooses which kinds of
+  alert they get, on their own ntfy topic or by email (`/api/users`, migration 0114).
 - Sign-in token and read-only token.
 - Ring sign-in on the Setup page; the worker connects by itself.
 - One `ringd` command: `migrate`, `worker`, `api`, `auth`, `import`, `healthcheck`, `openapi`.

@@ -14,7 +14,10 @@ export interface paths {
         /** Session */
         get: operations["session"];
         put?: never;
-        /** Sign In */
+        /**
+         * Sign In
+         * @description Takes API_TOKEN or a person's own token.
+         */
         post: operations["sign_in"];
         /** Sign Out */
         delete: operations["sign_out"];
@@ -680,6 +683,65 @@ export interface paths {
         get: operations["pipeline"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
+        get: operations["list_users"];
+        put?: never;
+        /**
+         * Add User
+         * @description The answer holds their token. It is not kept and cannot be shown again.
+         */
+        post: operations["add_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit User */
+        put: operations["edit_user"];
+        post?: never;
+        /** Delete User */
+        delete: operations["delete_user"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{uuid}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New User Token
+         * @description A new token for this person. The old one, and their sessions, stop working.
+         */
+        post: operations["new_user_token"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1374,6 +1436,11 @@ export interface components {
             created_at: string;
             /** Channel */
             channel: string;
+            /**
+             * Person
+             * @description Whose alert; empty for the house channel
+             */
+            person: string;
             /** Title */
             title: string;
             /** Body */
@@ -1582,6 +1649,16 @@ export interface components {
             required: boolean;
             /** Signed In */
             signed_in: boolean;
+            /**
+             * Role
+             * @description Of whoever is signed in
+             */
+            role: ("owner" | "viewer") | null;
+            /**
+             * Name
+             * @description Of a person added on Setup, else empty
+             */
+            name: string;
         };
         /** SettingOut */
         SettingOut: {
@@ -1917,6 +1994,63 @@ export interface components {
              * @description Clips of the last 30 days with something that looks alike
              */
             times_seen: number;
+        };
+        /** UserEdit */
+        UserEdit: {
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @default viewer
+             * @enum {string}
+             */
+            role: "owner" | "viewer";
+            /**
+             * Kinds
+             * @default []
+             */
+            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest")[];
+            /**
+             * Ntfy Topic
+             * @description Their own topic on the ntfy server
+             * @default
+             */
+            ntfy_topic: string;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+        };
+        /** UserMadeOut */
+        UserMadeOut: {
+            user: components["schemas"]["UserOut"];
+            /**
+             * Token
+             * @description Their personal token, shown this once
+             */
+            token: string;
+        };
+        /** UserOut */
+        UserOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "viewer";
+            /** Kinds */
+            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest")[];
+            /** Ntfy Topic */
+            ntfy_topic: string;
+            /** Email */
+            email: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -3931,6 +4065,173 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PipelineOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_user: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMadeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_user: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_user: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_user_token: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMadeOut"];
                 };
             };
             /** @description Validation Error */

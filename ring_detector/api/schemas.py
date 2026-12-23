@@ -17,6 +17,9 @@ from pydantic import (
     StringConstraints,
 )
 
+from ring_detector.services.routing import KINDS, AlertKind
+from ring_detector.services.users import Role
+
 Category = Literal["incident", "wildlife", "known", "person", "vehicle", "animal", "quiet"]
 # The stored values of text columns; Pydantic checks them when it builds a response.
 EventKind = Literal["motion", "ding"]
@@ -387,6 +390,7 @@ class NotificationOut(Out):
     uuid: UUID
     created_at: datetime
     channel: str
+    person: str = Field(description="Whose alert; empty for the house channel")
     title: str
     body: str
     status: Literal["pending", "sent", "failed"]
@@ -498,6 +502,40 @@ class SessionIn(BaseModel):
 class SessionOut(BaseModel):
     required: bool
     signed_in: bool
+    role: Role | None = Field(description="Of whoever is signed in")
+    name: str = Field(description="Of a person added on Setup, else empty")
+
+
+Topic = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[-_A-Za-z0-9]{0,64}$")]
+# One plain address, so it can name no second recipient.
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, max_length=254, pattern=r"^$|^[^@\s,;<>]+@[^@\s,;<>]+$"
+    ),
+]
+
+
+class UserEdit(BaseModel):
+    name: Name
+    role: Role = "viewer"
+    kinds: Annotated[list[AlertKind], Field(max_length=len(KINDS))] = []
+    ntfy_topic: Topic = Field("", description="Their own topic on the ntfy server")
+    email: Email = ""
+
+
+class UserOut(Out):
+    uuid: UUID
+    name: str
+    role: Role
+    kinds: list[AlertKind]
+    ntfy_topic: str
+    email: str
+
+
+class UserMadeOut(BaseModel):
+    user: UserOut
+    token: str = Field(description="Their personal token, shown this once")
 
 
 class Sent(BaseModel):
