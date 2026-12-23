@@ -246,9 +246,9 @@ def test_one_tag_teaches_the_car_and_spares_the_others(
         assert people.example_counts(db)[her.id] == (1, 1)
         db.expire_all()
         assert (first.category, later.category) == ("known", "quiet")
+        person = happen(db, 30, clip([thing("person")]))
+        d = db.scalars(select(Detection).where(Detection.event_id == person.id)).one()
         with pytest.raises(teach.CannotTeach):
-            person = happen(db, 30, clip([thing("person")]))
-            d = db.scalars(select(Detection).where(Detection.event_id == person.id)).one()
             teach.teach(db, archive, config, her, d, frame, positive=True)
 
 
