@@ -32,7 +32,7 @@
   <PageHeader title="Setup" description="What works, and what is left to do." />
   {#if system.error}<ErrorState message={system.error} onretry={system.load} />{/if}
   {#if !system.data}
-    {#if !system.error}<Skeleton count={4} height="h-20" />{/if}
+    {#if !system.error}<Skeleton shape="rows" count={7} />{/if}
   {:else}
     {const s = $derived(system.data)}
     <div class="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">

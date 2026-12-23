@@ -88,7 +88,7 @@
   </a>
   {#if event.error}<ErrorState message={event.error} onretry={event.load} />{/if}
   {#if !e || !kind}
-    {#if !event.error}<Skeleton count={2} height="h-96" />{/if}
+    {#if !event.error}<Skeleton shape="split" />{/if}
   {:else}
     <header class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
       <div class="min-w-full flex-1 sm:min-w-0">

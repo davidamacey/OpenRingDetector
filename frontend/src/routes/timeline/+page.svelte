@@ -150,7 +150,7 @@
 
   {#if error}<div class="mb-4"><ErrorState message={error} onretry={load} /></div>{/if}
   {#if !items}
-    {#if !error}<Skeleton count={12} height="h-60" />{/if}
+    {#if !error}<Skeleton shape="cards" count={12} />{/if}
   {:else if !items.length}
     <EmptyState
       icon="film"

@@ -109,7 +109,7 @@
 
   {#if watches.error}<ErrorState message={watches.error} onretry={watches.load} />{/if}
   {#if !watches.data}
-    {#if !watches.error}<Skeleton count={4} height="h-16" />{/if}
+    {#if !watches.error}<Skeleton shape="rows" count={6} />{/if}
   {:else}
     <ul class="surface divide-y divide-line">
       {#each watches.data as w (w.uuid)}

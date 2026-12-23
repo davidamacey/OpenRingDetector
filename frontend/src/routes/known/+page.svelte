@@ -72,7 +72,7 @@
 
   {#if subjects.error}<ErrorState message={subjects.error} onretry={subjects.load} />{/if}
   {#if !subjects.data}
-    {#if !subjects.error}<Skeleton count={3} height="h-40" />{/if}
+    {#if !subjects.error}<Skeleton shape="cards" />{/if}
   {:else if !subjects.data.length}
     <EmptyState
       icon="car"

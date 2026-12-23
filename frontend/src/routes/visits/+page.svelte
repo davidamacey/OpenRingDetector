@@ -72,7 +72,7 @@
 
   {#if error}<div class="mb-4"><ErrorState message={error} onretry={() => load()} /></div>{/if}
   {#if !items}
-    {#if !error}<Skeleton count={3} height="h-20" />{/if}
+    {#if !error}<Skeleton shape="rows" />{/if}
   {:else if !items.length}
     <EmptyState
       icon="wallet"

@@ -40,7 +40,7 @@
     <div class="mb-4"><ErrorState message={overview.error} onretry={overview.load} /></div>
   {/if}
   {#if !view}
-    {#if !overview.error}<Skeleton count={6} height="h-56" />{/if}
+    {#if !overview.error}<Skeleton shape="split" />{/if}
   {:else}
     {#if todo.length}
       <a

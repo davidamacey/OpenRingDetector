@@ -239,6 +239,21 @@
     color: var(--color-fg-2);
   }
 
+  /* A label around a checkbox: the whole line is the target. */
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 1.75rem;
+    font-size: var(--text-body);
+    cursor: pointer;
+  }
+  .check input {
+    width: 1rem;
+    height: 1rem;
+    flex-shrink: 0;
+  }
+
   .chip {
     display: inline-flex;
     align-items: center;
@@ -358,7 +373,16 @@
   .card-grid {
     display: grid;
     gap: 0.75rem;
-    grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
+  }
+
+  /* A large picture with facts beside it, or under it on a small screen. */
+  .split-grid {
+    display: grid;
+    gap: 1rem;
+    @variant lg {
+      grid-template-columns: minmax(0, 1fr) 22rem;
+    }
   }
 
   /* Below 768px controls become 44px finger targets (WCAG 2.5.5). */
@@ -369,9 +393,19 @@
     .select {
       min-height: 2.75rem;
     }
+    .check,
+    .range {
+      min-height: 2.75rem;
+    }
     .btn-icon,
     .btn-sm.btn-icon {
       width: 2.75rem;
+    }
+    /* iOS zooms the page into a field whose text is under 16px. */
+    .input,
+    .select,
+    textarea.input {
+      font-size: 1rem;
     }
   }
 }
