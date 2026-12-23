@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 import psycopg
 import pytest
@@ -32,14 +33,26 @@ TEST_DB = os.environ.get("TEST_DB_NAME", "ring_pytest")
 
 
 def pytest_configure() -> None:
-    os.environ["REAL_DB_NAME"] = os.environ.get("DB_NAME", "ring")
+    os.environ.setdefault("REAL_DB_NAME", os.environ.get("DB_NAME", "ring"))
     os.environ["DB_NAME"] = TEST_DB
+
+
+def refuse_live_database() -> None:
+    """The tests drop `TEST_DB` with all its data, so it has to be a name only tests use."""
+    real = os.environ.get("REAL_DB_NAME", "ring")
+    named_for_tests = re.fullmatch(r"\w+_(pytest|ci|test)", TEST_DB.lower(), re.ASCII)
+    if not named_for_tests or TEST_DB.lower() == real.lower():
+        raise RuntimeError(
+            f"TEST_DB_NAME={TEST_DB!r} would be dropped. It has to end in _pytest, _ci or _test "
+            f"and differ from the real database, {real!r}."
+        )
 
 
 def recreate_database() -> None:
     from ring_detector.config import get_settings
     from ring_detector.db.session import get_engine
 
+    refuse_live_database()
     get_engine().dispose()
     s = get_settings()
     with psycopg.connect(
