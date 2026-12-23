@@ -138,7 +138,7 @@ def system(db: Db, settings: Config) -> schemas.SystemOut:
         clip_bytes=ev.clip_bytes(db),
         clip_limit_bytes=int(settings.archive_max_gb * 1e9),
         disk_free_bytes=status.disk_free(settings),
-        waiting=ev.pending_count(db),
+        waiting=status.due_count(db),
         backlog=schemas.BacklogOut(**vars(found)) if (found := status.backlog(db)) else None,
         keep_routine_days=settings.keep_routine_days,
         keep_important_days=settings.keep_important_days,

@@ -463,13 +463,63 @@ def test_the_system_says_how_far_the_backlog_is(client: TestClient) -> None:
             db.get_one(Event, event_id).status = state
         ev.add_event(db, camera.id, 99, "motion", datetime.now(UTC))  # new motion is not in it
     system = client.get("/api/system").json()
-    assert system["backlog"] == {"waiting": 3, "done": 1, "failed": 1, "seconds_left": None}
+    assert system["backlog"] == {
+        "waiting": 3,
+        "parked": 0,
+        "done": 1,
+        "failed": 1,
+        "seconds_left": None,
+    }
     with session_scope() as db:
         alerts.set_state(db, "backfill", {"per_clip_s": 4.5})
     system = client.get("/api/system").json()
     assert system["backlog"]["seconds_left"] == 13
     [line] = [c for c in system["checks"] if c["key"] == "backlog"]
     assert line["detail"] == "3 waiting, 1 done, 1 failed. About 1 min left"
+
+
+def test_parked_clips_are_told_apart_from_the_ones_coming_soon(client: TestClient) -> None:
+    later = datetime.now(UTC) + timedelta(days=365)
+    soon = datetime.now(UTC) + timedelta(hours=4)  # a retry
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        for n, due in enumerate([None, soon, later, later, later]):
+            at = datetime.now(UTC) - timedelta(days=30 + n)
+            event_id = ev.add_event(db, camera.id, n, "motion", at)
+            assert event_id
+            if due:
+                db.get_one(Event, event_id).next_try_at = due
+        alerts.set_state(db, "backfill", {"per_clip_s": 60})
+    system = client.get("/api/system").json()
+    assert system["waiting"] == 2  # the header's chip
+    assert system["backlog"] == {
+        "waiting": 2,
+        "parked": 3,
+        "done": 0,
+        "failed": 0,
+        "seconds_left": 120,
+    }
+    [line] = [c for c in system["checks"] if c["key"] == "backlog"]
+    assert line["detail"] == (
+        "2 waiting, 0 done, 0 failed. About 2 min left."
+        " 3 parked (release them with ringd history --resume)"
+    )
+
+
+def test_a_backlog_that_is_all_parked_gives_no_time(client: TestClient) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        event_id = ev.add_event(db, camera.id, 1, "motion", datetime.now(UTC) - timedelta(days=30))
+        assert event_id
+        db.get_one(Event, event_id).next_try_at = datetime.now(UTC) + timedelta(days=365)
+        alerts.set_state(db, "backfill", {"per_clip_s": 60})
+    system = client.get("/api/system").json()
+    assert system["waiting"] == 0
+    assert system["backlog"]["seconds_left"] is None
+    [line] = [c for c in system["checks"] if c["key"] == "backlog"]
+    assert line["detail"] == (
+        "0 waiting, 0 done, 0 failed. 1 parked (release them with ringd history --resume)"
+    )
 
 
 def test_a_changed_scene_alert_starts_over(client: TestClient) -> None:

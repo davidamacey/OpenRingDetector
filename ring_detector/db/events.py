@@ -112,6 +112,7 @@ def add_event(
 
 
 STALE = timedelta(hours=3)  # older news: not alerted, moves no visit, waits for the new
+SOON = timedelta(days=1)  # a waiting event due later than this is parked, not queued
 
 
 def _due(now: datetime) -> Select[Event]:
@@ -207,7 +208,8 @@ def release_sample(db: Session, now: datetime, size: int, tz: str) -> dict[str, 
 
 @dataclass(frozen=True)
 class Backlog:
-    waiting: int
+    waiting: int  # due within SOON
+    parked: int
     done: int
     failed: int
 
@@ -215,7 +217,7 @@ class Backlog:
 def backlog(db: Session, now: datetime) -> Backlog | None:
     """The old events stored late (by a history read), from the first that still waits.
 
-    None when no old event waits."""
+    None when no old event waits, parked or not."""
     started = db.scalar(
         select(func.min(Event.created_at)).where(
             Event.status == "pending", Event.occurred_at < now - STALE
@@ -223,14 +225,16 @@ def backlog(db: Session, now: datetime) -> Backlog | None:
     )
     if started is None:
         return None
-    counts = dict(
-        db.execute(
-            select(Event.status, func.count())
-            .where(Event.created_at >= started, Event.occurred_at < Event.created_at - STALE)
-            .group_by(Event.status)
-        ).all()
-    )
-    return Backlog(counts.get("pending", 0), counts.get("done", 0), counts.get("failed", 0))
+    pending = Event.status == "pending"
+    counts = db.execute(
+        select(
+            func.count().filter(pending, Event.next_try_at <= now + SOON),
+            func.count().filter(pending, Event.next_try_at > now + SOON),
+            func.count().filter(Event.status == "done"),
+            func.count().filter(Event.status == "failed"),
+        ).where(Event.created_at >= started, Event.occurred_at < Event.created_at - STALE)
+    ).one()
+    return Backlog(*counts)
 
 
 def newest_from_ring(db: Session) -> datetime | None:
@@ -564,7 +568,14 @@ def describe_waiting(db: Session) -> int:
 
 
 def pending_count(db: Session) -> int:
+    """Every event that waits, the parked ones too."""
     return db.scalar(select(func.count()).where(Event.status == "pending")) or 0
+
+
+def due_count(db: Session, now: datetime) -> int:
+    """The waiting events that are due within SOON."""
+    due = select(func.count()).where(Event.status == "pending", Event.next_try_at <= now + SOON)
+    return db.scalar(due) or 0
 
 
 def expired(db: Session, routine: datetime, important: datetime, limit: int) -> list[Event]:

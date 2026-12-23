@@ -442,11 +442,13 @@ class CheckOut(BaseModel):
 class BacklogOut(BaseModel):
     """Old events read from Ring's history (`ringd history`), from the first that still waits."""
 
-    waiting: int
+    waiting: int = Field(description="Due within a day")
+    parked: int = Field(description="Put off further than a day; `ringd history --resume`")
     done: int
     failed: int
     seconds_left: int | None = Field(
-        description="At the recent pace of old clips; null until the worker measured one"
+        description="For the waiting ones, at the recent pace of old clips; null when none "
+        "waits or the worker has not measured one"
     )
 
 
@@ -457,7 +459,7 @@ class SystemOut(BaseModel):
     clip_bytes: int
     clip_limit_bytes: int
     disk_free_bytes: int
-    waiting: int
+    waiting: int = Field(description="Clips that wait and are due within a day")
     backlog: BacklogOut | None = Field(description="Null when no old event waits")
     keep_routine_days: int
     keep_important_days: int
