@@ -14,6 +14,7 @@ from ring_detector.ring_client import RingAccount
 from ring_detector.services.analysis import Analyzer
 from ring_detector.services.pipeline import Pipeline
 from ring_detector.services.storage import Archive
+from ring_detector.services.timing import Lately
 
 
 class Base:
@@ -29,6 +30,7 @@ class Base:
         self._room = asyncio.Event()  # an old clip was analysed, or the history read
         self._connected = asyncio.Event()
         self._busy: dict[str, float] = {}  # when each running step began, on the loop's clock
+        self._lately = Lately()  # each stage's time over the last clips, saved as "timings"
 
     def _now(self) -> datetime:
         raise NotImplementedError  # the worker gives the parts its clock

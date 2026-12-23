@@ -27,6 +27,8 @@ LABELS = {
     **dict.fromkeys(range(14, 24), "animal"),
 }
 VEHICLES = {"car", "truck", "bus"}
+MIN_BOX = 8  # pixels a side; a smaller box is noise
+SAME_BOX_IOU = 0.7  # overlap at which two boxes are one object
 
 
 @dataclass
@@ -56,7 +58,7 @@ def drop_doubles(boxes: list[Box]) -> list[Box]:
     kept: list[Box] = []
     for box in sorted(boxes, key=lambda b: b.score, reverse=True):
         same = [k for k in kept if (k.label in VEHICLES) == (box.label in VEHICLES)]
-        if all(iou(box, k) < 0.7 for k in same):
+        if all(iou(box, k) < SAME_BOX_IOU for k in same):
             kept.append(box)
     return kept
 
@@ -86,7 +88,7 @@ class Detector:
             label = LABELS.get(int(cls))
             xs = np.clip((np.array([x1, x2]) - left) / ratio, 0, w).astype(int)
             ys = np.clip((np.array([y1, y2]) - top) / ratio, 0, h).astype(int)
-            if label and xs[1] - xs[0] >= 8 and ys[1] - ys[0] >= 8:
+            if label and xs[1] - xs[0] >= MIN_BOX and ys[1] - ys[0] >= MIN_BOX:
                 boxes.append(
                     Box(label, float(score), int(xs[0]), int(ys[0]), int(xs[1]), int(ys[1]))
                 )

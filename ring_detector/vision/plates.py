@@ -4,21 +4,25 @@ from __future__ import annotations
 
 from statistics import mean
 
-from fast_alpr import ALPR
-
 from ring_detector.vision.frames import Image
 
 MIN_CONFIDENCE = 0.85
 MIN_WIDTH = 200  # a plate on a smaller crop has too few pixels to read
+PLATE_FINDER = "yolo-v9-t-384-license-plate-end2end"
+PLATE_READER = "cct-xs-v2-global-model"
+PLATE_PROVIDER = "CPUExecutionProvider"
 
 
 class PlateReader:
     def __init__(self) -> None:
-        cpu = ["CPUExecutionProvider"]
+        # Here, not at the top: the API names these models without loading the library.
+        from fast_alpr import ALPR
+
+        cpu = [PLATE_PROVIDER]
         self._alpr = ALPR(
-            detector_model="yolo-v9-t-384-license-plate-end2end",
+            detector_model=PLATE_FINDER,
             detector_providers=cpu,
-            ocr_model="cct-xs-v2-global-model",
+            ocr_model=PLATE_READER,
             ocr_providers=cpu,
         )
 

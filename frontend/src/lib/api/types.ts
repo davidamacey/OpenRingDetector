@@ -620,6 +620,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pipeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pipeline
+         * @description Each stage a clip goes through, in order, with where it runs and how long it takes.
+         */
+        get: operations["pipeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -907,6 +927,7 @@ export interface components {
             previous: string | null;
             /** Next */
             next: string | null;
+            processing: components["schemas"]["ProcessingOut"];
         };
         /** EventEdit */
         EventEdit: {
@@ -1010,6 +1031,21 @@ export interface components {
             /** Has Crop */
             has_crop: boolean;
         };
+        /** FoundOut */
+        FoundOut: {
+            /** Label */
+            label: string;
+            /**
+             * Boxes
+             * @description Boxes over all the frames
+             */
+            boxes: number;
+            /**
+             * Best Score
+             * @description The detector's highest confidence, 0 to 1
+             */
+            best_score: number;
+        };
         /** FrameOut */
         FrameOut: {
             /**
@@ -1041,6 +1077,13 @@ export interface components {
             last_visit: components["schemas"]["VisitSpan"] | null;
             /** Visits This Week */
             visits_this_week: number;
+        };
+        /** LimitOut */
+        LimitOut: {
+            /** Can */
+            can: boolean;
+            /** Text */
+            text: string;
         };
         /**
          * Mark
@@ -1078,6 +1121,55 @@ export interface components {
             has_poster: boolean;
             /** Duration S */
             duration_s: number | null;
+        };
+        /** MatchOut */
+        MatchOut: {
+            /** Subject */
+            subject: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "vehicle" | "person";
+            /**
+             * Score
+             * @description The best frame's score
+             */
+            score: number;
+            /**
+             * Threshold
+             * @description A frame matches from this score
+             */
+            threshold: number;
+            /**
+             * Sure
+             * @description Vehicles: one frame of the clip must reach this
+             */
+            sure: number | null;
+            /**
+             * By Plate
+             * @description Named by its licence plate
+             */
+            by_plate: boolean;
+        };
+        /** ModelOut */
+        ModelOut: {
+            /** Name */
+            name: string;
+            /** Role */
+            role: string;
+            /** File */
+            file: string | null;
+            /**
+             * Size Bytes
+             * @description On disk; null when not in the models folder
+             */
+            size_bytes: number | null;
+            /**
+             * Device
+             * @description Where it runs, as the monitor reported; null until then
+             */
+            device: string | null;
         };
         /** MonthTotal */
         MonthTotal: {
@@ -1187,10 +1279,73 @@ export interface components {
             /** @description The newest picture there is of this camera */
             picture: components["schemas"]["CameraPicture"] | null;
         };
+        /**
+         * PipelineOut
+         * @description What the monitor does to each clip, from the code, the settings and its reports.
+         */
+        PipelineOut: {
+            /** Stages */
+            stages: components["schemas"]["StageOut"][];
+            /** Limits */
+            limits: components["schemas"]["LimitOut"][];
+            /**
+             * Window
+             * @description The timings cover at most this many of the last clips
+             */
+            window: number;
+            /** Timings At */
+            timings_at: string | null;
+            /** Devices At */
+            devices_at: string | null;
+        };
         /** Problem */
         Problem: {
             /** Detail */
             detail: string;
+        };
+        /**
+         * ProcessingOut
+         * @description How this clip was analysed.
+         */
+        ProcessingOut: {
+            /** Frames */
+            frames: number;
+            /**
+             * Stages
+             * @description Milliseconds per stage, in order; empty for clips analysed before they were timed
+             */
+            stages: components["schemas"]["StageTimeOut"][];
+            /** Found */
+            found: components["schemas"]["FoundOut"][];
+            /** Matches */
+            matches: components["schemas"]["MatchOut"][];
+            /**
+             * People
+             * @description Person boxes
+             */
+            people: number;
+            /**
+             * Faces
+             * @description Person boxes in which a face was found
+             */
+            faces: number;
+            /**
+             * Plates Tried
+             * @description Vehicle boxes searched for a plate
+             */
+            plates_tried: number | null;
+            /** Plates */
+            plates: string[];
+            /**
+             * Written By
+             * @description Where the description was written, and by what
+             */
+            written_by: string | null;
+            /**
+             * Thresholds Then
+             * @description True: the thresholds when the clip was analysed; false: today's
+             */
+            thresholds_then: boolean;
         };
         /** RingSignInIn */
         RingSignInIn: {
@@ -1236,6 +1391,18 @@ export interface components {
             /** Signed In */
             signed_in: boolean;
         };
+        /** SettingOut */
+        SettingOut: {
+            /**
+             * Key
+             * @description The setting in .env
+             */
+            key: string;
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
+        };
         /** SimilarOut */
         SimilarOut: {
             /**
@@ -1246,6 +1413,34 @@ export interface components {
             /** Similarity */
             similarity: number;
             event: components["schemas"]["EventOut"];
+        };
+        /** StageOut */
+        StageOut: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Does */
+            does: string;
+            /** On */
+            on: boolean;
+            /** Models */
+            models: components["schemas"]["ModelOut"][];
+            /** Settings */
+            settings: components["schemas"]["SettingOut"][];
+            /** Facts */
+            facts: string[];
+            /** @description Over the last clips; null when not timed */
+            timing: components["schemas"]["TimingOut"] | null;
+        };
+        /** StageTimeOut */
+        StageTimeOut: {
+            /** Key */
+            key: string;
+            /** Title */
+            title: string;
+            /** Ms */
+            ms: number;
         };
         /** SubjectDetail */
         SubjectDetail: {
@@ -1464,6 +1659,15 @@ export interface components {
              * @description Recent detections that are now this subject
              */
             matches: number;
+        };
+        /** TimingOut */
+        TimingOut: {
+            /** Median Ms */
+            median_ms: number;
+            /** P90 Ms */
+            p90_ms: number;
+            /** Clips */
+            clips: number;
         };
         /** Today */
         Today: {
@@ -3402,6 +3606,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pipeline: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PipelineOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

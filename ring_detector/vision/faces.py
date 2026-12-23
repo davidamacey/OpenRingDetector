@@ -9,13 +9,16 @@ from ring_detector.vision import face_utils as fu
 from ring_detector.vision.frames import Image
 from ring_detector.vision.onnx import open_model
 
-MIN_FACE = 40
+MIN_FACE = 40  # pixels, the shorter side of the face
+DETECTOR_MODEL = "scrfd_10g_bnkps.onnx"
+RECOGNIZER_MODEL = "arcface_w600k_r50.onnx"
+FACE_FOUND = 0.5  # SCRFD's score for a face
 
 
 class FaceReader:
     def __init__(self, settings: Settings) -> None:
-        self._detector = open_model(settings, "scrfd_10g_bnkps.onnx")
-        self._recognizer = open_model(settings, "arcface_w600k_r50.onnx")
+        self._detector = open_model(settings, DETECTOR_MODEL)
+        self._recognizer = open_model(settings, RECOGNIZER_MODEL)
         self._outputs = [o.name for o in self._detector.get_outputs()]
 
     def embed(self, person: Image) -> np.ndarray | None:
@@ -23,7 +26,7 @@ class FaceReader:
         blob, scale = fu.preprocess_scrfd(person, fu.INPUT_SIZE)
         raw = self._detector.run(None, {fu.SCRFD_INPUT_NAME: blob})
         boxes, _, landmarks = fu.decode_scrfd_outputs(
-            dict(zip(self._outputs, raw, strict=True)), scale, det_thresh=0.5
+            dict(zip(self._outputs, raw, strict=True)), scale, det_thresh=FACE_FOUND
         )
         if not len(boxes):
             return None

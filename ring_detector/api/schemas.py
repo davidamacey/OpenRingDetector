@@ -120,6 +120,47 @@ class Mark(BaseModel):
     duration_s: float | None
 
 
+class StageTimeOut(Out):
+    key: str
+    title: str
+    ms: float
+
+
+class FoundOut(Out):
+    label: str
+    boxes: int = Field(description="Boxes over all the frames")
+    best_score: float = Field(description="The detector's highest confidence, 0 to 1")
+
+
+class MatchOut(Out):
+    subject: str
+    kind: Literal["vehicle", "person"]
+    score: float = Field(description="The best frame's score")
+    threshold: float = Field(description="A frame matches from this score")
+    sure: float | None = Field(description="Vehicles: one frame of the clip must reach this")
+    by_plate: bool = Field(description="Named by its licence plate")
+
+
+class ProcessingOut(Out):
+    """How this clip was analysed."""
+
+    frames: int
+    stages: list[StageTimeOut] = Field(
+        description="Milliseconds per stage, in order; empty for clips analysed before they were"
+        " timed"
+    )
+    found: list[FoundOut]
+    matches: list[MatchOut]
+    people: int = Field(description="Person boxes")
+    faces: int = Field(description="Person boxes in which a face was found")
+    plates_tried: int | None = Field(description="Vehicle boxes searched for a plate")
+    plates: list[str]
+    written_by: str | None = Field(description="Where the description was written, and by what")
+    thresholds_then: bool = Field(
+        description="True: the thresholds when the clip was analysed; false: today's"
+    )
+
+
 class EventDetail(EventOut):
     error: str | None
     ring_description: str | None
@@ -131,6 +172,7 @@ class EventDetail(EventOut):
     )
     previous: UUID | None = Field(description="The clip before this one on the same day")
     next: UUID | None
+    processing: ProcessingOut
 
 
 class EventEdit(BaseModel):
@@ -459,3 +501,51 @@ class SessionOut(BaseModel):
 class Sent(BaseModel):
     sent: list[str]
     errors: dict[str, str]
+
+
+class SettingOut(Out):
+    key: str = Field(description="The setting in .env")
+    label: str
+    value: str
+
+
+class ModelOut(Out):
+    name: str
+    role: str
+    file: str | None
+    size_bytes: int | None = Field(description="On disk; null when not in the models folder")
+    device: str | None = Field(
+        description="Where it runs, as the monitor reported; null until then"
+    )
+
+
+class TimingOut(Out):
+    median_ms: float
+    p90_ms: float
+    clips: int
+
+
+class StageOut(Out):
+    key: str
+    title: str
+    does: str
+    on: bool
+    models: list[ModelOut]
+    settings: list[SettingOut]
+    facts: list[str]
+    timing: TimingOut | None = Field(description="Over the last clips; null when not timed")
+
+
+class LimitOut(Out):
+    can: bool
+    text: str
+
+
+class PipelineOut(Out):
+    """What the monitor does to each clip, from the code, the settings and its reports."""
+
+    stages: list[StageOut]
+    limits: list[LimitOut]
+    window: int = Field(description="The timings cover at most this many of the last clips")
+    timings_at: datetime | None
+    devices_at: datetime | None

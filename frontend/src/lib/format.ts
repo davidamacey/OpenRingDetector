@@ -105,3 +105,8 @@ export function things(labels: Record<string, number>): string {
     .map(([label, n]) => `${n} ${n === 1 ? label : (plural[label] ?? `${label}s`)}`)
     .join(', ');
 }
+
+/** "84 ms", "1.2 s" */
+export function duration(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}

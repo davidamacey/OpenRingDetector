@@ -999,3 +999,32 @@ def test_history_needs_days_or_resume(monkeypatch: pytest.MonkeyPatch) -> None:
     for args in ((), ("--days", "3", "--resume")):
         with pytest.raises(SystemExit):
             _ringd(monkeypatch, "history", *args)
+
+
+def test_each_stage_s_time_is_kept_on_the_clip_and_over_the_last_clips(
+    worker: Worker, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    timed = clip([thing("person")])
+    timed.stages_ms = {"decode": 30.0, "detect": 80.0}
+    monkeypatch.setattr(Models, "clip", lambda self, *_: timed)
+
+    class Vision:
+        name = "vision"
+
+        def describe(self, sheet: bytes, notes: str) -> Description:
+            return Description(summary="A man.", incident="none", incident_reason="")
+
+    motion(clock)
+    minutes_pass(worker, clock, 1)
+    with session_scope() as db:
+        db.scalars(select(Event)).one().describe_status = "pending"
+    worker._providers = [Vision()]
+    assert worker._describe()
+    with session_scope() as db:
+        stages = db.scalars(select(Event)).one().processing["stages_ms"]
+        lately = alerts.get_state(db, "timings")
+        assert lately is not None
+        summary = lately.value
+    assert list(stages) == ["decode", "detect", "describe"]
+    assert summary["stages"]["detect"] == {"median_ms": 80.0, "p90_ms": 80.0, "clips": 1}
+    assert summary["stages"]["describe"]["clips"] == 1
