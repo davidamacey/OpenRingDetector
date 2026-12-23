@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, unwrap, type Subject, type SubjectEdit } from '#lib/api/client.js';
+  import { amount } from '#lib/forms.js';
 
   let {
     subject,
@@ -36,7 +37,7 @@
     e.preventDefault();
     busy = true;
     error = '';
-    const body: SubjectEdit = { ...form, pay_amount: String(form.pay_amount) || null };
+    const body: SubjectEdit = { ...form, pay_amount: amount(form.pay_amount) };
     try {
       const saved = subject
         ? await unwrap(
