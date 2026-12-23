@@ -78,8 +78,22 @@ case "$mode" in
 esac
 
 # Trivy exits 1 for its own errors too, so findings get a code of their own.
-status=0
-trivy "$mode" "${args[@]}" --ignorefile "$ignorefile" --exit-code 10 "${extra[@]}" "$target" || status=$?
+# Trivy's cache allows one scan at a time on this machine; other projects' gates share it. A scan that
+# finds it locked waits for it (TRIVY_LOCK_WAIT seconds, default 45 min) instead of failing the gate.
+errlog="$(mktemp)"
+trap 'rm -f "$ignorefile" "$errlog"' EXIT
+deadline=$((SECONDS + ${TRIVY_LOCK_WAIT:-2700}))
+while :; do
+  status=0
+  trivy "$mode" "${args[@]}" --ignorefile "$ignorefile" --exit-code 10 "${extra[@]}" "$target" \
+    2> >(tee "$errlog" >&2) || status=$?
+  wait
+  if [[ "$status" -ne 1 ]] || ! grep -q 'cache may be in use' "$errlog" || ((SECONDS >= deadline)); then
+    break
+  fi
+  echo "trivy_gate: the trivy cache is in use by another scan; trying again in 30 s" >&2
+  sleep 30
+done
 case "$status" in
   0) exit 0 ;;
   10) exit 1 ;;
