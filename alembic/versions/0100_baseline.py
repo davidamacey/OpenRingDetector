@@ -131,6 +131,7 @@ def upgrade() -> None:
         ),
         sa.Column("starred", sa.Boolean(), server_default="false", nullable=False),
         sa.Column("important", sa.Boolean(), server_default="false", nullable=False),
+        sa.Column("alerts", sa.ARRAY(sa.Text()), server_default="{}", nullable=False),
         sa.Column("ring_description", sa.Text(), nullable=True),
         sa.Column("describe_status", sa.Text(), server_default="none", nullable=False),
         sa.Column("summary", sa.Text(), nullable=True),

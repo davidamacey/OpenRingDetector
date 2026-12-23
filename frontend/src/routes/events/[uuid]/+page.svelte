@@ -6,7 +6,7 @@
   import Icon from '#lib/components/ui/Icon.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
-  import { CATEGORY, headline } from '#lib/events.js';
+  import { badge, headline } from '#lib/events.js';
   import { things } from '#lib/format.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
@@ -47,7 +47,7 @@
     playing = false;
   });
 
-  const kind = $derived(e && CATEGORY[e.category]);
+  const kind = $derived(e && badge(e));
   const step = (by: number) => show(Math.min(Math.max(at + by, 0), (e?.frames.length ?? 1) - 1));
 
   function show(i: number) {
@@ -91,7 +91,7 @@
     {#if !event.error}<Skeleton count={2} height="h-96" />{/if}
   {:else}
     <header class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-      <div class="min-w-0 flex-1">
+      <div class="min-w-full flex-1 sm:min-w-0">
         <h1 class="text-h1 font-semibold">{headline(e)}</h1>
         <p class="text-body text-fg-2">
           {house.clock.when(e.occurred_at)}, {e.camera}
@@ -285,6 +285,10 @@
             {#if e.duration_s}
               <dt class="text-fg-2">Length</dt>
               <dd>{Math.round(e.duration_s)} s</dd>
+            {/if}
+            {#if e.alerts.length}
+              <dt class="text-fg-2">Alerts</dt>
+              <dd>{e.alerts.join(', ')}</dd>
             {/if}
             <dt class="text-fg-2">Trigger</dt>
             <dd>{e.kind === 'ding' ? 'Doorbell' : 'Motion'}</dd>

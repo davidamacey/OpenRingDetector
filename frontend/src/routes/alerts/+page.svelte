@@ -115,48 +115,50 @@
       {#each watches.data as w (w.uuid)}
         <li class="flex flex-wrap items-center gap-3 p-3">
           <Icon name={KIND[w.kind]} class={w.enabled ? 'text-accent-text' : 'text-fg-3'} />
-          <div class="min-w-48 flex-1">
+          <div class="min-w-40 flex-1">
             <p class="text-body font-medium {w.enabled ? '' : 'text-fg-2'}">{w.name}</p>
             <p class="text-meta text-fg-2">
               {explain(w)}{w.last_fired_at ? `. Last ${ago(w.last_fired_at)}` : ''}
             </p>
           </div>
-          {#if w.scene_on}<span class="chip chip-accent">True now</span>{/if}
-          <span class="chip {w.priority === 'urgent' ? 'chip-danger' : ''}">
-            {PRIORITY[w.priority]}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={w.enabled}
-            aria-label="{w.name} alerts"
-            class="relative h-6 w-10 rounded-full border border-line-strong {w.enabled
-              ? 'bg-accent-fill'
-              : 'bg-surface-3'}"
-            onclick={() => toggle(w)}
-          >
-            <span
-              class="absolute top-0.5 size-4.5 rounded-full bg-white transition-[left] {w.enabled
-                ? 'left-4.5'
-                : 'left-0.5'}"
-            ></span>
-          </button>
-          <button
-            type="button"
-            class="btn-sm btn-ghost btn-icon"
-            aria-label="Edit {w.name}"
-            onclick={() => (editing = w)}
-          >
-            <Icon name="pencil" size={14} />
-          </button>
-          <button
-            type="button"
-            class="btn-sm btn-ghost btn-icon"
-            aria-label="Delete {w.name}"
-            onclick={() => (removing = w)}
-          >
-            <Icon name="trash-2" size={14} />
-          </button>
+          <div class="ml-auto flex items-center gap-3">
+            {#if w.scene_on}<span class="chip chip-accent">True now</span>{/if}
+            <span class="chip {w.priority === 'urgent' ? 'chip-danger' : ''}">
+              {PRIORITY[w.priority]}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={w.enabled}
+              aria-label="{w.name} alerts"
+              class="relative h-6 w-10 rounded-full border border-line-strong {w.enabled
+                ? 'bg-accent-fill'
+                : 'bg-surface-3'}"
+              onclick={() => toggle(w)}
+            >
+              <span
+                class="absolute top-0.5 size-4.5 rounded-full bg-white transition-[left] {w.enabled
+                  ? 'left-4.5'
+                  : 'left-0.5'}"
+              ></span>
+            </button>
+            <button
+              type="button"
+              class="btn-sm btn-ghost btn-icon"
+              aria-label="Edit {w.name}"
+              onclick={() => (editing = w)}
+            >
+              <Icon name="pencil" size={14} />
+            </button>
+            <button
+              type="button"
+              class="btn-sm btn-ghost btn-icon"
+              aria-label="Delete {w.name}"
+              onclick={() => (removing = w)}
+            >
+              <Icon name="trash-2" size={14} />
+            </button>
+          </div>
         </li>
       {/each}
     </ul>

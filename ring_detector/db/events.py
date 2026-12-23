@@ -9,10 +9,12 @@ from uuid import UUID
 
 import numpy as np
 from sqlalchemy import Select, and_, exists, func, or_, select, tuple_, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import array, insert
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from ring_detector.db.models import Camera, Detection, Event, Frame, Subject
+
+SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "bus"}
 
 
 def get_camera(db: Session, uuid: UUID) -> Camera | None:
@@ -157,10 +159,22 @@ def notable(db: Session, limit: int) -> list[Event]:
 def search(
     db: Session, words: str, vector: np.ndarray, f: EventFilter, limit: int, min_similarity: float
 ) -> list[tuple[Event, float]]:
-    """Events whose summary has the words come first, then those whose pictures look like them."""
+    """Events that were labelled, named or described so come first, then those that look like it."""
     like = "%" + words.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_") + "%"
+    word = words.lower()
+    names = {word, SINGULAR.get(word, word.removesuffix("s"))}
+    named = exists().where(
+        Detection.event_id == Event.id,
+        Detection.subject_id.in_(select(Subject.id).where(Subject.name.ilike(like))),
+    )
     texts = _apply(select(Event), f).where(
-        or_(Event.summary.ilike(like), Event.ring_description.ilike(like))
+        or_(
+            Event.labels.has_any(array(sorted(names))),
+            Event.summary.ilike(like),
+            Event.ring_description.ilike(like),
+            func.array_to_string(Event.alerts, " ").ilike(like),
+            named,
+        )
     )
     found = {
         e.id: (e, 1.0)
@@ -168,11 +182,13 @@ def search(
             texts.options(joinedload(Event.camera)).order_by(Event.occurred_at.desc()).limit(limit)
         )
     }
-    distance = Frame.embedding.cosine_distance(vector)
-    near = select(Frame.event_id, distance.label("d")).order_by(distance).limit(limit * 12)
     best: dict[int, float] = {}
-    for event_id, d in db.execute(near):
-        best.setdefault(event_id, 1 - d)
+    for table in (Frame, Detection):
+        distance = table.embedding.cosine_distance(vector)
+        near = select(table.event_id, distance.label("d")).order_by(distance).limit(limit * 12)
+        for event_id, d in db.execute(near):
+            if d is not None:
+                best[event_id] = max(best.get(event_id, -1.0), 1 - d)
     ids = [i for i, s in best.items() if s >= min_similarity and i not in found]
     looks = _apply(select(Event).where(Event.id.in_(ids)), f).options(joinedload(Event.camera))
     ranked = sorted(((e, best[e.id]) for e in db.scalars(looks)), key=lambda p: -p[1])
@@ -245,11 +261,13 @@ def subject_names(db: Session, event_ids: list[int]) -> dict[int, list[str]]:
     return names
 
 
-def recent_frames(db: Session, limit: int) -> list[tuple[int, np.ndarray]]:
-    rows = db.execute(
-        select(Frame.event_id, Frame.embedding).order_by(Frame.id.desc()).limit(limit)
-    )
-    return [(r[0], np.asarray(r[1])) for r in rows]
+def recent_vectors(db: Session, limit: int, *, crops: bool) -> list[tuple[int, np.ndarray]]:
+    """(event, vector) of the latest pictures and, for things in them, their crops."""
+    found: list[Any] = []
+    for table in (Frame, Detection) if crops else (Frame,):
+        query = select(table.event_id, table.embedding).where(table.embedding.is_not(None))
+        found += db.execute(query.order_by(table.id.desc()).limit(limit)).all()
+    return [(event_id, np.asarray(vector)) for event_id, vector in found]
 
 
 def events_by_id(db: Session, ids: list[int]) -> dict[int, Event]:

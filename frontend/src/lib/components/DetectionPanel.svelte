@@ -125,11 +125,12 @@
       {/each}
       <button
         type="button"
-        class="btn-sm btn-primary"
+        class="btn-sm {detection.subject ? '' : 'btn-primary'}"
         disabled={busy}
         onclick={() => (naming = true)}
       >
-        <Icon name="plus" size={14} /> Name this {thing}
+        <Icon name="plus" size={14} />
+        {detection.subject ? `Another ${thing}` : `Name this ${thing}`}
       </button>
     {/if}
     <button type="button" class="btn-sm" disabled={busy} onclick={findSimilar}>

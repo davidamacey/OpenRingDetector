@@ -38,6 +38,7 @@ class EventOut(Out):
     category: Category
     labels: dict[str, int]
     subjects: list[str]
+    alerts: list[str] = Field(description="Alerts it set off")
     summary: str | None = Field(description="From the vision model, else Ring's own description")
     incident: Literal["none", "possible", "likely"] | None
     important: bool

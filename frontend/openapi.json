@@ -2551,6 +2551,14 @@
             "type": "array",
             "title": "Subjects"
           },
+          "alerts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alerts",
+            "description": "Alerts it set off"
+          },
           "summary": {
             "anyOf": [
               {
@@ -2673,6 +2681,7 @@
           "category",
           "labels",
           "subjects",
+          "alerts",
           "summary",
           "incident",
           "important",
@@ -2767,6 +2776,14 @@
             "type": "array",
             "title": "Subjects"
           },
+          "alerts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Alerts",
+            "description": "Alerts it set off"
+          },
           "summary": {
             "anyOf": [
               {
@@ -2839,6 +2856,7 @@
           "category",
           "labels",
           "subjects",
+          "alerts",
           "summary",
           "incident",
           "important",

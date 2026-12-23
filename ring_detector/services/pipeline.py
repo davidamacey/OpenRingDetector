@@ -33,7 +33,13 @@ SCENE_CONTRAST = [
     "a photo of a driveway at night",
     "a photo of parked cars",
 ]
-THING_CONTRAST = [*SCENE_CONTRAST, "a photo of a person", "a photo of a car", "a photo of a tree"]
+THING_CONTRAST = [
+    *SCENE_CONTRAST,
+    "a photo of a person",
+    "a photo of a car",
+    "a photo of a tree",
+    "a photo of an animal",
+]
 TAGS = {"bear": "bear", "deer": "deer", "raccoon": "raccoon", "person": "bust_in_silhouette"}
 
 
@@ -318,6 +324,7 @@ class Pipeline:
         if last and abs(event.occurred_at - last) < timedelta(minutes=watch.cooldown_minutes):
             return False
         watch.last_fired_at = event.occurred_at
+        event.alerts = [*(event.alerts or []), watch.name]
         if not self._stale(event.occurred_at):
             self._queue(
                 db,

@@ -617,6 +617,11 @@ export interface components {
             /** Subjects */
             subjects: string[];
             /**
+             * Alerts
+             * @description Alerts it set off
+             */
+            alerts: string[];
+            /**
              * Summary
              * @description From the vision model, else Ring's own description
              */
@@ -697,6 +702,11 @@ export interface components {
             };
             /** Subjects */
             subjects: string[];
+            /**
+             * Alerts
+             * @description Alerts it set off
+             */
+            alerts: string[];
             /**
              * Summary
              * @description From the vision model, else Ring's own description

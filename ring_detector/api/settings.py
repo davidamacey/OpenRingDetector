@@ -87,7 +87,7 @@ def try_watch(given: schemas.WatchTry, db: Db, text: Text) -> list[schemas.Watch
     """How the words score on recent clips, best first, to choose a threshold before saving."""
     texts = pipeline.watch_texts(Watch(**given.model_dump()), text)
     frames: dict[int, list[np.ndarray]] = {}
-    for event_id, vector in ev.recent_frames(db, TRY_FRAMES):
+    for event_id, vector in ev.recent_vectors(db, TRY_FRAMES, crops=given.kind == "object"):
         frames.setdefault(event_id, []).append(vector)
     score = pipeline.scene_score if given.kind == "scene" else pipeline.thing_score
     scored = [(score(np.stack(v), texts), event_id) for event_id, v in frames.items()]

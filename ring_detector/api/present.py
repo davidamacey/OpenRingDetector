@@ -35,6 +35,7 @@ def event(e: Event, names: dict[int, list[str]]) -> s.EventOut:
         category=e.category,
         labels=e.labels,
         subjects=names.get(e.id, []),
+        alerts=e.alerts,
         summary=e.summary or e.ring_description,
         incident=e.incident,
         important=e.important,

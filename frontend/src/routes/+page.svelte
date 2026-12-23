@@ -83,7 +83,7 @@
               {/if}
             </div>
             <div class="flex flex-wrap items-center gap-2 p-3">
-              <div class="min-w-0 flex-1">
+              <div class="min-w-48 flex-1">
                 <h2 class="text-title font-semibold">{camera.name}</h2>
                 <p class="text-meta text-fg-2">
                   {#if camera.snapshot_pending}

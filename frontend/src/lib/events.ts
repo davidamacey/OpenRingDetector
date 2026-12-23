@@ -20,11 +20,19 @@ export const FILTERS: { value: string; label: string }[] = [
   })),
 ];
 
+/** An event with nothing in it but an alert, such as snow, is not "nothing new". */
+export function badge(e: CabinEvent): { label: string; icon: IconName; chip: string } {
+  if (e.category === 'quiet' && e.alerts.length)
+    return { label: 'Alert', icon: 'bell', chip: 'chip-accent' };
+  return CATEGORY[e.category];
+}
+
 /** What to call an event in a list. */
 export function headline(e: CabinEvent): string {
   if (e.status === 'pending') return 'Waiting for the clip';
   if (e.subjects.length) return e.subjects.join(' and ');
   if (e.kind === 'ding') return 'Doorbell';
+  if (e.category === 'quiet' && e.alerts.length) return e.alerts.join(' and ');
   const seen = things(e.labels);
   if (e.category === 'quiet') return seen ? `Nothing new (${seen} parked)` : 'Motion only';
   return seen.charAt(0).toUpperCase() + seen.slice(1);

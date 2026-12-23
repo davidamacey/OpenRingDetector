@@ -1,6 +1,6 @@
 <script lang="ts">
   import { media, type CabinEvent } from '#lib/api/client.js';
-  import { CATEGORY, headline } from '#lib/events.js';
+  import { badge, headline } from '#lib/events.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import Icon from './ui/Icon.svelte';
 
@@ -9,7 +9,7 @@
     note = '',
     withDay = false,
   }: { event: CabinEvent; note?: string; withDay?: boolean } = $props();
-  const kind = $derived(CATEGORY[event.category]);
+  const kind = $derived(badge(event));
 </script>
 
 <a

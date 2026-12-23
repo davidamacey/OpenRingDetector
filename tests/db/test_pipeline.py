@@ -239,6 +239,32 @@ def test_search_finds_words_and_looks(happen: Happen) -> None:
         assert not ev.search(db, "_", direction("zzz"), ev.EventFilter(), 10, 0.22)
 
 
+def test_search_knows_labels_names_and_alerts(happen: Happen) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        bear = happen(db, 0, clip([thing("bear")]))
+        car = happen(db, 5, clip([vehicle(subject=her.id)]))
+        crowd = happen(db, 9, clip([thing("person")]))
+
+        def ids(words: str) -> list[int]:
+            hits = ev.search(db, words, direction("zzz"), ev.EventFilter(), 10, 0.22)
+            return [e.id for e, _ in hits]
+
+        assert (ids("bears"), ids("housekeeper"), ids("people")) == (
+            [bear.id],
+            [car.id],
+            [crowd.id],
+        )
+        assert bear.alerts == ["Bear"]
+
+
+def test_a_thing_is_found_by_its_crop(happen: Happen) -> None:
+    with session_scope() as db:
+        event = happen(db, 0, clip([thing("person")]))
+        hits = ev.search(db, "ladder", direction("person"), ev.EventFilter(), 10, 0.22)
+        assert [e.id for e, _ in hits] == [event.id]
+
+
 def test_look_with_no_event(happen: Happen, pipeline: Pipeline) -> None:
     with session_scope() as db:
         her = housekeeper(db)

@@ -111,6 +111,9 @@ class Event(Row):
     starred: Mapped[bool] = mapped_column(server_default="false")
     important: Mapped[bool] = mapped_column(server_default="false")
 
+    # Names of the alerts it set off, as they were called then.
+    alerts: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+
     ring_description: Mapped[str | None]
     describe_status: Mapped[str] = mapped_column(server_default="none")  # none|pending|done|failed
     summary: Mapped[str | None]

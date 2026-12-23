@@ -90,7 +90,10 @@
             <p class="text-meta text-fg-2">
               {house.clock.when(visit.arrived_at)}
               {#if visit.departed_at}
-                to {house.clock.time(visit.departed_at)}
+                {visit.departure_reason === 'gone' || visit.departure_reason === 'timeout'
+                  ? ', last seen'
+                  : 'to'}
+                {house.clock.time(visit.departed_at)}
               {/if}
             </p>
           </div>
