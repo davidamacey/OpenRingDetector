@@ -167,6 +167,14 @@ def list_examples(uuid: UUID, db: Db) -> list[schemas.ExampleOut]:
     ]
 
 
+@router.get("/subjects/{uuid}/visit", tags=["subjects"])
+def visit_at(uuid: UUID, at: datetime, db: Db) -> schemas.VisitOut | None:
+    """The visit of the subject that was going on at this time, if there was one."""
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    visit = people.visit_at(db, subject.id, at)
+    return present.visit(visit) if visit else None
+
+
 @router.post("/subjects/{uuid}/examples", tags=["subjects"])
 def teach_subject(
     uuid: UUID, given: schemas.TeachIn, db: Db, files: Files, settings: Config

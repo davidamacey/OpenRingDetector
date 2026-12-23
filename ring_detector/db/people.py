@@ -6,7 +6,7 @@ from datetime import datetime
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import case, exists, func, select, tuple_, update
+from sqlalchemy import case, exists, func, or_, select, tuple_, update
 from sqlalchemy.orm import Session, joinedload
 
 from ring_detector.db.models import Detection, Event, Subject, SubjectExample, Visit
@@ -232,6 +232,26 @@ def visits(
             )
         )
     return list(db.scalars(query.order_by(Visit.arrived_at.desc(), Visit.id.desc()).limit(limit)))
+
+
+def visit_at(db: Session, subject_id: int, at: datetime) -> Visit | None:
+    """The visit of this subject that was going on at this time."""
+    return db.scalar(
+        select(Visit)
+        .where(
+            Visit.subject_id == subject_id,
+            Visit.arrived_at <= at,
+            or_(Visit.departed_at.is_(None), Visit.departed_at >= at),
+        )
+        .order_by(Visit.arrived_at.desc())
+        .limit(1)
+        .options(
+            joinedload(Visit.subject),
+            joinedload(Visit.camera),
+            joinedload(Visit.arrival_event),
+            joinedload(Visit.departure_event),
+        )
+    )
 
 
 def get_visit(db: Session, uuid: UUID) -> Visit | None:

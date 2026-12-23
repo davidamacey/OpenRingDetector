@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -164,6 +166,23 @@ def test_paying(client: TestClient, happen: Happen) -> None:
     assert client.delete(f"/api/visits/{visit['uuid']}").status_code == 204
     with session_scope() as db:
         assert db.query(Visit).count() == 0
+
+
+def test_a_clip_tells_the_visit_it_belongs_to(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        her = Subject(name="Alfa", kind="vehicle")
+        db.add(her)
+        db.flush()
+        arrival = happen(db, 0, clip([vehicle(subject=her.id)]))
+        url, at = f"/api/subjects/{her.uuid}/visit", arrival.occurred_at
+    visit = client.get(url, params={"at": at.isoformat()}).json()
+    assert visit["arrival_event"] == str(arrival.uuid)
+    before = (at - timedelta(minutes=1)).isoformat()
+    assert client.get(url, params={"at": before}).json() is None
+    client.patch(f"/api/visits/{visit['uuid']}", json={"departed": True})
+    later = (datetime.now(UTC) + timedelta(minutes=1)).isoformat()
+    assert client.get(url, params={"at": later}).json() is None
+    assert client.get(f"/api/subjects/{uuid4()}/visit", params={"at": later}).status_code == 404
 
 
 def test_watches(client: TestClient, happen: Happen) -> None:
