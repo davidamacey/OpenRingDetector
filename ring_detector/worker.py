@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 HOLD = timedelta(minutes=10)
 RETRY_CLIP = timedelta(seconds=15)
 MAX_CRASHES = 3
-MAX_SENDS = 6
+KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(hours=48)
 
 
@@ -334,7 +334,7 @@ class Worker:
             saved.error = error
             if error is None:
                 saved.status, saved.sent_at = "sent", now()
-            elif saved.attempts >= MAX_SENDS:
+            elif now() - saved.created_at > KEEP_SENDING:
                 saved.status = "failed"
         return True
 
