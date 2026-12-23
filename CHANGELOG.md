@@ -25,9 +25,18 @@ A rewrite. See "Upgrade from version 2" in the README.
   `ALLOWED_HOSTS`; the Setup checklist says when alerts would only work at home.
 - The "Open" link in alerts is sent only when `PUBLIC_URL` is https.
 - The Overview shows each camera's newest picture with its date and time.
+- Old clips from `ringd history` are worked through politely: one at a time with `BACKFILL_GAP_S`
+  (3 s) between calls to Ring, a growing pause for every call after HTTP 429 or repeated errors,
+  and downloads `BACKFILL_AHEAD` (2) clips ahead while one is analysed. New motion goes first and
+  never waits for that pace. `ringd history --resume` releases events that were put off; the
+  System page shows the backlog and the time it still takes.
+- Old clips in which nobody came are not sent to the vision model (`BACKFILL_DESCRIBE_QUIET`).
 
 ### Changed
 
+- What Ring's history says of each event is kept on it, so an old clip needs no call to Ring
+  before its download; Ring answered 404 to the per-event lookup (December 2026). Every Ring error
+  is kept on the event and logged once.
 - Object detector: YOLO26s (was YOLO26m on PyTorch).
 - New database schema. A version 2 database is moved to schema `v2`; vehicles must be named again.
 - Face recognition is off by default.

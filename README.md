@@ -200,6 +200,17 @@ docker compose run --rm -v "$PWD/clips:/in:ro" worker import /in/clip.mp4 --came
 command get the same `--at` time. An old date can open a visit that is closed again at once, with an
 alert, so name vehicles first only if you want that.
 
+### Analyse older clips from Ring
+
+```bash
+docker compose run --rm worker history --days 90   # read Ring's history back 90 days (at most 180)
+docker compose run --rm worker history --resume    # work on events that were put off, now
+```
+
+The worker reads the history within `HISTORY_MINUTES` and queues every event it did not have. It
+takes new motion first and the old clips one at a time, `BACKFILL_GAP_S` seconds apart, so that Ring
+is not flooded. The **System** page shows how many wait and about how long that takes.
+
 ## Alerts
 
 These are set up on first start. Switch them on or off on the **Alerts** page.
