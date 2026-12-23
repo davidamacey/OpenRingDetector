@@ -2729,6 +2729,22 @@
             "title": "Url",
             "description": "Opens this event in the web app"
           },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "words",
+                  "picture"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match",
+            "description": "Only in a search: `words` when a label, name, alert or the description says so, `picture` when it only looks similar and can be a look-alike"
+          },
           "error": {
             "anyOf": [
               {
@@ -2800,6 +2816,7 @@
           "has_poster",
           "duration_s",
           "url",
+          "match",
           "error",
           "ring_description",
           "described_by",
@@ -2953,6 +2970,22 @@
             "type": "string",
             "title": "Url",
             "description": "Opens this event in the web app"
+          },
+          "match": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "words",
+                  "picture"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match",
+            "description": "Only in a search: `words` when a label, name, alert or the description says so, `picture` when it only looks similar and can be a look-alike"
           }
         },
         "type": "object",
@@ -2974,7 +3007,8 @@
           "has_clip",
           "has_poster",
           "duration_s",
-          "url"
+          "url",
+          "match"
         ],
         "title": "EventOut"
       },

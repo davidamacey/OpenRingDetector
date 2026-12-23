@@ -347,3 +347,15 @@ def test_lists_of_visits_take_the_same_queries_for_any_number(
         arrive(names[:n], 10 * n)
     assert len(client.get("/api/overview").json()["here_now"]) == 4
     assert {path: queries(path) for path in one} == one
+
+
+def test_search_says_why_each_event_matched(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        looks = str(happen(db, 0, clip([], scene="a photo of ladder")).uuid)
+        said = happen(db, 5, clip([], scene="porch"))
+        said.summary = "Someone carries a ladder to the shed."
+        named = str(said.uuid)
+    found = client.get("/api/events", params={"q": "ladder"}).json()["items"]
+    assert [(e["uuid"], e["match"]) for e in found] == [(named, "words"), (looks, "picture")]
+    assert {e["match"] for e in client.get("/api/events").json()["items"]} == {None}
+    assert client.get(f"/api/events/{looks}").json()["match"] is None

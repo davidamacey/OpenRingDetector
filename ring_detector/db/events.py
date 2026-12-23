@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import numpy as np
@@ -26,6 +26,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 
 from ring_detector.db.models import Camera, Detection, Event, Frame, Subject
 
+Match = Literal["words", "picture"]
 SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "bus"}
 
 
@@ -192,8 +193,11 @@ def _scan_on(db: Session) -> None:
 
 def search(
     db: Session, words: str, vector: np.ndarray, f: EventFilter, limit: int, min_similarity: float
-) -> list[tuple[Event, float]]:
-    """Events that were labelled, named or described so come first, then those that look like it."""
+) -> list[tuple[Event, Match]]:
+    """Events that were labelled, named or described so come first, then those that look like it.
+
+    "words" means a label, a name, an alert or the description says so; "picture" means it only
+    looks similar, which can be a look-alike."""
     like = "%" + words.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_") + "%"
     word = words.lower()
     names = {word, SINGULAR.get(word, word.removesuffix("s"))}
@@ -211,7 +215,8 @@ def search(
     newest = newest.order_by(Event.occurred_at.desc()).limit(limit)
     # Two queries: in one OR, the branches without an index would keep it from the words' index.
     hits = [e for where in (described, otherwise) for e in db.scalars(newest.where(where))]
-    found = {e.id: (e, 1.0) for e in sorted(hits, key=lambda e: e.occurred_at, reverse=True)}
+    said = sorted(hits, key=lambda e: e.occurred_at, reverse=True)
+    found: dict[int, tuple[Event, Match]] = {e.id: (e, "words") for e in said}
     _scan_on(db)
     best: dict[int, float] = {}
     for table in (Frame, Detection):
@@ -226,8 +231,8 @@ def search(
                 best[event_id] = max(best.get(event_id, -1.0), 1 - d)
     ids = [i for i, s in best.items() if s >= min_similarity and i not in found]
     looks = select(Event).where(Event.id.in_(ids)).options(joinedload(Event.camera))
-    ranked = sorted(((e, best[e.id]) for e in db.scalars(looks)), key=lambda p: -p[1])
-    return [*found.values(), *ranked][:limit]
+    ranked = sorted(db.scalars(looks), key=lambda e: -best[e.id])
+    return [*found.values(), *((e, "picture") for e in ranked)][:limit]
 
 
 def get_event(db: Session, uuid: UUID, *, full: bool = False) -> Event | None:
