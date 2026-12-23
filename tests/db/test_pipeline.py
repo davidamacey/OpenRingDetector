@@ -400,6 +400,8 @@ def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
             sa_event.remove(get_engine(), "before_cursor_execute", note)
         db.execute(text("SET LOCAL enable_seqscan = off"))
         db.execute(text("SET LOCAL enable_sort = off"))
+        # The order must come from the index: a plan that sorts part of it is not one.
+        db.execute(text("SET LOCAL enable_incremental_sort = off"))
         plans = [
             "\n".join(db.connection().exec_driver_sql("EXPLAIN " + sql, args).scalars())
             for sql, args in asked
