@@ -11,7 +11,16 @@ from ring_detector.config import Settings
 
 # The owner's .env must not decide how a test ends.
 Settings.model_config["env_file"] = None
-for name in ("API_TOKEN", "READ_TOKEN", "NTFY_URL", "SMTP_HOST", "VLM_URL", "ANTHROPIC_API_KEY"):
+for name in (
+    "API_TOKEN",
+    "READ_TOKEN",
+    "NTFY_URL",
+    "SMTP_HOST",
+    "VLM_URL",
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "LLM_PROVIDER",
+):
     os.environ.pop(name, None)
 os.environ.update(TIMEZONE="America/New_York", PUBLIC_URL="http://ring.test")
 
