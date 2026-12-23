@@ -8,7 +8,7 @@ per call), so they are there whatever the model writes. The tool only reads.
 
 | Function | Answers |
 |---|---|
-| `house_status` | who is there now, unpaid visits, snow, the last 24 hours |
+| `house_status` | who is there now, unpaid visits, snow, today's events |
 | `find_events` | clips by words, kind and period; pictures that only look like the words are listed apart |
 | `show_event` | one clip, with its picture |
 | `list_visits` | arrivals, departures and payments; unpaid and current visits of any age |

@@ -12,10 +12,10 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import alerts, people, summaries
+from ring_detector.db import activity, alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
-from ring_detector.db.models import Detection, Watch
+from ring_detector.db.models import Detection, Event, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
 from tests.conftest import recreate_database
 
@@ -31,6 +31,29 @@ def test_one_head() -> None:
 
 def test_models_and_migrations_agree(database: None) -> None:
     command.check(ALEMBIC)
+
+
+def test_visits_kept_before_notes_get_empty_ones(database: None) -> None:
+    command.downgrade(ALEMBIC, "0105")
+    try:
+        with get_engine().begin() as conn:
+            for sql in (
+                "INSERT INTO cameras (name) VALUES ('Porch')",
+                "INSERT INTO subjects (name, kind) VALUES ('Housekeeper', 'vehicle')",
+                (
+                    "INSERT INTO visits (subject_id, camera_id, arrived_at, last_seen_at)"
+                    " SELECT s.id, c.id, now(), now() FROM subjects s, cameras c"
+                ),
+            ):
+                conn.execute(text(sql))
+        for _ in range(2):
+            command.upgrade(ALEMBIC, "head")
+            command.check(ALEMBIC)
+            with get_engine().connect() as conn:
+                assert conn.scalar(text("SELECT notes FROM visits")) == ""
+            command.downgrade(ALEMBIC, "0105")
+    finally:
+        command.upgrade(ALEMBIC, "head")
 
 
 def test_down_and_up_again(database: None) -> None:
@@ -158,18 +181,62 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     ),
     "claim": (lambda db: ev.claim_next(db, NOW, timedelta(minutes=1)), "ix_events_queue"),
     "describe": (lambda db: ev.next_to_describe(db, NOW), "ix_events_describe_queue"),
-    "notable": (lambda db: ev.notable(db, 12), "ix_events_notable"),
+    "notable": (lambda db: ev.notable(db, 12, NOW - timedelta(days=7)), "ix_events_notable"),
     "camera pictures": (lambda db: ev.latest_pictures(db), "ix_events_camera_pictured"),
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
     "visits": (lambda db: people.visits(db), "ix_visits_arrived_at_id"),
     "open visit": (lambda db: people.open_visit(db, 1), "visits_.*subject"),
+    "visits up to a time": (
+        lambda db: people.visits(db, until=NOW, paid=True),
+        "ix_visits_arrived_at_id",
+    ),
+    "visit before and after": (
+        lambda db: people.neighbour_visits(db, Visit(id=1, subject_id=1, arrived_at=NOW)),
+        "ix_visits_subject_id_arrived_at",
+    ),
+    "clips of a visit": (
+        lambda db: ev.clips_between(db, 1, 1, NOW - timedelta(hours=2), NOW, 201),
+        # A home has a camera or two, so the camera is a filter within the visit's hours.
+        "ix_events_occurred_at_id",
+    ),
+    "visits going on in a clip": (
+        lambda db: people.visits_of_at(db, [1, 2], NOW),
+        "visits_.*subject|ix_visits_arrived_at_id",
+    ),
+    "clips beside a clip": (
+        lambda db: ev.neighbours(
+            db, Event(id=1, occurred_at=NOW), NOW - timedelta(days=1), NOW + timedelta(days=1)
+        ),
+        "ix_events_occurred_at_id",
+    ),
+    "last visit of each subject": (
+        lambda db: people.last_visits(db),
+        "ix_visits_subject_id_arrived_at",
+    ),
+    "visits of each subject this week": (
+        lambda db: people.visits_by_subject(db, NOW - timedelta(days=7)),
+        "ix_visits_arrived_at_id",
+    ),
+    "not named lately": (
+        lambda db: people.unnamed(db, "vehicle", NOW - timedelta(days=30), 200),
+        "ix_events_occurred_at_id",
+    ),
+    "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),
     "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),
     "clips of a subject": (
         lambda db: people.sightings(db, 1, NOW),
         "ix_detections_subject_id_event_id",
     ),
     "visit of a time": (lambda db: people.visit_at(db, 1, NOW), "ix_visits_subject_id_arrived_at"),
-    "visit totals": (lambda db: people.visit_totals(db, 1, NOW), "visits_.*subject"),
+    "visit totals": (lambda db: people.visit_totals(db, 1, NOW, NOW), "visits_.*subject"),
+    "visits of a subject by day": (
+        lambda db: people.visits_per_day(db, 1, "America/New_York", NOW - timedelta(days=99)),
+        "ix_visits_subject_id_arrived_at",
+    ),
+    "habits of a subject": (
+        lambda db: people.visit_habits(db, 1, "America/New_York", NOW - timedelta(days=99)),
+        "ix_visits_subject_id_arrived_at",
+    ),
     "clips of a time": (
         lambda db: ev.worth_telling(db, NOW - timedelta(days=1), NOW, 120),
         "ix_events_occurred_at_id",
@@ -194,6 +261,26 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "next summary": (lambda db: summaries.next_to_write(db), "ix_summaries_queue"),
     "visits of a time": (
         lambda db: summaries.visits_between(db, NOW - timedelta(days=1), NOW),
+        "ix_visits_arrived_at_id",
+    ),
+    "last clip before a day": (
+        lambda db: ev.page(db, ev.EventFilter(until=NOW), None, 1),
+        "ix_events_occurred_at_id",
+    ),
+    "first clip after a day": (
+        lambda db: activity.clip_from(db, NOW),
+        "ix_events_occurred_at_id",
+    ),
+    "visits during a day": (
+        lambda db: activity.visits_during(db, NOW - timedelta(days=1), NOW),
+        "ix_visits_arrived_at_id",
+    ),
+    "clips by day": (
+        lambda db: activity.counts_by_day(db, "America/New_York", NOW - timedelta(days=9), NOW),
+        "ix_events_(category_)?occurred_at_id",
+    ),
+    "visits by day": (
+        lambda db: activity.visits_by_day(db, "America/New_York", NOW - timedelta(days=9), NOW),
         "ix_visits_arrived_at_id",
     ),
     "alerts by key": (
