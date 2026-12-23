@@ -426,6 +426,20 @@ def visits_of_at(db: Session, subject_ids: list[int], at: datetime) -> list[Visi
     )
 
 
+def visits_begun_in(db: Session, event: Event) -> list[Visit]:
+    """The visits whose arrival this clip showed."""
+    shown = select(Detection.subject_id).where(Detection.event_id == event.id)
+    return list(
+        db.scalars(
+            select(Visit).where(
+                Visit.subject_id.in_(shown),
+                Visit.arrived_at == event.occurred_at,
+                Visit.arrival_event_id == event.id,
+            )
+        )
+    )
+
+
 def get_visit(db: Session, uuid: UUID) -> Visit | None:
     return db.scalar(
         select(Visit)

@@ -12,7 +12,8 @@ import httpx
 
 from ring_detector.config import Settings
 
-NTFY_PRIORITY = {"default": "3", "high": "4", "urgent": "5"}
+NTFY_PRIORITY = {"low": "2", "default": "3", "high": "4", "urgent": "5"}
+MAX_ACTIONS = 3  # https://docs.ntfy.sh/publish/#action-buttons
 
 # Attachments are off (ntfy's own default), too large or over quota: the words still go.
 # https://github.com/binwiederhier/ntfy/blob/main/server/errors.go
@@ -21,6 +22,15 @@ NO_PICTURE = {400, 413, 429}
 
 class SendError(Exception):
     """The channel refused or could not be reached."""
+
+
+@dataclass(frozen=True)
+class Button:
+    """Does something without opening anything: the phone posts `body` to `url`. ntfy only."""
+
+    label: str
+    url: str
+    body: str
 
 
 @dataclass
@@ -33,6 +43,8 @@ class Message:
     action_label: str = ""
     action_url: str = ""
     picture: bytes | None = None
+    buttons: tuple[Button, ...] = ()
+    sequence: str = ""  # a later message with the same one replaces this one
 
 
 def channels(settings: Settings) -> list[str]:
@@ -65,20 +77,35 @@ def send(settings: Settings, channel: str, message: Message) -> None:
         raise SendError(f"{type(err).__name__}: {err}") from err
 
 
+def _part(value: str) -> str:
+    """Commas and semicolons separate actions, and ntfy refuses the whole message over one."""
+    return value.replace(",", "%2C").replace(";", "%3B")
+
+
+def _actions(m: Message) -> list[str]:
+    """https://docs.ntfy.sh/publish/#action-buttons"""
+    opens = []
+    if m.link.startswith("https://"):
+        label = "Open clip" if "/events/" in m.link else "Open"
+        opens.append(f"view, {label}, {_part(m.link)}")
+    acts = []
+    if m.action_url:
+        acts.append(f"view, {m.action_label.replace(',', ' ')}, {_part(m.action_url)}")
+    acts += [f"http, {b.label}, {_part(b.url)}, body={b.body}, clear=true" for b in m.buttons]
+    # A tap on the alert opens the link already, so its button is the one to leave out.
+    return (opens + acts if len(opens + acts) <= MAX_ACTIONS else acts)[:MAX_ACTIONS]
+
+
 def _ntfy(settings: Settings, m: Message) -> None:
     headers = {"Title": _header(m.title), "Priority": NTFY_PRIORITY.get(m.priority, "3")}
     if m.tags:
         headers["Tags"] = m.tags
-    actions = []
+    if m.sequence:  # https://docs.ntfy.sh/publish/#updating-notifications
+        headers["X-Sequence-ID"] = m.sequence
     # A plain http address is usually one of the home network, and a dead tap away from it.
     if m.link.startswith("https://"):
         headers["Click"] = m.link
-        actions.append(f"view, Open, {m.link}")
-    if m.action_url:
-        # Commas and semicolons separate actions, and ntfy refuses the whole message over one.
-        url = m.action_url.replace(",", "%2C").replace(";", "%3B")
-        actions.append(f"view, {m.action_label.replace(',', ' ')}, {url}")
-    if actions:
+    if actions := _actions(m):
         headers["Actions"] = _header("; ".join(actions))
     if settings.ntfy_token:
         headers["Authorization"] = f"Bearer {settings.ntfy_token.get_secret_value()}"

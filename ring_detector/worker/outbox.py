@@ -12,8 +12,8 @@ from ring_detector.db import alerts
 from ring_detector.db import events as ev
 from ring_detector.db.models import Event
 from ring_detector.db.session import session_scope
+from ring_detector.services import actions, describers, notify
 from ring_detector.services import describe as desc
-from ring_detector.services import describers, notify
 from ring_detector.services.analysis import Analyzer
 from ring_detector.services.timing import Stopwatch
 from ring_detector.worker.base import Base
@@ -110,6 +110,8 @@ class Outbox(Base):
             row.action_label,
             row.action_url,
             picture,
+            actions.buttons(self._settings, row.buttons, self._now()),
+            str(row.replaces or row.uuid),
         )
         error = None
         try:

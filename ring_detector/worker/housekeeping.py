@@ -10,9 +10,10 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ring_detector.db import actions, people
 from ring_detector.db import events as ev
-from ring_detector.db import people
 from ring_detector.db.session import session_scope
+from ring_detector.services import health
 from ring_detector.services.visits import Look
 from ring_detector.vision import onnx
 from ring_detector.worker.ring_link import RingLink
@@ -65,6 +66,9 @@ class Housekeeping(RingLink):
             local = self._now().astimezone(self._settings.tz)
             if self._settings.digest_hour is not None and local.hour == self._settings.digest_hour:
                 self._pipeline.digest(db, self._now())
+            actions.prune(db, self._now())
+            read = self._connected.is_set() and not self._behind
+            health.look_around(db, self._pipeline, self._settings, self._now(), ring_is_read=read)
         with session_scope() as db:
             freed = self._retain(db)
         if freed:

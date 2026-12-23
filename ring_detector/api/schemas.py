@@ -383,6 +383,10 @@ class WatchTryHit(BaseModel):
     event: EventOut
 
 
+class ActionOut(BaseModel):
+    done: Literal["paid", "snooze"]
+
+
 class NotificationOut(Out):
     uuid: UUID
     created_at: datetime

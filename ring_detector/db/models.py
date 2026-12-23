@@ -338,6 +338,7 @@ class Watch(Row):
     enabled: Mapped[bool] = mapped_column(server_default="true")
     scene_on: Mapped[bool] = mapped_column(server_default="false")
     last_fired_at: Mapped[datetime | None]
+    snoozed_until: Mapped[datetime | None]  # its alerts are not sent until then
 
 
 class Notification(Row):
@@ -365,6 +366,17 @@ class Notification(Row):
     sent_at: Mapped[datetime | None]
     error: Mapped[str | None]
     replaces: Mapped[uuidlib.UUID | None]  # the notification this one updates
+    # What can be done from the alert, "paid:<visit uuid>"; signed only as it is sent.
+    buttons: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+
+
+class ActionToken(Row):
+    """An alert's button that was used; its `uuid` is the id in the signed token."""
+
+    __tablename__ = "action_tokens"
+    __table_args__ = (Index("ix_action_tokens_expires_at", "expires_at"),)
+
+    expires_at: Mapped[datetime]
 
 
 class WorkerState(Base):

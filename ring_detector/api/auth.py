@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, Header, HTTPException, Request
 
 from ring_detector.config import Settings, get_settings
+from ring_detector.services import actions
 
 COOKIE = "ring_session"
 SAFE = {"GET", "HEAD"}
@@ -66,8 +67,8 @@ def same_origin(request: Request, settings: Annotated[Settings, Depends(get_sett
     from a program, not a page. OWASP CSRF Prevention Cheat Sheet, "Fetch Metadata headers" and
     "Using Standard Headers to Verify Origin".
     """
-    if request.method in SAFE:
-        return
+    if request.method in SAFE or request.url.path == actions.PATH:
+        return  # an alert's button carries its own signed token, not the owner's sign-in
     site = request.headers.get("sec-fetch-site")
     origin = request.headers.get("origin")
     if site is not None:

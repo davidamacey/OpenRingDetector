@@ -17,7 +17,7 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
 from ring_detector.services import describe as desc
-from ring_detector.services import describers, notify, past_visits
+from ring_detector.services import describers, notify, past_visits, wording
 from ring_detector.services.analysis import WILD, Analysis
 from ring_detector.services.days import now
 from ring_detector.services.storage import Archive
@@ -29,6 +29,7 @@ from ring_detector.vision.frames import contact_sheet, encode_jpeg
 log = logging.getLogger(__name__)
 
 IMPORTANT = {"incident", "wildlife", "known"}
+REPLACEABLE = timedelta(minutes=30)  # an older alert has been read
 FRAME_WIDTH = 1280
 SCENE_CONTRAST = [
     "a photo of a porch and a driveway",
@@ -252,13 +253,14 @@ class Pipeline:
         self._queue(
             db,
             f"visit:{visit.uuid}:departed",
-            title=f"{subject.name} {guess}",
+            title=f"{subject.name} {guess} {visit.camera.name}",
             body=body,
             priority="high",
             tags="moneybag" if owed else "wave",
             link=self._link("visits"),
             action_label="Pay" if subject.pay_url and owed else "",
             action_url=subject.pay_url if owed else "",
+            buttons=[f"paid:{visit.uuid}"] if owed else [],
             event=event,
         )
 
@@ -277,8 +279,8 @@ class Pipeline:
         self._queue(
             db,
             f"visit:{visit.uuid}:arrived",
-            title=f"{subject.name} arrived",
-            body=f"{visit.camera.name}, {self._clock(visit.arrived_at)}",
+            title=f"{subject.name} arrived at {visit.camera.name}",
+            body=self._said(event.labels if event else {}, visit.arrived_at),
             priority="high",
             tags="white_check_mark",
             link=self._event_link(event),
@@ -315,6 +317,7 @@ class Pipeline:
                 link=self._link("visits"),
                 action_label="Pay" if subject.pay_url else "",
                 action_url=subject.pay_url,
+                buttons=[f"paid:{visit.uuid}"],
             )
 
     # --- Watches ---
@@ -347,7 +350,7 @@ class Pipeline:
             else:
                 continue  # incidents come from the description, the doorbell from the push
             if hit:
-                fired |= self.fire(db, watch, event, watch.name, self._what(event))
+                fired |= self.fire(db, watch, event, watch.name, self.what(event))
         return fired
 
     def fire(
@@ -369,25 +372,27 @@ class Pipeline:
             return False
         watch.last_fired_at = max(last or event.occurred_at, event.occurred_at)
         event.alerts = list(dict.fromkeys([*(event.alerts or []), watch.name]))
-        if not self._stale(event.occurred_at):
+        snoozed = not always and watch.snoozed_until and now() < watch.snoozed_until
+        if not snoozed and not self._stale(event.occurred_at):
             self._queue(
                 db,
                 f"event:{event.uuid}:watch:{watch.uuid}",
-                title=title,
+                title=f"{title} at {event.camera.name}",
                 body=body,
                 priority=priority or watch.priority,
                 tags=TAGS.get(watch.label, "warning" if watch.priority == "urgent" else "camera"),
                 link=self._event_link(event),
                 event=event,
                 only=watch.channels,
+                buttons=[] if always else [f"snooze:{watch.uuid}"],
             )
         return True
 
     def ding(self, db: Session, event: Event) -> None:
         for watch in alerts.watches(db, enabled_only=True):
             if watch.kind == "ding":
-                where = f"{event.camera.name}, {self._clock(event.occurred_at)}"
-                self.fire(db, watch, event, "Doorbell", where)
+                rang = f"Someone rang at {self._clock(event.occurred_at)}."
+                self.fire(db, watch, event, "Doorbell", rang)
 
     # --- Descriptions ---
 
@@ -418,6 +423,8 @@ class Pipeline:
             stages = {**done.get("stages_ms", {}), "describe": round(took_ms, 1)}
             event.processing = {**done, "stages_ms": stages}
         event.incident, event.describe_status = text.incident, "done"
+        if event.summary:
+            self._replace_alerts(db, event, event.summary)  # before an incident adds its own
         if text.incident == "none":
             if event.category == "incident":
                 known = bool(ev.subject_names(db, [event.id]))
@@ -437,12 +444,65 @@ class Pipeline:
                     always=sure,  # a "possible" just before must not silence it
                 )
 
+    def _replace_alerts(self, db: Session, event: Event, summary: str) -> None:
+        """The description takes the place of the alerts just sent about the clip, quietly.
+
+        ntfy only: a second email would help nobody."""
+        names = set(event.alerts or [])
+        keys = [
+            f"event:{event.uuid}:watch:{w.uuid}:ntfy" for w in alerts.watches(db) if w.name in names
+        ]
+        keys += [f"visit:{v.uuid}:arrived:ntfy" for v in people.visits_begun_in(db, event)]
+        updates = []
+        for row in alerts.by_keys(db, keys, now() - REPLACEABLE) if keys else []:
+            if row.status == "failed":
+                continue
+            if row.status == "pending":
+                row.body = summary
+                if not row.attempts:
+                    continue  # it has not left yet
+            updates.append(
+                {
+                    "channel": row.channel,
+                    "dedupe_key": f"{row.dedupe_key}:described",
+                    "event_id": event.id,
+                    "title": row.title,
+                    "body": summary,
+                    "priority": "low",
+                    "tags": row.tags,
+                    "link": row.link,
+                    "action_label": row.action_label,
+                    "action_url": row.action_url,
+                    "buttons": row.buttons,
+                    "replaces": row.uuid,
+                }
+            )
+        alerts.enqueue(db, updates)
+
+    # --- Trouble ---
+
+    def health(self, db: Session, key: str, problem: tuple[str, str] | None) -> None:
+        """A problem (title and body) is told when it starts, and forgotten when it is over."""
+        name = f"health:{key}"
+        state = alerts.get_state(db, name)
+        since = state.value.get("since") if state else None
+        if problem is None:
+            if since:
+                alerts.set_state(db, name, {})
+        elif not since:
+            since = now().isoformat()
+            alerts.set_state(db, name, {"since": since})
+            self._alarm(db, f"{name}:{since}", *problem)
+
     def trouble(self, db: Session, title: str, body: str) -> None:
         """Once a day while it lasts: nobody looks at the System page of a quiet house."""
         day = now().astimezone(self._settings.tz)
+        self._alarm(db, f"trouble:{title}:{day:%Y%m%d}", title, body)
+
+    def _alarm(self, db: Session, key: str, title: str, body: str) -> None:
         self._queue(
             db,
-            f"trouble:{title}:{day:%Y%m%d}",
+            key,
             title=title,
             body=body,
             priority="high",
@@ -504,8 +564,11 @@ class Pipeline:
             log.warning("No notification channel for: %s", message.get("title"))
         alerts.enqueue(db, rows)
 
-    def _what(self, event: Event) -> str:
-        return f"{event.camera.name}, {self._clock(event.occurred_at)}"
+    def what(self, event: Event) -> str:
+        return self._said(event.labels, event.occurred_at)
+
+    def _said(self, labels: dict[str, int], at: datetime) -> str:
+        return ", ".join(filter(None, [wording.seen(labels), self._clock(at)]))
 
     def _clock(self, at: datetime) -> str:
         return at.astimezone(self._settings.tz).strftime("%-I:%M %p")
