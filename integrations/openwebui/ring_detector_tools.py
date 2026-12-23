@@ -1,0 +1,285 @@
+"""
+title: Ring Detector
+description: Ask who came to the house, when the housekeeper left, what animals passed and what the camera sees.
+version: 1.0.0
+"""
+
+# An Open WebUI workspace tool:
+# https://docs.openwebui.com/features/extensibility/plugin/tools/
+# It runs inside Open WebUI, so it imports only what Open WebUI ships. It only reads.
+
+import base64
+import re
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+import httpx
+from pydantic import BaseModel, Field
+
+CATEGORIES = ("incident", "wildlife", "known", "person", "vehicle", "animal", "quiet")
+
+
+class _ToolError(Exception):
+    """A problem to tell the user, in one sentence."""
+
+
+class Tools:
+    class Valves(BaseModel):
+        base_url: str = Field(
+            "http://ring-detector-api:8000",
+            description="Ring Detector API as Open WebUI reaches it",
+        )
+        api_key: str = Field("", description="Ring Detector READ_TOKEN (empty when it has none)")
+        timeout_s: int = Field(30, description="Seconds to wait for one request")
+
+    def __init__(self):
+        self.valves = self.Valves()
+
+    async def house_status(self, __event_emitter__=None) -> str:
+        """
+        What is going on at the vacation house right now: who is there, unpaid visits, snow, the last 24 hours and
+        the latest notable events.
+        """
+
+        async def work(api):
+            view = await api.json("/api/overview")
+            lines = [f"It is {api.when(datetime.now(UTC))} at the house."]
+            here = [f"{v['subject']} (since {api.when(v['arrived_at'])})" for v in view["here_now"]]
+            lines.append("There now: " + (", ".join(here) or "nobody known") + ".")
+            if view["scenes"]:
+                lines.append("True now: " + ", ".join(view["scenes"]) + ".")
+            for visit in view["to_pay"]:
+                lines.append("Not paid yet: " + _visit(api, visit))
+            counts = [f"{n} {c}" for c, n in view["last_24_hours"].items()]
+            lines.append("Events in the last 24 hours: " + (", ".join(counts) or "none") + ".")
+            if view["last_event_at"]:
+                lines.append(f"Last motion: {api.when(view['last_event_at'])}.")
+            if view["notable"]:
+                lines.append("Latest notable events:")
+                lines += [_event(api, e) for e in view["notable"][:6]]
+            return "\n".join(lines)
+
+        return await self._run("Looking at the house", work, __event_emitter__)
+
+    async def find_events(
+        self,
+        query: str = "",
+        category: str = "",
+        days: int = 7,
+        limit: int = 10,
+        __event_emitter__=None,
+    ) -> str:
+        """
+        Find camera events at the vacation house, for example bears, a delivery van, or everything today.
+        :param query: What to look for, in a few English words ("bear", "red car", "ladder"). Empty lists the newest.
+        :param category: Optional, one of: incident, wildlife, known, person, vehicle, animal, quiet.
+        :param days: How many days to look back, 1 to 365.
+        :param limit: How many events, 1 to 30.
+        """
+
+        async def work(api):
+            if category and category not in CATEGORIES:
+                raise _ToolError("The category must be one of: " + ", ".join(CATEGORIES) + ".")
+            back = min(max(int(days), 1), 365)
+            params = {
+                "from": (datetime.now(UTC) - timedelta(days=back)).isoformat(),
+                "limit": min(max(int(limit), 1), 30),
+            }
+            if query.strip():
+                params["q"] = query.strip()[:200]
+            if category:
+                params["category"] = category
+            events = (await api.json("/api/events", params))["items"]
+            if not events:
+                return f"No matching events in the last {back} days."
+            order = "best match first" if query.strip() else "newest first"
+            return "\n".join([f"{len(events)} events, {order}:", *(_event(api, e) for e in events)])
+
+        return await self._run("Searching the camera events", work, __event_emitter__)
+
+    async def show_event(self, event_id: str, __event_emitter__=None):
+        """
+        Show one camera event with its picture and details.
+        :param event_id: The id of the event, as find_events or house_status gave it.
+        """
+
+        async def work(api):
+            event = await api.json(f"/api/events/{_uuid(event_id)}")
+            plates = {
+                d["plate"] for f in event["frames"] for d in f["detections"] if d.get("plate")
+            }
+            text = _event(api, event)
+            if plates:
+                text += "\nLicence plates read: " + ", ".join(sorted(plates))
+            if event.get("incident") in ("possible", "likely"):
+                text += f"\nAccident or damage: {event['incident']}."
+            if not event["has_poster"]:
+                return text
+            picture = await api.picture(f"/api/events/{event['uuid']}/poster", {"w": 1024})
+            return [text, picture] if picture else text
+
+        return await self._run("Opening the event", work, __event_emitter__)
+
+    async def list_visits(
+        self, who: str = "", days: int = 30, unpaid_only: bool = False, __event_emitter__=None
+    ) -> str:
+        """
+        When known people and vehicles, such as the housekeeper, arrived and left, how long they stayed, and whether
+        they were paid.
+        :param who: Part of the name, for example "housekeeper". Empty means everybody.
+        :param days: How many days to look back, 1 to 365.
+        :param unpaid_only: Only visits that still have to be paid.
+        """
+
+        async def work(api):
+            back = min(max(int(days), 1), 365)
+            start = datetime.now(UTC) - timedelta(days=back)
+            params = {"from": start.isoformat(), "limit": 100, "unpaid": unpaid_only}
+            if who.strip():
+                subjects = await api.json("/api/subjects")
+                matches = [s for s in subjects if who.strip().lower() in s["name"].lower()]
+                if not matches:
+                    known = ", ".join(s["name"] for s in subjects) or "nobody yet"
+                    return f'Nobody called "{_clean(who, 60)}" is known. Known: {known}.'
+                visits = []
+                for subject in matches[:5]:
+                    page = await api.json("/api/visits", params | {"subject": subject["uuid"]})
+                    visits += page["items"]
+            else:
+                visits = (await api.json("/api/visits", params))["items"]
+            if not visits:
+                return f"No {'unpaid ' if unpaid_only else ''}visits in the last {back} days."
+            return "\n".join(f"- {_visit(api, v)}" for v in visits)
+
+        return await self._run("Reading the visits", work, __event_emitter__)
+
+    async def show_camera(self, camera: str = "", __event_emitter__=None):
+        """
+        Show the last picture taken on request by a camera at the house. It may be old: the text says when it was taken.
+        :param camera: Part of the camera's name. Empty means the first camera.
+        """
+
+        async def work(api):
+            cameras = await api.json("/api/cameras")
+            wanted = [c for c in cameras if camera.strip().lower() in c["name"].lower()]
+            if not wanted:
+                names = ", ".join(c["name"] for c in cameras) or "none"
+                return f"No such camera. Cameras: {names}."
+            chosen = wanted[0]
+            if not chosen["snapshot_at"]:
+                return (
+                    f"No picture was requested from {chosen['name']} yet. "
+                    f"Open {api.web} and press Look now, or ask for the newest event."
+                )
+            text = f"{chosen['name']}, picture taken {api.when(chosen['snapshot_at'])}."
+            picture = await api.picture(f"/api/cameras/{chosen['uuid']}/snapshot")
+            return [text, picture] if picture else text
+
+        return await self._run("Fetching the picture", work, __event_emitter__)
+
+    async def _run(self, status, work, emitter):
+        await _emit(emitter, status, done=False)
+        try:
+            async with _Api(self.valves) as api:
+                result = await work(api)
+        except _ToolError as err:
+            result = str(err)
+        await _emit(emitter, "Done", done=True)
+        return result
+
+
+class _Api:
+    def __init__(self, valves):
+        headers = {"Authorization": f"Bearer {valves.api_key}"} if valves.api_key else {}
+        self._client = httpx.AsyncClient(
+            base_url=valves.base_url.rstrip("/"), headers=headers, timeout=valves.timeout_s
+        )
+        self.web = ""
+        self._zone = UTC
+
+    async def __aenter__(self):
+        try:
+            system = await self.json("/api/system")
+        except BaseException:
+            await self._client.aclose()
+            raise
+        self.web = system["public_url"]
+        self._zone = ZoneInfo(system["timezone"])
+        return self
+
+    async def __aexit__(self, *_):
+        await self._client.aclose()
+
+    async def _get(self, path, params=None):
+        try:
+            response = await self._client.get(path, params=params)
+        except httpx.HTTPError as err:
+            raise _ToolError("Ring Detector cannot be reached. Is it running?") from err
+        if response.status_code == 401:
+            raise _ToolError("Ring Detector refused the token: check api_key in the tool settings.")
+        if response.status_code == 404:
+            raise _ToolError("That does not exist, or its picture is no longer stored.")
+        if response.is_error:
+            raise _ToolError(f"Ring Detector answered with an error ({response.status_code}).")
+        return response
+
+    async def json(self, path, params=None):
+        return (await self._get(path, params)).json()
+
+    async def picture(self, path, params=None):
+        """A data URI, which Open WebUI shows to the user and to a model that can see."""
+        try:
+            response = await self._get(path, params)
+        except _ToolError:
+            return None
+        return "data:image/jpeg;base64," + base64.b64encode(response.content).decode()
+
+    def when(self, at):
+        at = datetime.fromisoformat(at) if isinstance(at, str) else at
+        return at.astimezone(self._zone).strftime("%a %b %d %Y, %I:%M %p").replace(", 0", ", ")
+
+
+def _uuid(value):
+    try:
+        return str(UUID(value.strip()))
+    except (ValueError, AttributeError) as err:
+        raise _ToolError(
+            "That is not an event id. Use find_events to get the id of an event."
+        ) from err
+
+
+def _clean(text, limit):
+    """One line without Markdown that could fake a link or a heading."""
+    return re.sub(r"[\s\[\]<>`#|*]+", " ", text or "").strip()[:limit]
+
+
+def _event(api, event):
+    seen = ", ".join(f"{n} {label}" for label, n in event["labels"].items())
+    parts = [", ".join(event["subjects"]), ", ".join(event["alerts"]), seen]
+    what = "; ".join(p for p in parts if p) or "motion only"
+    line = f"- {api.when(event['occurred_at'])}, {event['camera']}: {what}."
+    if event["summary"]:
+        line += f" {_clean(event['summary'], 300)}"
+    return f"{line} [Open]({event['url']}) (id {event['uuid']})"
+
+
+def _visit(api, visit):
+    text = f"{visit['subject']} arrived {api.when(visit['arrived_at'])}"
+    if visit["departed_at"]:
+        seen = visit["departure_reason"] in ("gone", "timeout")
+        text += f", {'last seen' if seen else 'left'} {api.when(visit['departed_at'])}"
+        text += f" ({visit['minutes']} minutes)"
+    else:
+        text += ", still there"
+    amount = f" ${visit['amount']}" if visit["amount"] else ""
+    if visit["paid_at"]:
+        text += f"; paid{amount} {api.when(visit['paid_at'])}"
+    elif visit["payment_due"]:
+        text += f"; not paid yet{amount}"
+    return text + "."
+
+
+async def _emit(emitter, description, *, done):
+    if emitter:
+        await emitter({"type": "status", "data": {"description": description, "done": done}})

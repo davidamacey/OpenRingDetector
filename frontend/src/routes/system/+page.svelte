@@ -19,8 +19,8 @@
     JSON.stringify(
       {
         base_url: 'http://ring-detector-api:8000',
-        api_token: 'the READ_TOKEN from .env',
-        timeout_seconds: 30,
+        api_key: 'the READ_TOKEN from .env',
+        timeout_s: 30,
       },
       null,
       2

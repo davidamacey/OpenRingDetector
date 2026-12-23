@@ -1,0 +1,1 @@
+{"base_url": "http://ring-detector-api:8000", "api_key": "${RING_DETECTOR_READ_TOKEN}", "timeout_s": 30}

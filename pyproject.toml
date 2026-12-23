@@ -49,6 +49,8 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S"]
+# Open WebUI reads the parameter descriptions from these docstrings, one line each.
+"integrations/openwebui/ring_detector_tools.py" = ["E501"]
 
 [tool.mypy]
 python_version = "3.12"
@@ -63,5 +65,5 @@ module = "ring_detector.api.present"
 disable_error_code = ["arg-type"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "integrations"]
+testpaths = ["tests"]
 markers = ["models: needs the ONNX files in models/", "db: needs PostgreSQL with pgvector at DB_HOST, DB_PORT"]

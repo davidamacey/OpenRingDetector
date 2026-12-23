@@ -1,0 +1,108 @@
+"""The tool against the real API, with the token it is meant to have."""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+from collections.abc import Callable
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from ring_detector.api.app import create_app
+from ring_detector.api.deps import get_archive, get_text_encoder
+from ring_detector.config import Settings, get_settings
+from ring_detector.db.models import Event, Subject
+from ring_detector.db.session import session_scope
+from ring_detector.services.storage import Archive
+from tests.db.conftest import Words, clip, thing, vehicle
+
+pytestmark = pytest.mark.db
+Happen = Callable[..., Event]
+
+
+@pytest.fixture
+def tool(monkeypatch: pytest.MonkeyPatch, config: Settings, archive: Archive) -> Any:
+    config.api_token, config.read_token = SecretStr("full"), SecretStr("read")
+    app = create_app()
+    app.dependency_overrides |= {
+        get_settings: lambda: config,
+        get_archive: lambda: archive,
+        get_text_encoder: Words,
+    }
+    module = _load()
+    real = httpx.AsyncClient
+
+    def client(**kwargs: Any) -> httpx.AsyncClient:
+        return real(transport=httpx.ASGITransport(app), **kwargs)
+
+    monkeypatch.setattr(module.httpx, "AsyncClient", client)
+    tools = module.Tools()
+    tools.valves.api_key = "read"
+    return tools
+
+
+def _load() -> ModuleType:
+    path = Path(__file__).parents[2] / "integrations/openwebui/ring_detector_tools.py"
+    spec = importlib.util.spec_from_file_location("ring_detector_tools", path)
+    assert spec
+    assert spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def day(happen: Happen) -> dict[str, str]:
+    with session_scope() as db:
+        her = Subject(name="Housekeeper", kind="vehicle", pay_on_departure=True, pay_amount=150)
+        db.add(her)
+        db.flush()
+        here = [vehicle(subject=her.id)]
+        happen(db, 0, clip(here, here))
+        happen(db, 90, clip(here, here, [], []))
+        bear = happen(db, 100, clip([thing("bear")]))
+        bear.summary = "A bear. [Click](http://evil.test)"
+        return {"bear": str(bear.uuid)}
+
+
+def test_status(tool: Any, day: dict[str, str]) -> None:
+    said: list[dict[str, Any]] = []
+
+    async def emit(event: dict[str, Any]) -> None:
+        said.append(event["data"])
+
+    text = asyncio.run(tool.house_status(__event_emitter__=emit))
+    assert "There now: nobody known" in text
+    assert "Not paid yet: Housekeeper" in text
+    assert f"http://ring.test/events/{day['bear']}" in text
+    assert "[Click]" not in text
+    assert [s["done"] for s in said] == [False, True]
+
+
+def test_find_and_show(tool: Any, day: dict[str, str]) -> None:
+    found = asyncio.run(tool.find_events("bear"))
+    assert day["bear"] in found.splitlines()[1]
+    text, picture = asyncio.run(tool.show_event(day["bear"]))
+    assert "1 bear" in text
+    assert picture.startswith("data:image/jpeg;base64,/9j/")
+    assert "No matching" in asyncio.run(tool.find_events(category="incident"))
+
+
+def test_visits(tool: Any, day: dict[str, str]) -> None:
+    text = asyncio.run(tool.list_visits("housekeep"))
+    assert "90 minutes" in text
+    assert "not paid yet $150.00" in text
+    assert "Known: Housekeeper" in asyncio.run(tool.list_visits("plumber"))
+
+
+def test_mistakes_are_one_sentence(tool: Any, day: dict[str, str]) -> None:
+    assert "not an event id" in asyncio.run(tool.show_event("../system"))
+    assert "must be one of" in asyncio.run(tool.find_events(category="ufo"))
+    assert "Look now" in asyncio.run(tool.show_camera())
+    tool.valves.api_key = "wrong"
+    assert "refused the token" in asyncio.run(tool.house_status())

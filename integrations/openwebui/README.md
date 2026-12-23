@@ -1,0 +1,33 @@
+# Open WebUI tool
+
+Lets a model in Open WebUI answer questions such as "was the housekeeper there this week, and did I
+pay?", "any bears lately?" or "what does the driveway look like?". Every event comes with a link that
+opens it in the app. The tool only reads.
+
+| Function | Answers |
+|---|---|
+| `house_status` | who is there now, unpaid visits, snow, the last 24 hours |
+| `find_events` | clips by words, kind and period |
+| `show_event` | one clip, with its picture |
+| `list_visits` | arrivals, departures and payments |
+| `show_camera` | the last requested picture |
+
+## Set up
+
+1. In `.env` of this project:
+
+   ```bash
+   COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml
+   OPENWEBUI_NETWORK=<the Docker network of your Open WebUI container>
+   API_TOKEN=<openssl rand -hex 24>
+   READ_TOKEN=<openssl rand -hex 24>
+   PUBLIC_URL=<the address you open the app at; the links use it>
+   ```
+
+   `docker network ls` lists the networks. Then run `docker compose up -d`.
+2. In Open WebUI, go to Workspace, Tools, the plus button, and paste `ring_detector_tools.py`.
+3. Open the tool's settings (the gear) and set `api_key` to the `READ_TOKEN`.
+4. Switch the tool on for a model, or in a chat.
+
+In a setup that installs tools from files, copy `ring_detector_tools.py` and
+`ring_detector_tools.valves.json` and provide `RING_DETECTOR_READ_TOKEN`.
