@@ -12,6 +12,7 @@ from sqlalchemy import (
     ColumnElement,
     Select,
     and_,
+    delete,
     exists,
     func,
     literal_column,
@@ -122,6 +123,25 @@ def next_to_describe(db: Session, now: datetime) -> Event | None:
         event.attempts += 1
         event.next_try_at = now + timedelta(minutes=min(5 * 2**event.attempts, 240))
     return event
+
+
+def show_picture(
+    db: Session, event_id: int, path: str, width: int, height: int, embedding: np.ndarray
+) -> int:
+    """Makes a picture the event's poster before its analysis."""
+    frame = Frame(
+        event_id=event_id, t_s=0.0, path=path, width=width, height=height, embedding=embedding
+    )
+    db.add(frame)
+    db.flush()
+    db.execute(update(Event).where(Event.id == event_id).values(poster_frame_id=frame.id))
+    return frame.id
+
+
+def drop_frames(db: Session, event_id: int) -> list[str]:
+    """Removes the frames of an event that is not analysed yet, and says their files."""
+    paths = db.scalars(delete(Frame).where(Frame.event_id == event_id).returning(Frame.path))
+    return [p for p in paths if p]
 
 
 @dataclass

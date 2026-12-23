@@ -17,7 +17,7 @@ from ring_doorbell import Auth, Ring, RingError, RingEventListener
 
 from ring_detector import ring_client
 from ring_detector.config import Settings
-from ring_detector.ring_client import RingAccount, sign_in
+from ring_detector.ring_client import RingAccount, RingRecording, sign_in
 
 T0 = datetime(2026, 1, 10, 14, 0, tzinfo=UTC)
 
@@ -117,6 +117,39 @@ def test_a_clip_over_the_size_limit_is_not_kept(
     with pytest.raises(RingError):
         asyncio.run(account.clip(1, 7, tmp_path / "7.mp4"))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_history_says_whether_a_recording_is_ready(
+    account: RingAccount, device: Device, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = {
+        7: {"id": 7, "recording": {"status": "ready"}, "snapshot_url": "https://cdn.test/7.jpg"},
+        6: {"id": 6, "recording": {"status": "processing"}, "snapshot_url": ""},
+        5: {"id": 5, "recording": None},
+    }
+
+    async def history(*, older_than: int, limit: int, **_: Any) -> list[dict[str, Any]]:
+        return [r for i, r in sorted(rows.items(), reverse=True) if i < older_than][:limit]
+
+    monkeypatch.setattr(device, "async_history", history)
+    assert asyncio.run(account.recording(1, 7)) == RingRecording("ready", "https://cdn.test/7.jpg")
+    assert asyncio.run(account.recording(1, 6)) == RingRecording("processing", None)
+    assert asyncio.run(account.recording(1, 5)) == RingRecording(None, None)
+    assert asyncio.run(account.recording(1, 4)) is None  # not in the history yet
+
+
+def test_ring_s_picture_of_an_event_is_saved(
+    account: RingAccount, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _cdn(monkeypatch, lambda _: httpx.Response(200, content=b"jpg"))
+    assert asyncio.run(account.picture("https://cdn.test/7.jpg", tmp_path / "7.jpg"))
+    assert (tmp_path / "7.jpg").read_bytes() == b"jpg"
+    _cdn(monkeypatch, lambda _: httpx.Response(404))
+    assert not asyncio.run(account.picture("https://cdn.test/8.jpg", tmp_path / "8.jpg"))
+    _cdn(monkeypatch, lambda _: httpx.Response(403))
+    with pytest.raises(RingError):
+        asyncio.run(account.picture("https://cdn.test/8.jpg", tmp_path / "8.jpg"))
+    assert not (tmp_path / "8.jpg").exists()
 
 
 def _connected(account: RingAccount, monkeypatch: pytest.MonkeyPatch) -> Auth:

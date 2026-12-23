@@ -12,6 +12,7 @@ import os
 import signal
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from typing import Any
 
 from ring_doorbell import RingError
@@ -21,10 +22,10 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Event
 from ring_detector.db.session import session_scope
-from ring_detector.ring_client import NotSignedIn, RingAccount, RingMoment
+from ring_detector.ring_client import READY, NotSignedIn, RingAccount, RingMoment
 from ring_detector.services import describe as desc
 from ring_detector.services import notify
-from ring_detector.services.analysis import Analysis, Analyzer
+from ring_detector.services.analysis import Analysis, Analyzer, Known
 from ring_detector.services.pipeline import Pipeline, apply_retention
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Look
@@ -42,6 +43,8 @@ MAX_DESCRIPTIONS = 8  # over half a day
 DESCRIBER_REST = timedelta(seconds=60)
 KEEP_SENDING = timedelta(hours=24)
 FIRST_LOOK_BACK = timedelta(days=14)  # a new install shows the last two weeks; old news is not sent
+PREPARING = timedelta(hours=1)  # the longest wait while Ring says it prepares a clip
+RING_PICTURE = "ring.jpg"
 HISTORY_OVERLAP = timedelta(hours=1)
 
 
@@ -271,40 +274,78 @@ class Worker:
             return ev.claim_next(db, now(), HOLD)
 
     async def _fetch(self, event: Event) -> bool:
-        """Saves the clip. Ring needs up to a minute or two after the motion to prepare it."""
+        """Saves the clip, or ends the event on a picture when no clip comes.
+
+        Ring prepares a clip for a while after the motion; its history says when it is ready.
+        """
         ring_id, ring_event = event.camera.ring_id, event.ring_event_id
         if ring_id is None or ring_event is None:
             raise ClipError("this event has no recording")
-        give_up = event.occurred_at + timedelta(minutes=self._settings.clip_wait_minutes)
-        why = "Ring has none"
+        wait, why = timedelta(minutes=self._settings.clip_wait_minutes), "Ring has none"
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=5)
-            if self._account.has_recordings(ring_id):
+            found = await self._account.recording(ring_id, ring_event)
+            if found and found.picture_url and event.poster_frame_id is None:
+                await self._ring_picture(event, found.picture_url)
+            if not self._account.has_recordings(ring_id):
+                wait, why = timedelta(0), "no Ring subscription"
+            elif found and found.status == READY:
                 path = self._archive.clip(event.camera.name, event.occurred_at, event.uuid)
                 size = await self._account.clip(ring_id, ring_event, self._archive.path(path))
                 if size:
                     await asyncio.to_thread(self._clip_saved, event, path, size)
                     return True
-            else:
-                give_up, why = now(), "no Ring subscription"
+            elif found and found.status:
+                wait, why = PREPARING, f"Ring was still preparing it ({found.status})"
         except (RingError, OSError) as err:  # OSError: no connection yet, or a full disk
             # That says nothing about the clip, so it waits. The claim ends in ten minutes.
             if now() - event.created_at > KEEP_FETCHING:
                 raise ClipError(f"no recording: {err or 'not connected to Ring'}") from err
-            if now() < give_up or not self._connected.is_set():
+            if now() < event.occurred_at + wait or not self._connected.is_set():
                 await asyncio.to_thread(self._retry_later, event)
             return False
-        if now() < give_up or event.attempts < 4:
+        if now() < event.occurred_at + wait:
             await asyncio.to_thread(self._retry_later, event)
             return False
-        if now() - event.occurred_at < timedelta(minutes=self._settings.clip_wait_minutes + 5):
+        await self._picture_only(event, ring_id, why)
+        return False
+
+    async def _ring_picture(self, event: Event, url: str) -> None:
+        """Ring's own picture of the event, shown until the clip is analysed."""
+        path = self._picture_path(event)
+        try:
+            saved = await self._account.picture(url, self._archive.path(path))
+        except RingError as err:
+            log.warning("No picture of event %s from Ring: %s", event.uuid, err)
+            return
+        if saved:
+            event.poster_frame_id = await asyncio.to_thread(self._show_picture, event, path)
+
+    def _picture_path(self, event: Event) -> str:
+        return str(
+            PurePosixPath(self._archive.frame(event.occurred_at, event.uuid, 0)).parent
+            / RING_PICTURE
+        )
+
+    def _show_picture(self, event: Event, path: str) -> int:
+        # The frame needs its vector; matching waits for the full analysis.
+        [seen] = self._analyzer.snapshot(self._archive.path(path), Known()).frames
+        height, width = seen.image.shape[:2]
+        with session_scope() as db:
+            return ev.show_picture(db, event.id, path, width, height, seen.embedding)
+
+    async def _picture_only(self, event: Event, ring_id: int, why: str) -> None:
+        path = self._picture_path(event)
+        if event.poster_frame_id is None:
             data = None
-            with contextlib.suppress(RingError, OSError):
-                data = await self._account.snapshot(ring_id)
-            if data:
-                await asyncio.to_thread(self._analyze_snapshot_event, event, data)
-                return False
-        raise ClipError(f"no recording: {why}")
+            fresh = timedelta(minutes=self._settings.clip_wait_minutes + 5)
+            if now() - event.occurred_at < fresh:
+                with contextlib.suppress(RingError, OSError):
+                    data = await self._account.snapshot(ring_id)
+            if not data:
+                raise ClipError(f"no recording ({why}) and no picture")
+            await asyncio.to_thread(self._archive.write, path, data)
+        await asyncio.to_thread(self._analyze_picture, event, path)
 
     def _clip_saved(self, event: Event, path: str, size: int) -> None:
         with session_scope() as db:
@@ -330,16 +371,18 @@ class Worker:
         self._record(event, analysis)
         log.info("%s: %s in %.1f s", event.uuid, analysis.labels, (now() - started).total_seconds())
 
-    def _analyze_snapshot_event(self, event: Event, data: bytes) -> None:
-        path = self._archive.snapshot(event.camera.uuid)
-        self._archive.write(path, data)
+    def _analyze_picture(self, event: Event, path: str) -> None:
         with session_scope() as db:
             known = people.load_known(db)
         self._record(event, self._analyzer.snapshot(self._archive.path(path), known))
+        self._archive.remove(path)  # a live snapshot has no frame of its own yet
 
     def _record(self, event: Event, analysis: Analysis) -> None:
         with session_scope() as db:
+            early = ev.drop_frames(db, event.id)  # Ring's picture, until now
             self._pipeline.record(db, db.get_one(Event, event.id), analysis, self._analyzer.text)
+        for path in early:
+            self._archive.remove(path)
 
     # --- Descriptions and notifications ---
 

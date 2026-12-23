@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import cv2
+import numpy as np
 import pytest
 from ring_doorbell import RingError
 from sqlalchemy import select
@@ -16,9 +18,9 @@ from ring_detector import worker as module
 from ring_detector.config import Settings
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
-from ring_detector.db.models import Event, Notification, Subject
+from ring_detector.db.models import Event, Frame, Notification, Subject
 from ring_detector.db.session import session_scope
-from ring_detector.ring_client import NotSignedIn, RingCamera, RingMoment
+from ring_detector.ring_client import READY, NotSignedIn, RingCamera, RingMoment, RingRecording
 from ring_detector.services import notify
 from ring_detector.services.analysis import Analysis
 from ring_detector.services.describe import DescribeError, Description, Unavailable
@@ -48,6 +50,10 @@ class Models:
     def __init__(self, settings: Settings) -> None: ...
 
     def clip(self, *_: Any) -> Analysis:
+        return clip([thing("person")], [thing("person")])
+
+    def snapshot(self, path: Path, *_: Any) -> Analysis:
+        assert cv2.imread(str(path)) is not None
         return clip([thing("person")])
 
 
@@ -61,6 +67,7 @@ class Ring:
         self.since: datetime | None = None
         self.listening = False
         self.new_sign_in = False
+        self.recorded: RingRecording | None = RingRecording(READY, None)
 
     def _ask(self) -> None:
         if self.trouble:
@@ -96,11 +103,22 @@ class Ring:
     def has_recordings(self, ring_id: int) -> bool:
         return True
 
-    async def clip(self, ring_id: int, event_id: int, target: Path) -> int:
+    async def recording(self, ring_id: int, event_id: int) -> RingRecording | None:
         self._ask()
+        return self.recorded
+
+    async def clip(self, ring_id: int, event_id: int, target: Path) -> int | None:
+        self._ask()
+        if not self.recorded or self.recorded.status != READY:
+            return None  # Ring answers 404
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b"video")
         return 5
+
+    async def picture(self, url: str, target: Path) -> bool:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(cv2.imencode(".jpg", np.zeros((40, 80, 3), np.uint8))[1].tobytes())
+        return True
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         self._ask()
@@ -188,6 +206,47 @@ def test_a_clip_that_waited_for_the_connection_survives_a_first_error(
     ring.trouble = None
     minutes_pass(worker, clock, 15)
     assert status() == "done"
+
+
+def _frames() -> list[str]:
+    with session_scope() as db:
+        return [p or "" for p in db.scalars(select(Frame.path).order_by(Frame.t_s))]
+
+
+def test_a_clip_ring_is_still_preparing_is_waited_for(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.recorded = RingRecording("processing", "https://cdn.test/7.jpg")
+    minutes_pass(worker, clock, 40)
+    assert status() == "pending"
+    assert [p.rsplit("/", 1)[1] for p in _frames()] == ["ring.jpg"]  # Ring's picture, early
+    ring.recorded = RingRecording(READY, "https://cdn.test/7.jpg")
+    minutes_pass(worker, clock, 1)
+    assert status() == "done"
+    assert len(_frames()) == 2  # the clip's frames take the place of Ring's picture
+    assert not any(worker._archive.root.rglob("ring.jpg"))
+
+
+def test_an_event_without_a_recording_ends_on_ring_s_picture(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.recorded = RingRecording(None, "https://cdn.test/7.jpg")
+    minutes_pass(worker, clock, 30)
+    assert status() == "done"
+    assert len(_frames()) == 1
+    with session_scope() as db:
+        assert db.scalars(select(Event.labels)).one() == {"person": 1}
+
+
+def test_an_event_without_a_recording_or_a_picture_fails(
+    worker: Worker, ring: Ring, clock: Clock
+) -> None:
+    motion(clock)
+    ring.recorded = None
+    minutes_pass(worker, clock, 30)
+    assert status() == "failed"
 
 
 def test_a_clip_that_kills_the_worker_is_given_up(worker: Worker, clock: Clock) -> None:

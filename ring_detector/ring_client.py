@@ -35,6 +35,8 @@ USER_AGENT = f"OpenRingDetector/{__version__}"
 KINDS = {"motion", "ding"}
 SIGN_IN_TIMEOUT_S = 30
 MAX_CLIP_BYTES = 500 * 2**20
+MAX_PICTURE_BYTES = 20 * 2**20
+READY = "ready"
 
 
 class NotSignedIn(Exception):
@@ -58,6 +60,14 @@ class RingMoment:
     kind: str
     at: datetime
     description: str | None = None
+
+
+@dataclass(frozen=True)
+class RingRecording:
+    """What Ring's history says of an event."""
+
+    status: str | None  # READY once the clip can be downloaded; None when there is none
+    picture_url: str | None
 
 
 def save_private(path: Path, data: Any) -> None:
@@ -255,36 +265,58 @@ class RingAccount:
             raise
         if not url:
             return None
-        part = target.with_name(target.name + ".part")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            async with (
-                httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client,
-                client.stream("GET", url, follow_redirects=True) as response,
-            ):
-                if response.status_code == 404:
-                    return None
-                if response.is_error:
-                    raise RingError(f"clip download answered {response.status_code}")
-                size = 0
-                with part.open("wb") as f:
-                    async for chunk in response.aiter_bytes():
-                        size += len(chunk)
-                        if size > MAX_CLIP_BYTES:
-                            raise RingError(f"clip is over {MAX_CLIP_BYTES // 2**20} MB")
-                        f.write(chunk)
-            part.replace(target)
-            return size
-        except httpx.HTTPError as err:
-            # Not the error's text: it holds the signed link.
-            raise RingError(f"clip download: {type(err).__name__}") from err
-        finally:
-            part.unlink(missing_ok=True)
+        return await _download(url, target, MAX_CLIP_BYTES, "clip")
+
+    async def recording(self, ring_id: int, event_id: int) -> RingRecording | None:
+        """What the history says of the event, or None while it does not list the event yet."""
+        rows = await self._device(ring_id).async_history(
+            limit=1, convert_timezone=False, older_than=event_id + 1
+        )
+        for row in rows:
+            if int(row["id"]) == event_id:
+                status = (row.get("recording") or {}).get("status")
+                url = row.get("snapshot_url")
+                picture = url if isinstance(url, str) and url.startswith("https://") else None
+                return RingRecording(status or None, picture)
+        return None
+
+    async def picture(self, url: str, target: Path) -> bool:
+        """Saves Ring's picture of an event from the link in its history."""
+        return await _download(url, target, MAX_PICTURE_BYTES, "picture") is not None
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         """A picture taken now. Battery cameras refuse while they record."""
         picture: bytes | None = await self._device(ring_id).async_get_snapshot(retries=8, delay=2)
         return picture
+
+
+async def _download(url: str, target: Path, limit: int, what: str) -> int | None:
+    """Streams a signed link to `target` and says its size, or None when it is not there."""
+    part = target.with_name(target.name + ".part")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        async with (
+            httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client,
+            client.stream("GET", url, follow_redirects=True) as response,
+        ):
+            if response.status_code == 404:
+                return None
+            if response.is_error:
+                raise RingError(f"{what} download answered {response.status_code}")
+            size = 0
+            with part.open("wb") as f:
+                async for chunk in response.aiter_bytes():
+                    size += len(chunk)
+                    if size > limit:
+                        raise RingError(f"{what} is over {limit // 2**20} MB")
+                    f.write(chunk)
+        part.replace(target)
+        return size
+    except httpx.HTTPError as err:
+        # Not the error's text: it holds the signed link.
+        raise RingError(f"{what} download: {type(err).__name__}") from err
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def _replace(target: Path, data: bytes) -> None:
