@@ -1,0 +1,74 @@
+# Security model
+
+OpenRingDetector is meant for one household on a trusted home network. This page says who can
+do what, and which settings change that.
+
+## Who can do what
+
+| Caller | Without `API_TOKEN` | With `API_TOKEN` |
+|---|---|---|
+| Anyone who reaches the web app or the API port | Everything: watch clips, change alerts and known people, sign a Ring account in while none is working | Only `/api/health` and the sign-in page |
+| A browser signed in with `API_TOKEN` (session cookie) | not needed | Everything |
+| A program sending `Authorization: Bearer <API_TOKEN>` | not needed | Everything |
+| A program sending `Authorization: Bearer <READ_TOKEN>` (Open WebUI) | Read only | Read only |
+
+- `READ_TOKEN` only ever reads: any change it asks for gets 403. Give it to Open WebUI.
+- The session cookie holds a digest of `API_TOKEN`, not the token, and is `HttpOnly` and
+  `SameSite=Lax`.
+- Without `API_TOKEN`, the Ring sign-in only works while no sign-in is working, so a visitor
+  cannot swap the account. Signing in again then needs `API_TOKEN`.
+- The Setup checklist shows a missing `API_TOKEN` as an error when `PUBLIC_URL` is not
+  `localhost`, because the app is then reachable from the network. Set it whenever `BIND_ADDR` is
+  `0.0.0.0`.
+
+## Other websites (cross-site requests)
+
+A page on another site, open in the owner's browser, must not change anything here.
+
+- A change (any method but GET and HEAD) carrying `Sec-Fetch-Site` passes only when it is
+  `same-origin` or `none`.
+- Browsers send `Sec-Fetch-Site` only to HTTPS and localhost addresses, so over plain HTTP on the
+  LAN the `Origin` header decides: it must equal the origin of `PUBLIC_URL`, or name the same host
+  as the request. `Origin: null` is refused.
+- A request with neither header comes from a program (curl, Open WebUI), not a page, and goes on
+  to the token check.
+
+Sources: [OWASP CSRF Prevention Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html)
+("Fetch Metadata headers", "Using Standard Headers to Verify Origin");
+[MDN, Sec-Fetch-Site](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Sec-Fetch-Site)
+("only included in requests to potentially trustworthy URLs").
+
+## The Host rule (DNS rebinding)
+
+A rebinding page points its own name at this server, so the browser treats it as same-origin.
+It still sends its own name in `Host`. The API answers only these names and gives 400 to any
+other:
+
+- the host of `PUBLIC_URL` (the address you open the app at; the port does not matter);
+- the names and addresses in `ALLOWED_HOSTS` (comma separated, without a port);
+- `localhost` and `127.0.0.1` (this machine, the container health check);
+- `api` (the web container's proxy) and `ring-detector-api` (Open WebUI's alias on the shared
+  Docker network, `http://ring-detector-api:8000`).
+
+If you open the app at a second name or address, for example the LAN address once `PUBLIC_URL` is
+an https name, add it to `ALLOWED_HOSTS`. The rule is Starlette's `TrustedHostMiddleware`.
+
+## The ntfy topic is a secret
+
+Anyone who knows `NTFY_TOPIC` and can reach the server can read every alert and its picture. Choose
+a long random topic (`openssl rand -hex 16`). The app never writes the topic into the notifications
+list, the logs or an API answer: a refused send is reported as "ntfy answered 403", an unreachable
+server as "ntfy cannot be reached (ConnectError)".
+
+An ntfy server that the internet can reach needs more than a secret topic:
+
+- Refuse everyone by default (ntfy's `auth-default-access: deny-all`), so the topic is no longer the
+  only lock.
+- Give each app its own user that may only write to its own topics, and set that user's token as
+  `NTFY_TOKEN`. It is sent as `Authorization: Bearer`. A leaked token then cannot read alerts.
+- Give the phone a user that may only read.
+- Keep the token in `.env`, which git ignores. To revoke it, remove it on the ntfy server.
+
+The "Open" link in an alert is sent only when `PUBLIC_URL` is https. Email keeps the link as text.
+
+Source: [ntfy, access control](https://docs.ntfy.sh/config/#access-control).

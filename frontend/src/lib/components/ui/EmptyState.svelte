@@ -1,24 +1,21 @@
 <script lang="ts">
-  interface Props {
-    icon?: any;
-    title: string;
-    description?: string;
-  }
-  let { icon, title, description }: Props = $props();
+  import type { Snippet } from 'svelte';
+  import Icon from './Icon.svelte';
+  import type { IconName } from './iconRegistry';
+
+  let {
+    title,
+    description,
+    icon = 'square-dashed',
+    action,
+  }: { title: string; description?: string; icon?: IconName; action?: Snippet } = $props();
 </script>
 
-<div class="flex flex-col items-center justify-center py-20 px-6 text-center">
-  {#if icon}
-    <div
-      class="w-16 h-16 rounded-2xl flex items-center justify-center mb-4"
-      style="background: var(--color-card);"
-    >
-      <svelte:component this={icon} size={32} style="color: var(--color-text-muted);" />
-    </div>
-  {/if}
-  <p class="text-base font-medium mb-1" style="color: var(--color-text-primary);">{title}</p>
-  {#if description}
-    <p class="text-sm max-w-sm" style="color: var(--color-text-secondary);">{description}</p>
-  {/if}
-  <slot />
+<div
+  class="flex flex-col items-center gap-2 rounded-card border border-dashed border-line-strong px-6 py-10 text-center"
+>
+  <Icon name={icon} size={28} class="text-fg-3" />
+  <p class="text-title font-semibold">{title}</p>
+  {#if description}<p class="max-w-md text-body text-fg-2">{description}</p>{/if}
+  {#if action}<div class="mt-2">{@render action()}</div>{/if}
 </div>

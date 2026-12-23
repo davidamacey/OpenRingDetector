@@ -1,0 +1,16 @@
+# Publishes alerts to an ntfy server that another compose project runs for the whole house, instead of
+# the bundled one, which is then not started. In .env set NTFY_PUBLISH_URL=http://homelab-ntfy/<topic>,
+# NTFY_TOKEN, NTFY_BASE_URL (the server's https address) and
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ntfy-shared.yml
+services:
+  ntfy:
+    profiles: [bundled-ntfy]
+  worker:
+    networks: [default, shared_ntfy]
+  api:
+    networks: [default, shared_ntfy] # "Send a test" on the Alerts page
+
+networks:
+  shared_ntfy:
+    external: true
+    name: ${SHARED_NTFY_NETWORK:-homelab_ntfy}

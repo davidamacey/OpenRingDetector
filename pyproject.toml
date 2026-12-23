@@ -1,81 +1,77 @@
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "open-ring-detector"
-version = "2.1.0"
-description = "Open-source Ring doorbell AI detection: vehicle recognition, face detection, smart notifications"
-license = {text = "AGPL-3.0-or-later"}
+version = "3.0.0"
+description = "Self-hosted monitoring for Ring cameras: known vehicles, visits, wildlife, weather and incidents"
+license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = [
-    # Ring API (async since 0.8+)
-    "ring-doorbell>=0.9.14",
-
-    # ML / Detection
-    "ultralytics>=8.4",          # YOLO26 support (8.4+ required)
-    "torch>=2.5",                # No longer pinned — facenet-pytorch removed
-    "torchvision>=0.20",
-    "open-clip-torch>=2.26",     # CLIP ViT-B/32 for vehicle embeddings (512-dim)
-    "onnxruntime-gpu>=1.19",     # SCRFD + ArcFace ONNX backend
-    "opencv-python-headless>=4.10",
-    "Pillow>=10.4",
-
-    # Database (PostgreSQL + pgvector + migrations)
-    "sqlalchemy>=2.0.40",
-    "psycopg2-binary>=2.9",
+    "alembic>=1.16",
+    "anthropic>=2.25,<3",
+    "fast-alpr>=0.4,<0.5",
+    "fastapi>=0.160",
+    "httpx>=0.28",
+    "numpy>=2",
+    "onnxruntime>=1.22",
+    "opencv-python-headless>=4.12",
     "pgvector>=0.4",
-    "alembic>=1.13",
-
-    # Notifications
-    "requests>=2.32",
-
-    # Utilities
-    "python-dotenv>=1.0",
-    "numpy>=1.26",
-    "pandas>=2.2",
-    "tqdm>=4.66",
-    "pyyaml>=6.0",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.10",
+    "ring-doorbell>=0.11.2,<0.12",
+    "sqlalchemy>=2.0.40",
+    "tokenizers>=0.22,<1",
+    "tzdata",
+    "uvicorn[standard]>=0.35",
 ]
 
 [project.optional-dependencies]
-dev = [
-    "ruff>=0.11",
-    "pytest>=8.0",
-    "pre-commit>=4.0",
-]
-training = [
-    "rawpy>=0.25",
-]
+dev = ["mypy>=1.17", "pre-commit>=4", "pytest>=8.4", "ruff>=0.12"]
 
 [project.scripts]
-ring-watch = "ring_detector.watcher:main"
-ring-embed = "ring_detector.cli:embed_main"
-ring-ref = "ring_detector.cli:ref_main"
-ring-visits = "ring_detector.cli:visits_main"
-ring-refs = "ring_detector.cli:refs_main"
-ring-status = "ring_detector.cli:status_main"
-ring-face = "ring_detector.cli:face_main"
-ring-auth = "ring_detector.cli:auth_main"
-ring-test = "ring_detector.cli:test_main"
-ring-api = "ring_detector.cli:api_main"
+ringd = "ring_detector.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["ring_detector*"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+force-exclude = true
+extend-exclude = ["scripts/guards"] # copied from claude-setup; edited there
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "SIM", "BLE", "S", "RUF", "ARG", "PIE", "PT", "RSE", "RET",
+    "T10", "DTZ", "ISC", "ICN", "PLE", "TID",
+]
 ignore = [
-    "B008",   # FastAPI Depends()/Query() in function defaults — idiomatic pattern
+    "RUF001", "RUF002", # the UI text uses typographic characters on purpose
+    "N818",             # exceptions are named for what happened (NotSignedIn, TooManyTries)
 ]
 
-[tool.ruff.lint.isort]
-known-first-party = ["ring_detector"]
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "ARG"] # fixtures requested for their effect; stubs mirror real signatures
+# The Umeyama transform keeps the paper's matrix names (A, U, S, Vt, T, M).
+"ring_detector/vision/face_utils.py" = ["N806"]
+# Open WebUI reads the parameter descriptions from these docstrings, one line each.
+"integrations/openwebui/ring_detector_tools.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["ring_detector"]
+strict = true
+
+[[tool.mypy.overrides]]
+# These ship no type information.
+module = ["ring_doorbell.*", "onnxruntime.*", "fast_alpr.*", "pgvector.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["."]
-
-[tool.setuptools.packages.find]
-include = ["ring_detector*"]
+markers = ["models: needs the ONNX files in models/", "db: needs PostgreSQL with pgvector at DB_HOST, DB_PORT"]

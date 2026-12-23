@@ -1,0 +1,2 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+tests/db/test_schema.py::test_models_and_migrations_agree::no-assert	1	alembic command.check raises when the models and migrations differ, so it is the check

@@ -10,13 +10,15 @@ build/
 .eggs/
 
 # Virtual environments
-.venv/
+.venv
 .ringenv/
 venv/
 env/
 
 # Environment and secrets
 .env
+.env.*
+!.env.example
 tokens/
 *.pem
 *.key
@@ -24,10 +26,12 @@ tokens/
 *.pfx
 
 # Model weights
-models/*.pt
-models/*.onnx
+models/*
+!models/.gitkeep
 
-# Data directories (large / local)
+# Data directories (large / local). Some are left from version 2 in older checkouts and hold private
+# pictures, so they stay ignored.
+backups/
 datasets/
 images/
 videos/
@@ -36,13 +40,7 @@ training_vehicle/
 test_imgs/
 cleaner*/
 etcd-vol/
-LPR_Detector/
-triton_models/
 _legacy/
-notebooks/
-
-# Docker volumes
-pgadmin/
 
 # Notebooks
 *.ipynb
@@ -75,3 +73,8 @@ Thumbs.db
 .claude/worktrees/
 test_output/
 archive/
+node_modules
+.svelte-kit/
+frontend/build/
+test-results/
+.tmp/

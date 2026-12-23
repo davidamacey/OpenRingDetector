@@ -1,131 +1,215 @@
 <script lang="ts">
-  import Header from '$lib/components/layout/Header.svelte';
-  import ActiveVisitBanner from '$lib/components/visits/ActiveVisitBanner.svelte';
-  import EventCard from '$lib/components/events/EventCard.svelte';
-  import EventFilter from '$lib/components/events/EventFilter.svelte';
-  import SnapshotModal from '$lib/components/events/SnapshotModal.svelte';
-  import EmptyState from '$lib/components/ui/EmptyState.svelte';
-  import SkeletonCard from '$lib/components/ui/SkeletonCard.svelte';
-  import SystemStatusPanel from '$lib/components/status/SystemStatusPanel.svelte';
-  import { getCameras } from '$lib/api/status';
-  import { getActiveVisits } from '$lib/api/visits';
-  import { eventsStore } from '$lib/stores/events';
-  import { statusStore } from '$lib/stores/status';
-  import { wsStore } from '$lib/stores/websocket';
-  import type { EventResponse, VisitResponse } from '$lib/types';
-  import { Activity } from 'lucide-svelte';
-  import { onMount, onDestroy } from 'svelte';
+  import { api, unwrap } from '#lib/api/client.js';
+  import EventCard from '#lib/components/EventCard.svelte';
+  import CameraTile from '#lib/components/overview/CameraTile.svelte';
+  import TodayCard from '#lib/components/overview/TodayCard.svelte';
+  import EmptyState from '#lib/components/ui/EmptyState.svelte';
+  import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
+  import PageShell from '#lib/components/ui/PageShell.svelte';
+  import Skeleton from '#lib/components/ui/Skeleton.svelte';
+  import VisitActions from '#lib/components/VisitActions.svelte';
+  import { money, span } from '#lib/format.js';
+  import { loadKnownLately, loadToday } from '#lib/overviewData.js';
+  import { Resource } from '#lib/resource.svelte.js';
+  import { house } from '#lib/stores/clock.svelte.js';
+  import { system } from '#lib/stores/house.svelte.js';
 
-  let loading = $state(true);
-  let camera = $state('');
-  let type = $state('');
-  let live = $state(true);
-  let cameras = $state<string[]>([]);
-  let activeVisits = $state<VisitResponse[]>([]);
-  let selectedEvent = $state<EventResponse | null>(null);
-  let hasMore = $state(true);
-  let loadingMore = $state(false);
+  const overview = new Resource(() => unwrap(api.GET('/api/overview')));
+  const view = $derived(overview.data);
+  // A requested picture takes a few seconds, so look more often until it is there.
+  const pending = $derived(view?.cameras.some((c) => c.snapshot_pending) ?? false);
+  $effect(() => overview.poll(pending ? 3 : 20));
 
-  const events = $derived($eventsStore);
-  const status = $derived($statusStore);
-
-  async function loadEvents() {
-    loading = true;
-    try {
-      const res = await eventsStore.load({ camera: camera || undefined, type: type || undefined });
-      hasMore = res.items.length === 50;
-    } finally {
-      loading = false;
-    }
-  }
-
-  async function loadMore() {
-    if (loadingMore || !hasMore) return;
-    loadingMore = true;
-    try {
-      const res = await eventsStore.loadMore(
-        { camera: camera || undefined, type: type || undefined },
-        events.length
-      );
-      hasMore = res.items.length === 50;
-    } finally {
-      loadingMore = false;
-    }
-  }
-
-  function handleNewEvent(data: unknown) {
-    if (live) eventsStore.prepend(data as EventResponse);
-    getActiveVisits().then((v) => (activeVisits = v));
-  }
-
-  onMount(async () => {
-    await loadEvents();
-    const [camsData, visitsData] = await Promise.all([getCameras(), getActiveVisits()]);
-    cameras = camsData.map((c) => c.name);
-    activeVisits = visitsData;
-    wsStore.on('event', handleNewEvent);
-    wsStore.on('visit_started', () => getActiveVisits().then((v) => (activeVisits = v)));
-    wsStore.on('visit_ended', () => getActiveVisits().then((v) => (activeVisits = v)));
+  // Read again with each overview, from it when the server sends them.
+  const today = new Resource(() => loadToday(overview.data!, house.clock));
+  const lately = new Resource(() => loadKnownLately(overview.data!, house.clock));
+  $effect(() => {
+    if (!view) return;
+    void today.load();
+    void lately.load();
   });
 
-  onDestroy(() => {
-    wsStore.off('event', handleNewEvent);
-  });
+  const todo = $derived(system.data?.checks.filter((c) => c.state === 'todo') ?? []);
+  const WEEK = 7 * 86_400_000;
+  const notable = $derived(
+    view?.notable.filter((e) => Date.now() - Date.parse(e.occurred_at) < WEEK).slice(0, 4) ?? []
+  );
+
+  async function look(camera: string) {
+    await unwrap(api.POST('/api/cameras/{uuid}/snapshot', { params: { path: { uuid: camera } } }));
+    await overview.load();
+  }
 </script>
 
-<Header title="Live Feed" />
-<ActiveVisitBanner visits={activeVisits} />
-<EventFilter
-  {cameras}
-  {camera}
-  {type}
-  {live}
-  oncamerachange={(v) => { camera = v; loadEvents(); }}
-  ontypechange={(v) => { type = v; loadEvents(); }}
-  onlivechange={(v) => (live = v)}
-/>
-
-<div class="flex flex-1 min-h-0 overflow-hidden">
-  <!-- Event feed -->
-  <div class="flex-1 overflow-y-auto p-4 space-y-2">
-    {#if loading}
-      {#each Array(5) as _}
-        <SkeletonCard />
-      {/each}
-    {:else if events.length === 0}
-      <EmptyState
-        icon={Activity}
-        title="No events yet"
-        description="Waiting for Ring motion events. Make sure ring-watch is running."
-      />
-    {:else}
-      {#each events as event (event.id)}
-        <EventCard {event} onclick={(e) => (selectedEvent = e)} />
-      {/each}
-      {#if hasMore}
-        <button
-          onclick={loadMore}
-          disabled={loadingMore}
-          class="w-full py-2 text-sm rounded-lg transition-colors"
-          style="
-            background: var(--color-card);
-            color: var(--color-text-secondary);
-            border: 1px solid var(--color-border);
-          "
-        >
-          {loadingMore ? 'Loading...' : 'Load more'}
-        </button>
-      {/if}
+<PageShell title="Overview" wide>
+  <h1 class="mb-5 text-h1 font-semibold">Overview</h1>
+  {#if overview.error}
+    <div class="mb-4"><ErrorState message={overview.error} onretry={overview.load} /></div>
+  {/if}
+  {#if !view}
+    {#if !overview.error}<Skeleton shape="tile" />{/if}
+  {:else}
+    {#if todo.length}
+      <a
+        href="/system"
+        class="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-accent-line bg-accent-soft p-3 text-body"
+      >
+        <Icon name="info" class="text-accent-text" />
+        <span class="flex-1">
+          <span class="font-medium">Next step: {todo[0].title}.</span>
+          {todo[0].detail}.
+        </span>
+        <span class="font-medium text-accent-text">Open setup</span>
+      </a>
     {/if}
-  </div>
 
-  <!-- Status sidebar -->
-  <div
-    class="hidden lg:block w-72 p-4 overflow-y-auto border-l flex-shrink-0"
-    style="border-color: var(--color-border);"
-  >
-    <SystemStatusPanel {status} />
-  </div>
-</div>
+    <div class="grid items-start gap-4 md:grid-cols-2 lg:grid-cols-12">
+      <section
+        aria-label="Cameras"
+        class="order-3 grid content-start gap-4 md:order-none lg:col-span-5 {view.to_pay.length
+          ? 'md:row-span-2'
+          : ''}"
+      >
+        {#each view.cameras as camera (camera.uuid)}
+          <CameraTile {camera} {view} onlook={() => look(camera.uuid)} />
+        {:else}
+          <EmptyState
+            icon="camera"
+            title="No camera yet"
+            description="Cameras appear here after you sign in to Ring."
+          >
+            {#snippet action()}<a class="btn btn-primary" href="/system">Open setup</a>{/snippet}
+          </EmptyState>
+        {/each}
+      </section>
 
-<SnapshotModal event={selectedEvent} onclose={() => (selectedEvent = null)} />
+      <!-- One column beside the camera on a wide screen; its cards join the grid below that. -->
+      <div class="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-4">
+        <section
+          class="surface order-1 p-4 md:order-none {view.here_now.length
+            ? 'border-success-line'
+            : ''}"
+          aria-labelledby="here"
+        >
+          <h2 id="here" class="mb-2 text-title font-semibold">At the house now</h2>
+          {#each view.here_now as visit (visit.uuid)}
+            <div class="flex flex-wrap items-center gap-2 border-b border-line py-2">
+              <span class="size-2 rounded-full bg-success" aria-hidden="true"></span>
+              <a
+                href="/visits/{visit.uuid}"
+                class="min-w-36 flex-1 rounded-control hover:text-accent-text"
+              >
+                <span class="block text-body font-medium">{visit.subject}</span>
+                <span class="block text-meta text-fg-2">
+                  Since {house.clock.when(visit.arrived_at)}, {span(visit.minutes)}
+                </span>
+              </a>
+              <div class="flex gap-2"><VisitActions {visit} onchange={overview.load} /></div>
+            </div>
+          {:else}
+            <p class="border-b border-line pb-3 text-body text-fg-2">
+              Nobody you named is here. A visit starts when one of them arrives.
+            </p>
+          {/each}
+
+          <h3 class="mt-3 mb-1 text-meta font-medium text-fg-2">Known lately</h3>
+          {#if lately.data?.length}
+            <ul class="grid gap-1">
+              {#each lately.data.slice(0, 4) as k (k.subject_uuid)}
+                <li>
+                  <a
+                    href="/known/{k.subject_uuid}"
+                    class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
+                  >
+                    <span class="flex-1">
+                      <span class="font-medium">{k.subject}</span>
+                      <span class="text-fg-2">
+                        {#if k.visits_this_week}
+                          {k.visits_this_week}
+                          {k.visits_this_week === 1 ? 'visit' : 'visits'} this week,
+                        {/if}
+                        {#if k.last_visit}last {house.clock.when(k.last_visit.arrived_at)}{/if}
+                      </span>
+                    </span>
+                    <Icon name="chevron-right" size={14} class="shrink-0 text-fg-3" />
+                  </a>
+                </li>
+              {/each}
+            </ul>
+          {:else if lately.data}
+            <p class="text-body text-fg-2">
+              Nobody you named has come yet.
+              <a href="/known" class="text-accent-text hover:underline">Name a car</a>
+            </p>
+          {:else if !lately.error}
+            <div
+              class="shimmer h-5 w-2/3 rounded-chip bg-surface-2"
+              role="status"
+              aria-label="Loading"
+            ></div>
+          {/if}
+        </section>
+
+        {#if view.to_pay.length}
+          <section class="surface order-2 border-warn-line p-4 md:order-none" aria-labelledby="pay">
+            <h2 id="pay" class="mb-2 text-title font-semibold">To pay</h2>
+            {#each view.to_pay as visit (visit.uuid)}
+              <div
+                class="flex flex-wrap items-center gap-2 border-t border-line py-2 first-of-type:border-0"
+              >
+                <a
+                  href="/visits/{visit.uuid}"
+                  class="min-w-36 flex-1 rounded-control hover:text-accent-text"
+                >
+                  <span class="block text-body font-medium">
+                    {visit.subject}
+                    {#if visit.amount}<span class="text-warn-text">{money(visit.amount)}</span>{/if}
+                  </span>
+                  <span class="block text-meta text-fg-2">
+                    {house.clock.when(visit.arrived_at)}
+                  </span>
+                </a>
+                <div class="flex gap-2"><VisitActions {visit} onchange={overview.load} /></div>
+              </div>
+            {/each}
+          </section>
+        {/if}
+
+        <div class="order-4 md:order-none md:col-span-2">
+          <TodayCard
+            today={today.data}
+            error={today.error}
+            lastMotion={view.last_event_at}
+            onretry={today.load}
+          />
+        </div>
+      </div>
+    </div>
+
+    <section class="mt-6" aria-labelledby="notable">
+      <div class="mb-3 flex items-center justify-between">
+        <h2 id="notable" class="text-title font-semibold">Worth a look</h2>
+        <a
+          href="/timeline"
+          class="flex items-center gap-0.5 text-body text-accent-text hover:underline max-md:min-h-11 pointer-coarse:min-h-11"
+        >
+          Open the timeline <Icon name="chevron-right" size={14} />
+        </a>
+      </div>
+      {#if notable.length}
+        <div
+          class="grid gap-3 max-md:-mx-4 max-md:auto-cols-[75%] max-md:grid-flow-col max-md:snap-x max-md:snap-mandatory max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] md:grid-cols-3 lg:grid-cols-4 [&>*]:snap-start md:max-lg:[&>*:nth-child(4)]:hidden"
+        >
+          {#each notable as event (event.uuid)}<EventCard {event} withDay />{/each}
+        </div>
+      {:else}
+        <p
+          class="rounded-card border border-dashed border-line-strong px-4 py-6 text-center text-body text-fg-2"
+        >
+          Nothing worth a look this week.
+        </p>
+      {/if}
+    </section>
+  {/if}
+</PageShell>

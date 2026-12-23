@@ -1,0 +1,4 @@
+# Accepted findings, one per line: `ID # reason`.
+# A line with no reason makes scripts/release/trivy_gate.sh fail. Review at every release and delete a
+# line when the fix ships.
+DS-0002 # docker/postgres: the entrypoint starts as root to own the data folder, then drops to postgres with gosu. tests/unit/test_dockerfiles.py requires USER in the other Dockerfiles.

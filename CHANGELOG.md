@@ -1,0 +1,86 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). No release has been tagged in git. For
+versions below 3.0.0, the date is when the version first appeared in `pyproject.toml`.
+
+## [Unreleased]
+
+Version 3.0.0, a rewrite. See "Upgrade from version 2" in the README.
+
+### Added
+
+- Video analysis on the processor with ONNX Runtime; a graphics card is optional.
+- Known vehicles taught from a clip in the web app, with licence plate reading.
+- Visits with departure rules, payments and daily reminders.
+- Alerts for bears and other things, for scenes such as snow, and in your own words; doorbell alerts;
+  a daily digest; email besides ntfy.
+- Optional descriptions and incident check by an OpenAI-compatible vision server, Claude or OpenAI,
+  in the order `LLM_PROVIDER` gives.
+- Clip descriptions on the Setup page: choose the order of the local model, Claude and ChatGPT,
+  turn each on or off, change its model and the local address, and test each with a made-up
+  picture, without editing `.env` or restarting. Shows when each last worked or failed and who
+  wrote the newest descriptions. Keys stay in `.env` (`/api/llm-providers`, migration 0109).
+- Visits found in older clips, and `ringd visits --rebuild` to work them out again.
+- Retention by importance with a size limit, and starred clips that are kept.
+- Read-only Open WebUI tool. Its pictures are shown to the person in the chat.
+- Sign-in token and read-only token.
+- Ring sign-in on the Setup page; the worker connects by itself.
+- One `ringd` command: `migrate`, `worker`, `api`, `auth`, `import`, `healthcheck`, `openapi`.
+- New web app in the style of OpenProcessor's Cropwright, OpenAudio and OpenSpeakers.
+- Publishing to a shared, token-protected ntfy server (`docker-compose.ntfy-shared.yml`);
+  `ALLOWED_HOSTS`; the Setup checklist says when alerts would only work at home.
+- The "Open" link in alerts is sent only when `PUBLIC_URL` is https.
+- The Overview shows each camera's newest picture with its date and time.
+- Old clips from `ringd history` are worked through politely: one at a time with `BACKFILL_GAP_S`
+  (3 s) between calls to Ring, a growing pause for every call after HTTP 429 or repeated errors,
+  and downloads `BACKFILL_AHEAD` (2) clips ahead while one is analysed. New motion goes first and
+  never waits for that pace. `ringd history --resume` releases events that were put off, and reads
+  Ring's history again first, so that none is given up on the word of an earlier read; with
+  `--sample N` it releases only a random N of them, spread over the calendar months. The
+  System page shows the backlog and the time it still takes. Clips put off for more than a day
+  are counted as parked: the header and the time left count only the others.
+- Old clips in which nobody came are not sent to the vision model (`BACKFILL_DESCRIBE_QUIET`).
+
+### Changed
+
+- What Ring's history says of each event is kept on it, so an old clip needs no call to Ring
+  before its download; Ring answered 404 to the per-event lookup (December 2026). Every Ring error
+  is kept on the event and logged once.
+- Object detector: YOLO26s (was YOLO26m on PyTorch).
+- New database schema. A version 2 database is moved to schema `v2`; vehicles must be named again.
+- Face recognition is off by default.
+- One worker service replaces the watcher started from the dashboard.
+
+### Removed
+
+- Local Ollama chat and captions.
+- Triton face backend.
+- The separate store of unknown faces and the page for unmatched detections. With face recognition
+  on, a face vector is still kept with each detected face.
+- Analytics page.
+- The `ring-*` commands, `ring-detector.sh`, PyTorch and the NVIDIA requirement.
+
+## [2.1.0] - 2026-03-20
+
+### Added
+
+- Face detection and recognition (SCRFD and ArcFace), with a Triton backend option.
+- CLIP embeddings for vehicle matching, PostgreSQL 17, Alembic migrations.
+- Video-first analysis over several frames.
+- Web dashboard (FastAPI and SvelteKit) with start and stop of the watcher, analytics and chat with
+  a local model.
+- Departure detection driven by whether the vehicle is still there.
+
+## [2.0.0] - 2026-03-19
+
+### Added
+
+- Rewrite around Ring push events.
+- Arrival and departure tracking with pay reminders, visit history.
+- ntfy alerts with snapshots, cooldown and duplicate removal.
+- Optional captions with a local Gemma 3 model, and a status command.
+
+[Unreleased]: https://github.com/davidamacey/OpenRingDetector/commits/main
+[2.1.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml
+[2.0.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml
