@@ -477,10 +477,11 @@ class Pipeline:
 
         ntfy only: a second email would help nobody."""
         names = set(event.alerts or [])
-        keys = [
-            f"event:{event.uuid}:watch:{w.uuid}:ntfy" for w in alerts.watches(db) if w.name in names
-        ]
-        keys += [f"visit:{v.uuid}:arrived:ntfy" for v in people.visits_begun_in(db, event)]
+        sent = [f"event:{event.uuid}:watch:{w.uuid}" for w in alerts.watches(db) if w.name in names]
+        sent += [f"visit:{v.uuid}:arrived" for v in people.visits_begun_in(db, event)]
+        # Each person's copy too: their key ends in their own recipient key.
+        ends = [r.key for r in self._recipients(db, routing.KINDS, ["ntfy"])]
+        keys = [f"{key}:{end}" for key in sent for end in ends]
         updates = []
         for row in alerts.by_keys(db, keys, now() - REPLACEABLE) if keys else []:
             if row.status == "failed":
@@ -492,6 +493,7 @@ class Pipeline:
             updates.append(
                 {
                     "channel": row.channel,
+                    "user_id": row.user_id,
                     "dedupe_key": f"{row.dedupe_key}:described",
                     "event_id": event.id,
                     "title": row.title,

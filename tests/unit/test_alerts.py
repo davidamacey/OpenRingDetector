@@ -205,6 +205,32 @@ def test_a_sent_alert_is_replaced_by_the_description(store: Store) -> None:
     assert (row["priority"], row["link"], row["buttons"]) == ("low", first.link, first.buttons)
 
 
+def test_a_persons_copy_is_replaced_on_their_own_topic(store: Store) -> None:
+    event = clip_event()
+    house = alerted(store, event, status="sent", attempts=1)
+    bears = User(id=7, uuid=uuid4(), name="Ann", kinds=["object"], ntfy_topic="ann", email="")
+    store.people = [bears]
+    theirs = Notification(
+        **{c: getattr(house, c) for c in ("channel", "title", "body", "tags", "priority", "link")},
+        uuid=uuid4(),
+        action_label="",
+        action_url="",
+        buttons=house.buttons,
+        event_id=event.id,
+        user_id=bears.id,
+        dedupe_key=f"{house.dedupe_key}:{bears.uuid}",
+        status="sent",
+        attempts=1,
+    )
+    store.rows.append(theirs)
+    describe(event)
+    replaced = {row["replaces"]: row for row in store.sent.values()}
+    assert set(replaced) == {house.uuid, theirs.uuid}
+    assert replaced[theirs.uuid]["user_id"] == bears.id
+    assert replaced[theirs.uuid]["dedupe_key"] == f"{theirs.dedupe_key}:described"
+    assert replaced[house.uuid]["user_id"] is None
+
+
 def test_an_alert_not_yet_sent_gets_the_description_itself(store: Store) -> None:
     event = clip_event()
     first = alerted(store, event, status="pending", attempts=0)
