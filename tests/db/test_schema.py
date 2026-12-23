@@ -12,8 +12,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import events as ev
 from ring_detector.db import people
+from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Watch
 from ring_detector.db.session import get_engine, session_scope
@@ -40,6 +40,37 @@ def test_down_and_up_again(database: None) -> None:
     migrate()
     with session_scope() as db:
         assert len(db.scalars(select(Watch)).all()) == 6
+
+
+def test_a_database_with_rows_gets_the_summaries_and_back(database: None) -> None:
+    command.downgrade(ALEMBIC, "0100")
+    try:
+        with get_engine().begin() as conn:
+            for sql in (
+                "INSERT INTO cameras (name) VALUES ('Porch')",
+                "INSERT INTO events (camera_id, kind, occurred_at, summary, ring_description)"
+                " SELECT id, 'motion', now(), 'A person carries two boxes', 'A dog barks'"
+                " FROM cameras",
+                "INSERT INTO notifications (channel, title, body, dedupe_key)"
+                " VALUES ('ntfy', 't', 'b', 'k')",
+            ):
+                conn.execute(text(sql))
+        for _ in range(2):
+            command.upgrade(ALEMBIC, "head")
+            command.check(ALEMBIC)
+            with get_engine().connect() as conn:
+                found = conn.scalar(
+                    text(
+                        "SELECT count(*) FROM events WHERE words @@"
+                        " websearch_to_tsquery('english', 'carrying a box, dogs barking')"
+                    )
+                )
+                assert found == 1
+                assert conn.scalar(text("SELECT replaces FROM notifications")) is None
+            command.downgrade(ALEMBIC, "0100")
+            assert "summaries" not in inspect(get_engine()).get_table_names()
+    finally:
+        command.upgrade(ALEMBIC, "head")
 
 
 def test_a_v2_database_is_set_aside_with_its_rows(database: None) -> None:
