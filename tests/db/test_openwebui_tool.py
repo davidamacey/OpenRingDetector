@@ -137,7 +137,7 @@ def test_a_look_alike_is_not_counted_as_a_match(tool: Any, happen: Happen) -> No
         told = happen(db, 3, clip([thing("person")]))
         told.summary = "A person photographs a Bear."
         ids = [str(e.uuid) for e in (bear, told, deer, truck)]
-    sure, doubtful = asyncio.run(tool.find_events("bear")).split("only look similar")
+    sure, doubtful = asyncio.run(tool.find_events("bear")).split(" only look similar")
     assert [i in sure for i in ids] == [True, True, False, False]
     assert [i in doubtful for i in ids] == [False, False, True, True]
     assert '"bear"' in sure.splitlines()[0]
@@ -148,7 +148,8 @@ def test_look_alikes_alone_are_not_a_find(tool: Any, happen: Happen) -> None:
         happen(db, 0, clip([thing("deer")], scene="a photo of ladder"))
     text = asyncio.run(tool.find_events("ladder"))
     assert text.startswith('No event is labelled, named or described as "ladder".')
-    assert "only look similar" in text
+    assert "1 only looks similar" in text
+    assert "Do not count it as" in text
 
 
 def test_an_old_visit_that_still_matters_is_listed(tool: Any, happen: Happen) -> None:
@@ -214,3 +215,19 @@ def test_a_visit_seen_once_is_not_told_as_one_without_length(tool: Any, seconds:
     assert "departure not seen" in text
     assert "0 minutes" not in text
     assert "arrived" not in text
+
+
+def test_counts_are_worded(tool: Any, happen: Happen) -> None:
+    with session_scope() as db:
+        here = [vehicle(x=10), vehicle(x=250), vehicle(x=500), thing("person")]
+        here.append(thing("person"))
+        happen(db, 0, clip(here, here))
+    text = asyncio.run(tool.find_events())
+    assert text.startswith("1 event, newest first:")
+    assert "3 cars" in text
+    assert "2 people" in text
+    assert "1 person," not in text
+    assert "1 event labelled" in asyncio.run(tool.find_events("car"))
+    status = asyncio.run(tool.house_status())
+    assert "in the last 24 hours: 1 person." in status
+    assert "in the last 1 day." in asyncio.run(tool.list_visits(days=1))

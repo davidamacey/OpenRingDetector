@@ -22,6 +22,11 @@ CATEGORIES = ("incident", "wildlife", "known", "person", "vehicle", "animal", "q
 SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "bus"}
 
 
+# Labels and kinds whose plural is not an added "s".
+PLURALS = {"person": "people", "bus": "buses", "fox": "foxes"}
+SAME = {"deer", "wildlife", "known", "quiet"}
+
+
 class _ToolError(Exception):
     """A problem to tell the user, in one sentence."""
 
@@ -53,7 +58,7 @@ class Tools:
                 lines.append("True now: " + ", ".join(view["scenes"]) + ".")
             for visit in view["to_pay"]:
                 lines.append("Not paid yet: " + _visit(api, visit))
-            counts = [f"{n} {c}" for c, n in view["last_24_hours"].items()]
+            counts = [_count(n, c) for c, n in view["last_24_hours"].items()]
             lines.append("Events in the last 24 hours: " + (", ".join(counts) or "none") + ".")
             if view["last_event_at"]:
                 lines.append(f"Last motion: {api.when(view['last_event_at'])}.")
@@ -95,10 +100,13 @@ class Tools:
                 params["category"] = category
             events = (await api.json("/api/events", params))["items"]
             if not events:
-                return f"No matching events in the last {back} days."
+                return f"No matching events in the last {_count(back, 'day')}."
             if not words:
                 return "\n".join(
-                    [f"{len(events)} events, newest first:", *(_event(api, e) for e in events)]
+                    [
+                        f"{_count(len(events), 'event')}, newest first:",
+                        *(_event(api, e) for e in events),
+                    ]
                 )
             return "\n".join(_found(api, events, words))
 
@@ -167,11 +175,12 @@ class Tools:
             listed = {v["uuid"] for v in visits}
             older = list({v["uuid"]: v for v in older if v["uuid"] not in listed}.values())
             if not visits and not older:
-                return f"No {'unpaid ' if unpaid_only else ''}visits in the last {back} days."
+                kind = "unpaid " if unpaid_only else ""
+                return f"No {kind}visits in the last {_count(back, 'day')}."
             lines = [f"- {_visit(api, v)}" for v in visits]
             if older:
                 why = "not paid" if unpaid_only else "not paid or still there"
-                lines.append(f"Older than {back} days, listed because {why}:")
+                lines.append(f"Older than {_count(back, 'day')}, listed because {why}:")
                 older.sort(key=lambda v: datetime.fromisoformat(v["arrived_at"]), reverse=True)
                 lines += [f"- {_visit(api, v)}" for v in older]
             return "\n".join(lines)
@@ -283,7 +292,7 @@ def _clean(text, limit):
 
 
 def _event(api, event):
-    seen = ", ".join(f"{n} {label}" for label, n in event["labels"].items())
+    seen = ", ".join(_count(n, label) for label, n in event["labels"].items())
     parts = [", ".join(event["subjects"]), ", ".join(event["alerts"]), seen]
     what = "; ".join(p for p in parts if p) or "motion only"
     line = f"- {api.when(event['occurred_at'])}, {event['camera']}: {what}."
@@ -299,17 +308,21 @@ def _found(api, events, words):
     alike = [e for e in events if e not in sure]
     lines = []
     if sure:
-        lines.append(f"{len(sure)} events labelled, named or described as {said}:")
+        lines.append(f"{_count(len(sure), 'event')} labelled, named or described as {said}:")
         lines += [_event(api, e) for e in sure]
     if alike:
-        start = (
-            f"{len(alike)} more"
-            if sure
-            else f"No event is labelled, named or described as {said}. {len(alike)}"
-        )
-        lines.append(f"{start} only look similar in the pictures. Do not count them as {said}:")
+        none = f"No event is labelled, named or described as {said}. "
+        start = f"{len(alike)} more" if sure else f"{none}{len(alike)}"
+        looks, them = ("only looks", "it") if len(alike) == 1 else ("only look", "them")
+        lines.append(f"{start} {looks} similar in the pictures. Do not count {them} as {said}:")
         lines += [_event(api, e) for e in alike]
     return lines
+
+
+def _count(n, word):
+    if n == 1 or word in SAME:
+        return f"{n} {word}"
+    return f"{n} {PLURALS.get(word, word + 's')}"
 
 
 def _says(event, words):
@@ -328,7 +341,7 @@ def _visit(api, visit):
             text = f"{visit['subject']} seen once at {api.when(visit['arrived_at'])}, departure not seen"
         else:
             text += f", {'last seen' if seen else 'left'} {api.when(visit['departed_at'])}"
-            text += f" ({visit['minutes']} minutes)"
+            text += f" ({_count(visit['minutes'], 'minute')})"
     else:
         text += ", still there"
     amount = f" ${visit['amount']}" if visit["amount"] else ""
