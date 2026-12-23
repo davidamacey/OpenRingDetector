@@ -13,11 +13,11 @@ from sqlalchemy.exc import IntegrityError
 from ring_detector import __version__
 from ring_detector.api import present, schemas
 from ring_detector.api.auth import COOKIE, session_value, signed_in
-from ring_detector.api.deps import Config, Db, Text, found
+from ring_detector.api.deps import Config, Db, SignInLimit, Text, found
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
 from ring_detector.db.models import Watch
-from ring_detector.services import describe, notify, pipeline, status
+from ring_detector.services import describe, notify, pipeline, ring_sign_in, status
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -150,6 +150,7 @@ def send_test(settings: Config) -> schemas.Sent:
 def system(db: Db, settings: Config) -> schemas.SystemOut:
     return schemas.SystemOut(
         version=__version__,
+        ring=status.ring_step(db, settings),
         checks=[schemas.CheckOut(**vars(c)) for c in status.checks(db, settings)],
         clip_bytes=ev.clip_bytes(db),
         clip_limit_bytes=int(settings.archive_max_gb * 1e9),
@@ -161,3 +162,43 @@ def system(db: Db, settings: Config) -> schemas.SystemOut:
         timezone=settings.timezone,
         public_url=settings.public_url,
     )
+
+
+@router.post(
+    "/ring/sign-in",
+    tags=["system"],
+    responses={
+        400: {"model": schemas.Problem, "description": "Wrong email, password or code"},
+        403: {"model": schemas.Problem, "description": "Not allowed with this token, or without"},
+        429: {"model": schemas.Problem, "description": "Too many tries; see Retry-After"},
+        500: {"model": schemas.Problem, "description": "The sign-in could not be saved"},
+        503: {"model": schemas.Problem, "description": "Ring cannot be reached"},
+    },
+)
+def sign_in_to_ring(
+    given: schemas.RingSignInIn, settings: Config, limit: SignInLimit
+) -> schemas.RingSignInOut:
+    """Signs in to the owner's Ring account. The password and the code go to Ring and are not kept.
+
+    Call it with the email and the password. If the answer is `code_needed`, Ring has sent a code:
+    call it again with all three. Without API_TOKEN it only works while no sign-in is working.
+    """
+    try:
+        outcome = ring_sign_in.sign_in(
+            settings,
+            limit,
+            given.email,
+            given.password.get_secret_value(),
+            given.code.get_secret_value() if given.code else None,
+        )
+    except ring_sign_in.Refused as err:
+        raise HTTPException(400, str(err)) from err
+    except ring_sign_in.NotAllowed as err:
+        raise HTTPException(403, str(err)) from err
+    except ring_sign_in.TooManyTries as err:
+        raise HTTPException(429, str(err), headers={"Retry-After": str(err.wait_s)}) from err
+    except ring_sign_in.NotSaved as err:
+        raise HTTPException(500, str(err)) from err
+    except ring_sign_in.Unreachable as err:
+        raise HTTPException(503, str(err)) from err
+    return schemas.RingSignInOut(outcome=outcome)

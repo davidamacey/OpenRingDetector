@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings, get_settings
 from ring_detector.db.session import session_scope
+from ring_detector.services.ring_sign_in import Limit
 from ring_detector.services.storage import Archive
 from ring_detector.vision.clip import TextEncoder
 
@@ -32,10 +33,16 @@ def get_text_encoder() -> TextEncoder:
     return TextEncoder(get_settings())
 
 
+@lru_cache
+def get_sign_in_limit() -> Limit:
+    return Limit()
+
+
 # "function": commit before the response is sent, so the next request sees the change.
 Db = Annotated[Session, Depends(_session, scope="function")]
 Config = Annotated[Settings, Depends(get_settings)]
 Files = Annotated[Archive, Depends(get_archive)]
+SignInLimit = Annotated[Limit, Depends(get_sign_in_limit)]
 Text = Annotated[TextEncoder, Depends(get_text_encoder)]
 
 

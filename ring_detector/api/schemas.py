@@ -7,7 +7,15 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, StringConstraints
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    SecretStr,
+    StringConstraints,
+)
 
 Category = Literal["incident", "wildlife", "known", "person", "vehicle", "animal", "quiet"]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -241,6 +249,7 @@ class CheckOut(BaseModel):
 
 class SystemOut(BaseModel):
     version: str
+    ring: Literal["sign_in", "sign_in_again", "connecting", "connected", "offline"]
     checks: list[CheckOut]
     clip_bytes: int
     clip_limit_bytes: int
@@ -251,6 +260,29 @@ class SystemOut(BaseModel):
     describer: str
     timezone: str
     public_url: str
+
+
+def _digits(code: SecretStr) -> SecretStr:
+    digits = code.get_secret_value().strip()
+    if not (digits.isascii() and digits.isdigit()):
+        raise ValueError("The code has only digits")
+    return SecretStr(digits)
+
+
+class RingSignInIn(BaseModel):
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
+    password: Annotated[SecretStr, Field(min_length=1, max_length=200)]
+    code: Annotated[SecretStr, Field(max_length=12), AfterValidator(_digits)] | None = Field(
+        None, description="The code Ring sent, when it asked for one"
+    )
+
+
+class RingSignInOut(BaseModel):
+    outcome: Literal["signed_in", "code_needed"]
+
+
+class Problem(BaseModel):
+    detail: str
 
 
 class SessionIn(BaseModel):

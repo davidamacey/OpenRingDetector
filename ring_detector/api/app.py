@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from ring_detector import __version__
 from ring_detector.api import events, house, settings
 from ring_detector.api.auth import require_token, same_origin
 from ring_detector.api.deps import Db
+
+
+def refuse_input(_: Request, err: RequestValidationError) -> JSONResponse:
+    """FastAPI's own answer repeats what was sent, which can be a password."""
+    shown = [{k: e[k] for k in ("type", "loc", "msg")} for e in err.errors()]
+    return JSONResponse({"detail": shown}, status_code=422)
 
 
 def create_app() -> FastAPI:
@@ -21,6 +29,7 @@ def create_app() -> FastAPI:
         redoc_url=None,
         dependencies=[Depends(same_origin)],
     )
+    app.exception_handler(RequestValidationError)(refuse_input)
     api = APIRouter(prefix="/api")
     api.include_router(settings.open_router)
     for router in (house.router, events.router, settings.router):

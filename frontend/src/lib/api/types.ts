@@ -489,6 +489,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ring/sign-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign In To Ring
+         * @description Signs in to the owner's Ring account. The password and the code go to Ring and are not kept.
+         *
+         *     Call it with the email and the password. If the answer is `code_needed`, Ring has sent a code:
+         *     call it again with all three. Without API_TOKEN it only works while no sign-in is working.
+         */
+        post: operations["sign_in_to_ring"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -829,6 +852,34 @@ export interface components {
             /** Last Event At */
             last_event_at: string | null;
         };
+        /** Problem */
+        Problem: {
+            /** Detail */
+            detail: string;
+        };
+        /** RingSignInIn */
+        RingSignInIn: {
+            /** Email */
+            email: string;
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+            /**
+             * Code
+             * @description The code Ring sent, when it asked for one
+             */
+            code?: string | null;
+        };
+        /** RingSignInOut */
+        RingSignInOut: {
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "signed_in" | "code_needed";
+        };
         /** Sent */
         Sent: {
             /** Sent */
@@ -945,6 +996,11 @@ export interface components {
         SystemOut: {
             /** Version */
             version: string;
+            /**
+             * Ring
+             * @enum {string}
+             */
+            ring: "sign_in" | "sign_in_again" | "connecting" | "connected" | "offline";
             /** Checks */
             checks: components["schemas"]["CheckOut"][];
             /** Clip Bytes */
@@ -2371,6 +2427,86 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_to_ring: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RingSignInIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RingSignInOut"];
+                };
+            };
+            /** @description Wrong email, password or code */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not allowed with this token, or without */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many tries; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The sign-in could not be saved */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Ring cannot be reached */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
         };
