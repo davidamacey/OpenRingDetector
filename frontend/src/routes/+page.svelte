@@ -182,18 +182,20 @@
           aria-labelledby="day"
         >
           <h2 id="day" class="mb-2 text-title font-semibold">Last 24 hours</h2>
-          <dl class="grid grid-cols-2 gap-x-6">
+          <ul class="grid grid-cols-2 gap-x-6">
             {#each COUNTED as key (key)}
-              <a
-                href="/timeline?category={key}"
-                class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
-              >
-                <Icon name={CATEGORY[key].icon} size={14} class="text-fg-3" />
-                <dt class="flex-1 text-fg-2">{CATEGORY[key].label}</dt>
-                <dd class="font-medium tabular-nums">{view.last_24_hours[key] ?? 0}</dd>
-              </a>
+              <li>
+                <a
+                  href="/timeline?category={key}"
+                  class="flex items-center gap-2 rounded-control py-1 text-body hover:text-accent-text max-md:min-h-11 pointer-coarse:min-h-11"
+                >
+                  <Icon name={CATEGORY[key].icon} size={14} class="text-fg-3" />
+                  <span class="flex-1 text-fg-2">{CATEGORY[key].label}</span>
+                  <span class="font-medium tabular-nums">{view.last_24_hours[key] ?? 0}</span>
+                </a>
+              </li>
             {/each}
-          </dl>
+          </ul>
           {#if view.last_event_at}
             <p class="mt-2 text-meta text-fg-3">Last motion {ago(view.last_event_at)}</p>
           {/if}
