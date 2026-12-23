@@ -12,8 +12,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
+from ring_detector.db import alerts, people, summaries
 from ring_detector.db import events as ev
-from ring_detector.db import people, summaries
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Watch
 from ring_detector.db.session import get_engine, session_scope
@@ -134,6 +134,20 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
     "visits": (lambda db: people.visits(db), "ix_visits_arrived_at_id"),
     "open visit": (lambda db: people.open_visit(db, 1), "visits_.*subject"),
+    "clips of a time": (
+        lambda db: ev.worth_telling(db, NOW - timedelta(days=1), NOW, 120),
+        "ix_events_occurred_at_id",
+    ),
+    "counts of a time": (
+        lambda db: ev.counts_since(db, NOW - timedelta(days=1), NOW),
+        "ix_events_(category_)?occurred_at_id",
+    ),
+    "queue descriptions": (
+        lambda db: ev.queue_descriptions(db, NOW),
+        "ix_events_occurred_at_id",
+    ),
+    "undescribed": (lambda db: ev.undescribed(db, NOW), "ix_events_occurred_at_id"),
+    "describe waiting": (lambda db: ev.describe_waiting(db), "ix_events_describe_queue"),
     "day list": (
         lambda db: summaries.days(db, date(2026, 1, 1), date(2026, 1, 31)),
         "uq_summaries_day",
@@ -145,6 +159,10 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "visits of a time": (
         lambda db: summaries.visits_between(db, NOW - timedelta(days=1), NOW),
         "ix_visits_arrived_at_id",
+    ),
+    "alerts by key": (
+        lambda db: alerts.by_keys(db, ["a", "b"], NOW),
+        "uq_notifications_dedupe_key",
     ),
     "similar pictures": (
         lambda db: db.execute(

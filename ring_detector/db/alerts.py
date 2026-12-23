@@ -28,6 +28,14 @@ def enqueue(db: Session, rows: list[dict[str, Any]]) -> None:
         db.execute(insert(Notification).on_conflict_do_nothing(), rows)
 
 
+def by_keys(db: Session, keys: list[str], since: datetime) -> list[Notification]:
+    """Those with these dedupe keys made since then, locked so none is sent while it changes."""
+    query = select(Notification).where(
+        Notification.dedupe_key == func.any(keys), Notification.created_at >= since
+    )
+    return list(db.scalars(query.with_for_update()))
+
+
 def due(db: Session, now: datetime) -> Notification | None:
     row = db.scalar(
         select(Notification)
