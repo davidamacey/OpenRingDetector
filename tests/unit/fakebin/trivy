@@ -2,3 +2,5 @@
 # Stands in for trivy: keeps its arguments and finds nothing.
 set -euo pipefail
 echo "trivy $*" >> "$FAKE_LOG"
+# 10 is what the gate asks trivy to exit with on a finding.
+[[ -z "${FAKE_FINDING:-}" || "$*" != *"$FAKE_FINDING"* ]] || exit 10

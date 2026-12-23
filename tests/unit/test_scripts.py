@@ -21,6 +21,12 @@ FILES = (
     ".env.example",
     "docker-compose.yml",
     "scripts/download_models.sh",
+    "scripts/build-push.sh",
+    "scripts/common.sh",
+    "scripts/release/check_image_contents.sh",
+    "scripts/release/trivy-allowlist.txt",
+    "scripts/release/trivy_gate.sh",
+    "VERSION",
 )
 
 
@@ -288,3 +294,77 @@ def test_the_scan_gate_wants_a_reason_for_every_exception(
     assert result.returncode == code, result.stderr
     assert bool(checkout.calls("trivy")) == (code == 0)
     assert ("reason" in result.stderr) == (code == 2)
+
+
+IMAGES = ("app", "gpu", "web", "postgres")
+BUILD_PUSH = "scripts/build-push.sh"
+
+
+def release_tags(name: str, version: str) -> list[str]:
+    image = f"davidamacey/openringdetector-{name}"
+    return [f"{image}:{version}", f"{image}:latest"]
+
+
+def built(checkout: Checkout) -> list[str]:
+    return [call for call in checkout.calls("docker") if call.startswith("docker build ")]
+
+
+def pushed(checkout: Checkout) -> list[str]:
+    calls = checkout.calls("docker")
+    return [call.split()[-1] for call in calls if call.startswith("docker push ")]
+
+
+def test_build_push_builds_scans_and_then_pushes_the_four_images(checkout: Checkout) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH)
+    assert result.returncode == 0, result.stderr
+    version = (ROOT / "VERSION").read_text().strip()
+    builds = built(checkout)
+    assert len(builds) == len(IMAGES)
+    for name, call in zip(IMAGES, builds, strict=True):
+        assert all(f"--tag {tag} " in call for tag in release_tags(name, version)), call
+    scans = [call.split()[-1] for call in checkout.calls("trivy")]
+    assert scans == [release_tags(name, version)[0] for name in IMAGES]
+    assert pushed(checkout) == [tag for name in IMAGES for tag in release_tags(name, version)]
+    calls = checkout.calls("docker")
+    first_push = next(i for i, call in enumerate(calls) if call.startswith("docker push "))
+    assert all(calls.index(call) < first_push for call in builds)
+    assert sum("--pull never" in call for call in calls) == 2  # what app and gpu hold
+
+
+def test_the_gpu_image_is_built_as_compose_builds_it(checkout: Checkout) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH, "--only", "gpu", "--no-push")
+    assert result.returncode == 0, result.stderr
+    overlay = (ROOT / "docker-compose.gpu.yml").read_text()
+    runtime = re.search(r'ORT: "([^"]+)"', overlay)
+    assert runtime
+    assert f"--build-arg ORT={runtime[1]} " in built(checkout)[0]
+
+
+@pytest.mark.parametrize("finding", ["openringdetector-app:", "openringdetector-postgres:"])
+def test_nothing_is_pushed_unless_every_image_passes_the_scan(
+    checkout: Checkout, finding: str
+) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH, FAKE_FINDING=finding)
+    assert result.returncode != 0
+    assert built(checkout)
+    assert pushed(checkout) == []
+
+
+def test_build_push_takes_one_image_a_version_and_no_push(checkout: Checkout) -> None:
+    result = checkout.run(
+        checkout.root / BUILD_PUSH, "--only", "web", "--version=9.8.7", "--no-push"
+    )
+    assert result.returncode == 0, result.stderr
+    (call,) = built(checkout)
+    assert all(f"--tag {tag} " in call for tag in release_tags("web", "9.8.7"))
+    assert pushed(checkout) == []
+
+
+@pytest.mark.parametrize("args", [("--only", "nginx"), ("--only",), ("--all",)])
+def test_build_push_refuses_what_it_does_not_know_before_building(
+    checkout: Checkout, args: tuple[str, ...]
+) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH, *args)
+    assert result.returncode != 0
+    assert "ERROR" in result.stderr
+    assert checkout.calls("docker") == []
