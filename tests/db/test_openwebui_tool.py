@@ -189,3 +189,28 @@ def test_an_old_visit_that_still_matters_is_listed(tool: Any, happen: Happen) ->
     owed = asyncio.run(tool.list_visits("housekeeper", days=30, unpaid_only=True))
     assert owed.count("not paid yet") == 1
     assert "Plumber" in asyncio.run(tool.list_visits(days=30))
+
+
+@pytest.mark.parametrize("seconds", [0, 40])
+def test_a_visit_seen_once_is_not_told_as_one_without_length(tool: Any, seconds: int) -> None:
+    with session_scope() as db:
+        her = Subject(name="Housekeeper", kind="vehicle")
+        db.add(her)
+        db.flush()
+        at = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(hours=2)
+        last = at + timedelta(seconds=seconds)
+        db.add(
+            Visit(
+                subject=her,
+                camera=ev.upsert_camera(db, 1, "Porch"),
+                arrived_at=at,
+                last_seen_at=last,
+                departed_at=last,
+                departure_reason="timeout",
+            )
+        )
+    text = asyncio.run(tool.list_visits())
+    assert "Housekeeper seen once at " in text
+    assert "departure not seen" in text
+    assert "0 minutes" not in text
+    assert "arrived" not in text

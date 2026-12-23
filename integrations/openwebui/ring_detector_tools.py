@@ -324,8 +324,11 @@ def _visit(api, visit):
     text = f"{visit['subject']} arrived {api.when(visit['arrived_at'])}"
     if visit["departed_at"]:
         seen = visit["departure_reason"] in ("gone", "timeout")
-        text += f", {'last seen' if seen else 'left'} {api.when(visit['departed_at'])}"
-        text += f" ({visit['minutes']} minutes)"
+        if seen and not visit["minutes"]:
+            text = f"{visit['subject']} seen once at {api.when(visit['arrived_at'])}, departure not seen"
+        else:
+            text += f", {'last seen' if seen else 'left'} {api.when(visit['departed_at'])}"
+            text += f" ({visit['minutes']} minutes)"
     else:
         text += ", still there"
     amount = f" ${visit['amount']}" if visit["amount"] else ""
