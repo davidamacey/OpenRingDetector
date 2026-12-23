@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { api, unwrap, type Visit } from '#lib/api/client.js';
+  import { api, media, unwrap, type Visit } from '#lib/api/client.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+  import Thumb from '#lib/components/Thumb.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -53,7 +54,16 @@
     timeout: 'Not seen again',
     manual: 'Ended by you',
   };
+
+  function when(visit: Visit): string {
+    const from = house.clock.when(visit.arrived_at);
+    if (!visit.departed_at) return `Since ${from}`;
+    const unseen = visit.departure_reason === 'gone' || visit.departure_reason === 'timeout';
+    return `${from}${unseen ? ', last seen' : ' to'} ${house.clock.until(visit.arrived_at, visit.departed_at)}`;
+  }
 </script>
+
+{#snippet nameOne()}<a class="btn" href="/known">See who is known</a>{/snippet}
 
 <PageShell title="Visits">
   <PageHeader title="Visits" description="When the vehicles and people you know came and went.">
@@ -80,38 +90,40 @@
       description={filter
         ? undefined
         : 'A visit starts when a vehicle or person you named shows up in a clip.'}
+      action={filter ? undefined : nameOne}
     />
   {:else}
     <ul class="surface divide-y divide-line">
       {#each items as visit (visit.uuid)}
-        <li class="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
-          <div class="min-w-48 flex-1">
-            <p class="text-body font-medium">{visit.subject}</p>
-            <p class="text-meta text-fg-2">
-              {house.clock.when(visit.arrived_at)}
-              {#if visit.departed_at}
-                {visit.departure_reason === 'gone' || visit.departure_reason === 'timeout'
-                  ? ', last seen'
-                  : 'to'}
-                {house.clock.time(visit.departed_at)}
+        <li
+          class="grid grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-3 p-3 lg:grid-cols-[6rem_minmax(0,1fr)_auto_auto]"
+        >
+          <Thumb
+            src={visit.arrival_event ? media.poster(visit.arrival_event, 240) : undefined}
+            icon="film"
+            class="aspect-video rounded-control"
+          />
+          <div class="min-w-0">
+            <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body font-medium">
+              {visit.subject}
+              {#if !visit.departed_at}
+                <span class="chip chip-success">There now</span>
+              {:else if visit.paid_at}
+                <span class="chip chip-success">
+                  <Icon name="check" size={12} /> Paid {money(visit.amount)}
+                </span>
+              {:else if visit.payment_due}
+                <span class="chip chip-warn">To pay {money(visit.amount)}</span>
+              {:else if visit.departure_reason}
+                <span class="chip">{ENDED[visit.departure_reason]}</span>
               {/if}
             </p>
-          </div>
-          <p class="w-24 text-body tabular-nums">{span(visit.minutes)}</p>
-          <div class="flex w-40 flex-wrap gap-1">
-            {#if !visit.departed_at}
-              <span class="chip chip-success">There now</span>
-            {:else if visit.paid_at}
-              <span class="chip chip-success">
-                <Icon name="check" size={12} /> Paid {money(visit.amount)}
-              </span>
-            {:else if visit.payment_due}
-              <span class="chip chip-warn">To pay {money(visit.amount)}</span>
-            {:else if visit.departure_reason}
-              <span class="chip">{ENDED[visit.departure_reason]}</span>
+            <p class="mt-0.5 text-meta text-fg-2 tabular-nums">{when(visit)}</p>
+            {#if visit.minutes}
+              <p class="text-meta text-fg-2 tabular-nums">Stayed {span(visit.minutes)}</p>
             {/if}
           </div>
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2 max-lg:col-span-full max-lg:row-start-2">
             {#if visit.arrival_event}
               <a class="btn-sm" href="/events/{visit.arrival_event}">Arrival</a>
             {/if}
@@ -119,16 +131,16 @@
               <a class="btn-sm" href="/events/{visit.departure_event}">Departure</a>
             {/if}
             <VisitActions {visit} onchange={() => load()} />
-            <button
-              type="button"
-              class="btn-sm btn-ghost btn-icon"
-              aria-label="Delete this visit"
-              title="Delete this visit"
-              onclick={() => (removing = visit)}
-            >
-              <Icon name="trash-2" size={14} />
-            </button>
           </div>
+          <button
+            type="button"
+            class="btn-sm btn-ghost btn-icon self-start max-lg:col-start-3 max-lg:row-start-1 lg:self-center"
+            aria-label="Delete the visit of {visit.subject}, {house.clock.when(visit.arrived_at)}"
+            title="Delete this visit"
+            onclick={() => (removing = visit)}
+          >
+            <Icon name="trash-2" size={14} />
+          </button>
         </li>
       {/each}
     </ul>
