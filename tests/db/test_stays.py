@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -64,6 +65,16 @@ def test_an_unknown_car_makes_guests_and_its_going_ends_the_stay(
         assert house.house_state(db, now()).state == "empty"
         rows = db.scalars(select(Stay).order_by(Stay.id)).all()
         assert [(r.state, r.ends_at is None) for r in rows] == [("guests", False), ("empty", True)]
+
+
+def test_a_car_outside_the_parking_areas_is_not_a_guest(config: Settings, happen: Happen) -> None:
+    passing = replace(vehicle(), counts=False)
+    with session_scope() as db:
+        happen(db, 1, clip([passing], [passing]))
+        happen(db, 5, clip([passing], [passing]))
+    refresh(config, now())
+    with session_scope() as db:
+        assert house.house_state(db, now()).state == "empty"
 
 
 def test_a_known_car_is_not_a_guest(config: Settings, happen: Happen) -> None:

@@ -41,6 +41,7 @@ def car_looks(db: Session, since: datetime, limit: int) -> dict[int, list[CarLoo
         Detection.frame_id == Frame.id,
         Detection.color.is_not(None),
         Detection.subject_id.is_(None),
+        Detection.counts_for_visits,  # a car outside every parking area is passing by
     )
     rows = db.execute(
         select(
