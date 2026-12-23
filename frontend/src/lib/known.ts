@@ -1,6 +1,6 @@
 /** How the known vehicles and people are told about, on their own page and on a clip. */
-import type { Detection, Subject, Visit } from './api/client';
-import { money, type Clock } from './format';
+import type { Detection, Subject } from './api/client';
+import { money } from './format';
 
 /** What happens when it comes and goes, in one line. */
 export function rulesLine(s: Subject): string {
@@ -13,13 +13,16 @@ export function rulesLine(s: Subject): string {
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-const percent = (score: number) => `${Math.round(score * 100)}% match`;
 
-/** "Housekeeper, Red Alfa Romeo Stelvio, 94% match" */
+/** How sure a match is, in words; the number is only for a hover. */
+export function likelihood(score: number): string {
+  if (score >= 0.9) return 'Very likely';
+  return score >= 0.75 ? 'Likely' : 'Maybe';
+}
+
+/** "Housekeeper, Red Alfa Romeo Stelvio" */
 export function statement(d: Detection, subject?: Pick<Subject, 'description'>): string {
-  return [d.subject, subject?.description, d.subject_score !== null && percent(d.subject_score)]
-    .filter(Boolean)
-    .join(', ');
+  return [d.subject, subject?.description].filter(Boolean).join(', ');
 }
 
 /** A recognised box is stated; only an unnamed car or person is asked about. */
@@ -52,17 +55,40 @@ export function recognised(frames: { available: boolean; detections: Detection[]
 /** What a screen reader says for one box on the picture. */
 export function boxLabel(d: Detection): string {
   if (d.subject)
-    return [d.subject, d.label, d.subject_score !== null && percent(d.subject_score)]
+    return [
+      d.subject,
+      d.label,
+      d.subject_score !== null && likelihood(d.subject_score).toLowerCase(),
+    ]
       .filter(Boolean)
       .join(', ');
   return d.teachable ? `${capital(d.label)}, not named yet` : capital(d.label);
 }
 
-/** "Arrived Mon, Mar 2, 3:00 PM, left 5:30 PM" */
-export function stay(visit: Visit, clock: Clock, now = new Date()): string {
-  const arrived = `Arrived ${clock.when(visit.arrived_at, now)}`;
-  if (!visit.departed_at) return `${arrived}, still here`;
-  return `${arrived}, left ${clock.until(visit.arrived_at, visit.departed_at, now)}`;
+/**
+ * The unnamed cars and people of a picture, each with a label that tells it from the others of
+ * its kind by their order from the left: "Car, left", "Car, right"; past three, "Car 4".
+ */
+export function unnamedLabels(detections: Detection[]): { detection: Detection; label: string }[] {
+  const named = toName(detections);
+  const middle = (d: Detection) => d.x + d.w / 2;
+  return named.map((d) => {
+    const what = capital(d.label);
+    const kin = named.filter((o) => o.label === d.label).sort((a, b) => middle(a) - middle(b));
+    if (kin.length < 2) return { detection: d, label: what };
+    const at = kin.indexOf(d);
+    if (kin.length > 3) return { detection: d, label: `${what} ${at + 1}` };
+    const where = at === 0 ? 'left' : at === kin.length - 1 ? 'right' : 'middle';
+    return { detection: d, label: `${what}, ${where}` };
+  });
+}
+
+/** Who wrote a clip's description, by kind; the model's own name means nothing to a reader. */
+export function writtenBy(model: string | null): string {
+  if (!model) return 'Ring';
+  if (/^claude/i.test(model)) return 'Claude';
+  if (/^(gpt|o\d|chatgpt)/i.test(model)) return 'OpenAI';
+  return 'Local model';
 }
 
 const PAGES: [RegExp, string][] = [

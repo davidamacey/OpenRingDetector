@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { api, media, unwrap } from '#lib/api/client.js';
   import DetectionPanel from '#lib/components/DetectionPanel.svelte';
   import KnownMatch from '#lib/components/KnownMatch.svelte';
+  import Thumb from '#lib/components/Thumb.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
@@ -11,12 +12,22 @@
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { accident, badge, headline } from '#lib/events.js';
   import { things } from '#lib/format.js';
-  import { backTo, boxLabel, panelFor, recognised, toName } from '#lib/known.js';
+  import {
+    backTo,
+    boxLabel,
+    panelFor,
+    recognised,
+    toName,
+    unnamedLabels,
+    writtenBy,
+  } from '#lib/known.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { centre } from '#lib/scroll.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import { system } from '#lib/stores/house.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import { partOf } from '#lib/visit.js';
+  import { loadClipContext } from '#lib/visitData.js';
 
   const uuid = $derived(page.params.uuid ?? '');
   const event = $derived.by(() => {
@@ -55,7 +66,17 @@
   });
   const subjectOf = (uuid: string | null) => subjects.data?.find((s) => s.uuid === uuid);
   const known = $derived(recognised(e?.frames ?? []));
-  const nameable = $derived(toName(frame?.detections ?? []));
+  const nameable = $derived(unnamedLabels(frame?.detections ?? []));
+  // The visits it is part of and the clips either side, read once the clip is.
+  const context = $derived.by(() => {
+    const detail = e;
+    const subjects = known;
+    return detail ? new Resource(() => loadClipContext(detail, subjects, house.clock)) : undefined;
+  });
+  $effect(() => {
+    void context?.load();
+  });
+  const around = $derived(context?.data);
   const anyNameable = $derived(e?.frames.some((f) => toName(f.detections).length));
   const stored = $derived((e?.frames ?? []).flatMap((f, i) => (f.available ? [i] : [])));
   const place = $derived(stored.indexOf(at));
@@ -86,6 +107,8 @@
       return;
     if (ev.key === 'ArrowLeft') step(-1);
     else if (ev.key === 'ArrowRight') step(1);
+    else if (ev.key === '[' && around?.previous) void goto(`/events/${around.previous}`);
+    else if (ev.key === ']' && around?.next) void goto(`/events/${around.next}`);
     else if (ev.key === 'Escape') selected = undefined;
   }
 
@@ -146,6 +169,35 @@
         <p class="text-body text-fg-2">
           {house.clock.when(e.occurred_at)}, {e.camera}
         </p>
+        {#each around?.visits ?? [] as visit (visit.uuid)}
+          <a
+            href="/visits/{visit.uuid}"
+            class="mt-1 flex min-h-8 w-fit items-center gap-1 text-body text-accent-text hover:underline pointer-coarse:min-h-11"
+          >
+            {partOf(visit, house.clock)}
+            <Icon name="chevron-right" size={14} />
+          </a>
+        {/each}
+      </div>
+      <div class="flex gap-1" role="group" aria-label="Clips of the same day">
+        <a
+          class="btn btn-icon"
+          href={around?.previous ? `/events/${around.previous}` : undefined}
+          aria-disabled={!around?.previous}
+          aria-label="Previous clip of the day"
+          title="Previous clip of the day ([ key)"
+        >
+          <Icon name="chevron-left" />
+        </a>
+        <a
+          class="btn btn-icon"
+          href={around?.next ? `/events/${around.next}` : undefined}
+          aria-disabled={!around?.next}
+          aria-label="Next clip of the day"
+          title="Next clip of the day (] key)"
+        >
+          <Icon name="chevron-right" />
+        </a>
       </div>
       <span class="chip {kind.chip}"><Icon name={kind.icon} size={12} /> {kind.label}</span>
       <button
@@ -350,7 +402,6 @@
               <KnownMatch
                 {detection}
                 subject={subjectOf(detection.subject_uuid)}
-                at={e.occurred_at}
                 onclose={() => (selected = undefined)}
                 onchange={() => void event.load()}
               />
@@ -370,7 +421,6 @@
               <KnownMatch
                 detection={d}
                 subject={subjectOf(d.subject_uuid)}
-                at={e.occurred_at}
                 onchange={() => void event.load()}
               />
             </div>
@@ -381,19 +431,29 @@
           <section class="surface p-4 sm:max-lg:col-span-2" aria-labelledby="who">
             <h2 id="who" class="mb-1 text-title font-semibold">Who is this?</h2>
             <p class="mb-3 text-meta text-fg-2">
-              {known.length ? 'Not recognised yet. ' : ''}Select a car or person to say it is one of
-              the known, or to name someone new. A vehicle named here is watched for from the next
-              clip on.
+              Select a car or person to say it is one of the known, or to name someone new. A
+              vehicle named here is watched for from the next clip on.
             </p>
             {#if nameable.length}
-              <div class="flex flex-wrap gap-2">
-                {#each nameable as d (d.uuid)}
-                  <button type="button" class="btn-sm" onclick={() => (selected = d.uuid)}>
-                    <Icon name={d.teachable === 'person' ? 'user' : 'car'} size={14} />
-                    {d.label.charAt(0).toUpperCase() + d.label.slice(1)}
-                  </button>
+              <ul class="flex flex-wrap gap-2">
+                {#each nameable as n (n.detection.uuid)}
+                  <li>
+                    <button
+                      type="button"
+                      class="flex w-28 flex-col overflow-hidden rounded-control border border-line-strong bg-surface-2 text-left hover:border-accent"
+                      onclick={() => (selected = n.detection.uuid)}
+                    >
+                      <Thumb
+                        src={media.crop(n.detection.uuid)}
+                        icon={n.detection.teachable === 'person' ? 'user' : 'car'}
+                        whole
+                        class="h-16 w-full"
+                      />
+                      <span class="px-2 py-1 text-meta">{n.label}</span>
+                    </button>
+                  </li>
                 {/each}
-              </div>
+              </ul>
             {:else}
               <p class="text-meta text-fg-2">No car or person in this picture; try another one.</p>
             {/if}
@@ -410,7 +470,7 @@
           {/if}
           {#if e.summary}
             <p class="text-body">{e.summary}</p>
-            <p class="mt-1 text-meta text-fg-3">Written by {e.described_by ?? 'Ring'}</p>
+            <p class="mt-1 text-meta text-fg-3">Written by {writtenBy(e.described_by)}</p>
           {:else if e.describe_status === 'pending'}
             <p class="text-body text-fg-2">Being described now.</p>
           {:else if e.describe_status === 'failed'}

@@ -1,7 +1,8 @@
 /**
  * The data of the Visit page, the subject page and a clip's visit, in the shapes of the plan's
  * API (docs/design/ux_audit_plan.md, section 6.1): `GET /api/visits/{uuid}`, `PATCH notes`,
- * `GET /api/subjects/{uuid}/stats`, and `SubjectDetail.visits_this_week`. Each is read from the server when it has it, and otherwise put together
+ * `GET /api/subjects/{uuid}/stats`, `SubjectDetail.visits_this_week` and `EventDetail.visits`,
+ * `previous` and `next`. Each is read from the server when it has it, and otherwise put together
  * from the routes there are; the pages only see these shapes, so the switch is in this file.
  */
 import {
@@ -10,15 +11,19 @@ import {
   unwrap,
   type CabinEvent,
   type Category,
+  type Detection,
   type SubjectDetail,
   type Visit,
 } from './api/client';
 import type { components } from './api/types';
 import { shiftDay } from './activity';
+import { toSpan, type VisitSpan } from './activityData';
 import type { Clock } from './format';
 import type { Page } from './pager.svelte';
 import { mondayOf, statsFrom, type SubjectStats } from './patterns';
-import { neighbours } from './visit';
+import { closestClips, neighbours } from './visit';
+
+type EventDetail = components['schemas']['EventDetail'];
 
 export interface VisitClip {
   uuid: string;
@@ -176,6 +181,53 @@ export function visitsThisWeek(subject: SubjectDetail, visits: Visit[], clock: C
   if (sent !== undefined) return sent;
   const monday = mondayOf(clock.dayKey(new Date()));
   return visits.filter((v) => clock.dayKey(v.arrived_at) >= monday).length;
+}
+
+export interface ClipContext {
+  /** The visits of those seen in the clip that were going on at its time. */
+  visits: VisitSpan[];
+  /** The clips before and after it on the same day. */
+  previous: string | null;
+  next: string | null;
+}
+
+type SentDetail = EventDetail & Partial<ClipContext>;
+
+/** The visits a clip is part of and its neighbours on the day. */
+export async function loadClipContext(
+  e: EventDetail,
+  known: Detection[],
+  clock: Clock
+): Promise<ClipContext> {
+  const sent = e as SentDetail;
+  if (sent.visits && sent.previous !== undefined && sent.next !== undefined)
+    return { visits: sent.visits, previous: sent.previous, next: sent.next };
+  const at = e.occurred_at;
+  const end = clock.endOfDay(clock.dayKey(at));
+  const [visits, older, newer] = await Promise.all([
+    Promise.all(
+      known.map((d) =>
+        unwrap(
+          api.GET('/api/subjects/{uuid}/visit', {
+            params: { path: { uuid: d.subject_uuid! }, query: { at } },
+          })
+        )
+      )
+    ),
+    unwrap(api.GET('/api/events', { params: { query: { to: at, limit: 2 } } })),
+    pages(
+      (cursor) =>
+        unwrap(
+          api.GET('/api/events', { params: { query: { from: at, to: end, cursor, limit: PAGE } } })
+        ),
+      () => false,
+      5
+    ),
+  ]);
+  return {
+    visits: visits.filter((v): v is Visit => Boolean(v)).map(toSpan),
+    ...closestClips(e.uuid, at, older.items, newer.items, clock),
+  };
 }
 
 /** When the 26 weeks the subject page can show begin: the start of a Monday at the house. */

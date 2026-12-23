@@ -56,11 +56,10 @@
       class="h-24 max-w-40 min-w-16 rounded-control bg-surface-2 object-contain"
     />
     <div class="min-w-0 flex-1">
-      <h2 class="text-title font-semibold">{what}</h2>
-      <p class="text-meta text-fg-2">
-        {detection.teachable ? 'Not named yet, ' : ''}{Math.round(detection.score * 100)}% sure it
-        is a {detection.label}
-      </p>
+      <h2 class="text-title font-semibold" title="{Math.round(detection.score * 100)}% sure">
+        {what}
+      </h2>
+      {#if detection.teachable}<p class="text-meta text-fg-2">Not named yet</p>{/if}
       {#if detection.plate}
         <p class="text-meta text-fg-2">Plate <span class="font-mono">{detection.plate}</span></p>
       {/if}

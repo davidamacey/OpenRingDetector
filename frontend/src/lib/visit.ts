@@ -1,6 +1,7 @@
 /** How one stay is told: its state, its times, the bar around it and its notes. */
 import type { Visit } from './api/client';
 import { shiftDay } from './activity';
+import type { VisitSpan } from './activityData';
 import { money, span, type Clock } from './format';
 import { mondayOf } from './patterns';
 
@@ -79,6 +80,37 @@ export function neighbours(list: { uuid: string }[], uuid: string) {
   const at = list.findIndex((v) => v.uuid === uuid);
   if (at < 0) return { previous: null, next: null };
   return { previous: list[at + 1]?.uuid ?? null, next: list[at - 1]?.uuid ?? null };
+}
+
+/**
+ * The clips just before and after one, on the same house day. `older` and `newer` are lists
+ * newest first that end, or begin, at the clip itself.
+ */
+export function closestClips(
+  uuid: string,
+  at: string,
+  older: { uuid: string; occurred_at: string }[],
+  newer: { uuid: string; occurred_at: string }[],
+  clock: Clock
+) {
+  const day = clock.dayKey(at);
+  const same = (c: { uuid: string; occurred_at: string }) =>
+    c.uuid !== uuid && clock.dayKey(c.occurred_at) === day;
+  return {
+    previous: older.find(same)?.uuid ?? null,
+    next: newer.filter(same).at(-1)?.uuid ?? null,
+  };
+}
+
+/** "Part of Housekeeper's visit, Today, 10:02 AM to 1:40 PM" */
+export function partOf(v: VisitSpan, clock: Clock, now = new Date()): string {
+  const from = clock.when(v.arrived_at, now);
+  const when = !v.departed_at
+    ? `since ${from}`
+    : v.departed_at === v.arrived_at
+      ? `seen ${from}`
+      : `${from} to ${clock.until(v.arrived_at, v.departed_at, now)}`;
+  return `Part of ${v.subject}'s visit, ${when}`;
 }
 
 /**

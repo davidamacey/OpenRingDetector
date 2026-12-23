@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Visit } from './api/client';
 import { Clock } from './format';
-import { neighbours, NotesDraft, stayWindow, timesLine, visitState, weekGroups } from './visit';
+import {
+  closestClips,
+  neighbours,
+  NotesDraft,
+  partOf,
+  stayWindow,
+  timesLine,
+  visitState,
+  weekGroups,
+} from './visit';
 
 const clock = new Clock('UTC');
 const now = new Date('2026-12-22T18:00:00Z');
@@ -132,6 +141,49 @@ describe('the visits either side', () => {
     expect(neighbours(list, 'c')).toEqual({ previous: 'b', next: null });
     expect(neighbours(list, 'a')).toEqual({ previous: null, next: 'b' });
     expect(neighbours(list, 'x')).toEqual({ previous: null, next: null });
+  });
+});
+
+describe('the clips either side of a clip', () => {
+  const at = '2026-12-22T10:00:00Z';
+  const clip = (uuid: string, occurred_at: string) => ({ uuid, occurred_at });
+
+  it('are the nearest older and newer ones of the same house day', () => {
+    const older = [clip('self', at), clip('o1', '2026-12-22T09:00:00Z')];
+    const newer = [
+      clip('n2', '2026-12-22T12:00:00Z'),
+      clip('n1', '2026-12-22T11:00:00Z'),
+      clip('self', at),
+    ];
+    expect(closestClips('self', at, older, newer, clock)).toEqual({ previous: 'o1', next: 'n1' });
+  });
+
+  it('stop at the end of the day', () => {
+    const older = [clip('o1', '2026-12-21T23:00:00Z')];
+    const newer = [clip('n1', '2026-12-23T00:30:00Z')];
+    expect(closestClips('self', at, older, newer, clock)).toEqual({ previous: null, next: null });
+  });
+});
+
+describe('a clip inside a visit', () => {
+  it('names the visit it is part of', () => {
+    const span = {
+      uuid: 'v',
+      subject: 'Housekeeper',
+      subject_uuid: 's1',
+      arrived_at: '2026-12-22T10:02:00Z',
+      departed_at: '2026-12-22T13:40:00Z',
+      paid: false,
+    };
+    expect(partOf(span, clock, now)).toBe(
+      "Part of Housekeeper's visit, Today, 10:02 AM to 1:40 PM"
+    );
+    expect(partOf({ ...span, departed_at: span.arrived_at }, clock, now)).toBe(
+      "Part of Housekeeper's visit, seen Today, 10:02 AM"
+    );
+    expect(partOf({ ...span, departed_at: null }, clock, now)).toBe(
+      "Part of Housekeeper's visit, since Today, 10:02 AM"
+    );
   });
 });
 
