@@ -1,6 +1,6 @@
 """One token for everything, one that only reads. No token set means a trusted local network.
 
-The security model is in docs/security.md.
+The security model is in docs-site/docs/operations/security.md.
 """
 
 from __future__ import annotations

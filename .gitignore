@@ -75,6 +75,7 @@ test_output/
 archive/
 node_modules
 .svelte-kit/
+.docusaurus/
 frontend/build/
 test-results/
 .tmp/

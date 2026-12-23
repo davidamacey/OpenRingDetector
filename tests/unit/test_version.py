@@ -16,18 +16,24 @@ def test_every_written_version_matches_the_version_file() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
     frontend = json.loads((ROOT / "frontend" / "package.json").read_text())
     lock = json.loads((ROOT / "frontend" / "package-lock.json").read_text())
+    docs = json.loads((ROOT / "docs-site" / "package.json").read_text())
+    docs_lock = json.loads((ROOT / "docs-site" / "package-lock.json").read_text())
 
     assert {
         "pyproject.toml": project["version"],
         "ring_detector/__init__.py": ring_detector.__version__,
         "frontend/package.json": frontend["version"],
         "frontend/package-lock.json": lock["packages"][""]["version"],
+        "docs-site/package.json": docs["version"],
+        "docs-site/package-lock.json": docs_lock["packages"][""]["version"],
     } == dict.fromkeys(
         [
             "pyproject.toml",
             "ring_detector/__init__.py",
             "frontend/package.json",
             "frontend/package-lock.json",
+            "docs-site/package.json",
+            "docs-site/package-lock.json",
         ],
         version,
     )

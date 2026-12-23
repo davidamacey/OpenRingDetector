@@ -1,0 +1,54 @@
+version: 2
+# Weekly, grouped: one pull request per ecosystem instead of one per package. Every group is declared twice
+# because a group applies to version updates only unless it says `applies-to: security-updates`.
+# Python is locked in requirements*.lock, which Dependabot does not read: scripts/lock-requirements.sh moves
+# them, and the Trivy gate in CI names what is vulnerable.
+updates:
+  - package-ecosystem: "npm"
+    directories:
+      - "/frontend"
+      - "/docs-site"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies"]
+    ignore:
+      # typescript-eslint and Docusaurus stop at TypeScript 6.
+      - dependency-name: "typescript"
+        versions: [">=7.0.0"]
+    groups:
+      web:
+        applies-to: version-updates
+        patterns: ["*"]
+      web-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels: ["dependencies"]
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ["*"]
+      github-actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/frontend"
+      - "/docker/postgres"
+      - "/docs-site"
+    schedule:
+      interval: "monthly"
+    labels: ["dependencies"]
+    groups:
+      docker:
+        applies-to: version-updates
+        patterns: ["*"]
+      docker-security:
+        applies-to: security-updates
+        patterns: ["*"]

@@ -24,6 +24,7 @@ repos:
       - id: check-json
       - id: check-added-large-files
         args: [--maxkb=500]
+        exclude: ^docs-site/package-lock\.json$
       - id: check-merge-conflict
       - id: check-case-conflict
       - id: mixed-line-ending
@@ -156,7 +157,7 @@ repos:
         entry: .venv/bin/python -B -m pytest -q -p no:cacheprovider tests/unit
         language: system
         pass_filenames: false
-        files: ^(ring_detector/|tests/unit/|frontend/openapi\.json$)
+        files: ^(ring_detector/|tests/unit/|frontend/openapi\.json$|docs-site/(docs/configuration/settings\.md|package(-lock)?\.json)$)
         stages: [pre-push]
 
   - repo: https://github.com/PyCQA/bandit

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,15 +13,24 @@ ROOT = Path(__file__).parents[2]
 FAKEBIN = Path(__file__).parent / "fakebin"
 PAYLOAD = "what a model file holds"
 MODELS = ("clip_vision_int8.onnx", "clip_text_int8.onnx", "clip_tokenizer.json", "yolo26s.onnx")
+LAUNCHER = "openringdetector.sh"
+INSTALLER = "setup-openringdetector.sh"
+FILES = (
+    LAUNCHER,
+    INSTALLER,
+    ".env.example",
+    "docker-compose.yml",
+    "scripts/download_models.sh",
+)
 
 
 class Checkout:
-    """A copy of what `./ring` uses: it works in its own folder, so the repo's is never run."""
+    """A copy of what the scripts use: they work in their own folder, so the repo's never runs."""
 
     def __init__(self, tmp: Path) -> None:
         self.tmp = tmp
         self.root = tmp / "checkout"
-        for name in ("ring", ".env.example", "docker-compose.yml", "scripts/download_models.sh"):
+        for name in FILES:
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / name, self.root / name)
         self.log = tmp / "calls.log"
@@ -36,10 +46,13 @@ class Checkout:
         for tool in ("docker", "curl", "sha256sum", "trivy"):
             assert shutil.which(tool, path=self.env["PATH"]) == str(FAKEBIN / tool)
 
-    def run(self, *command: str | Path, **env: str) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, *command: str | Path, stdin: str = "", **env: str
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [str(part) for part in command],
             cwd=self.tmp,
+            input=stdin,
             env={**self.env, **env},
             capture_output=True,
             text=True,
@@ -47,8 +60,8 @@ class Checkout:
             check=False,
         )
 
-    def ring(self, command: str) -> subprocess.CompletedProcess[str]:
-        result = self.run(self.root / "ring", command)
+    def ring(self, *command: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
+        result = self.run(self.root / LAUNCHER, *command, stdin=stdin)
         assert result.returncode == 0, result.stderr
         return result
 
@@ -108,16 +121,18 @@ def test_setup_puts_the_models_where_env_says(checkout: Checkout, quote: str) ->
 def test_a_models_folder_named_in_the_shell_wins_over_env(checkout: Checkout) -> None:
     checkout.configure(f"MODELS_DIR={checkout.tmp / 'from-env'}")
     shell = checkout.tmp / "from-shell"  # compose mounts this one, so the models belong there
-    result = checkout.run(checkout.root / "ring", "setup", MODELS_DIR=str(shell))
+    result = checkout.run(checkout.root / LAUNCHER, "setup", MODELS_DIR=str(shell))
     assert result.returncode == 0, result.stderr
     assert_models(shell)
 
 
-@pytest.mark.parametrize("command", ["login", "start", "restart", "update"])
+@pytest.mark.parametrize(
+    "command", ["login", "start", "restart", "update", "backup", "restore", "uninstall"]
+)
 def test_nothing_runs_without_env(checkout: Checkout, command: str) -> None:
-    result = checkout.run(checkout.root / "ring", command)
+    result = checkout.run(checkout.root / LAUNCHER, command)
     assert result.returncode != 0
-    assert "./ring setup" in result.stderr
+    assert "./openringdetector.sh setup" in result.stderr
     assert checkout.log.read_text() == ""
 
 
@@ -131,6 +146,120 @@ def test_login_and_start_run_compose(checkout: Checkout) -> None:
         "docker compose up -d",
     ]
     assert "http://localhost:8088\n" in started.stdout
+
+
+def test_a_backup_is_the_database_dump_and_only_the_owner_reads_it(checkout: Checkout) -> None:
+    checkout.configure()
+    checkout.ring("backup")
+    (dump,) = (checkout.root / "backups").iterdir()
+    assert dump.suffix == ".dump"
+    assert dump.read_text() == PAYLOAD
+    assert dump.stat().st_mode & 0o077 == 0
+
+
+def test_a_failed_backup_leaves_no_file(checkout: Checkout) -> None:
+    checkout.configure()
+    result = checkout.run(checkout.root / LAUNCHER, "backup", FAKE_FAIL="pg_dump")
+    assert result.returncode != 0
+    assert list((checkout.root / "backups").iterdir()) == []
+
+
+@pytest.mark.parametrize("command", ["restore", "uninstall"])
+def test_what_destroys_data_wants_a_yes(checkout: Checkout, command: str) -> None:
+    checkout.configure()
+    (checkout.tmp / "old.dump").write_text(PAYLOAD)
+    result = checkout.run(checkout.root / LAUNCHER, command, "old.dump", stdin="y\n")
+    assert result.returncode != 0
+    assert "Nothing changed" in result.stderr
+    assert checkout.calls("docker") == []
+
+
+def test_restore_replaces_the_database_and_starts_the_app_again(checkout: Checkout) -> None:
+    checkout.configure()
+    (checkout.tmp / "old.dump").write_text(PAYLOAD)  # named from where the owner stands
+    checkout.ring("restore", "old.dump", stdin="yes\n")
+    calls = checkout.calls("docker")
+    steps = ("stop worker api", "pg_restore --list", "dropdb", "--exit-on-error")
+    order = [next(i for i, call in enumerate(calls) if step in call) for step in steps]
+    assert order == sorted(order)
+    assert calls[-1] == "docker compose up -d"
+
+
+def test_a_failed_restore_leaves_the_app_stopped(checkout: Checkout) -> None:
+    checkout.configure()
+    (checkout.tmp / "old.dump").write_text(PAYLOAD)
+    result = checkout.run(
+        checkout.root / LAUNCHER, "restore", "old.dump", stdin="yes\n", FAKE_FAIL="--exit-on-error"
+    )
+    assert result.returncode != 0
+    assert "docker compose up -d" not in checkout.calls("docker")
+
+
+def test_an_unreadable_backup_is_refused_before_anything_is_dropped(checkout: Checkout) -> None:
+    checkout.configure()
+    (checkout.tmp / "old.dump").write_text("not a dump")
+    result = checkout.run(
+        checkout.root / LAUNCHER, "restore", "old.dump", stdin="yes\n", FAKE_FAIL="--list"
+    )
+    assert result.returncode != 0
+    assert not any("dropdb" in call for call in checkout.calls("docker"))
+
+
+def test_uninstall_removes_containers_images_and_volumes_but_keeps_the_files(
+    checkout: Checkout,
+) -> None:
+    checkout.configure()
+    checkout.ring("setup")
+    checkout.ring("uninstall", stdin="yes\n")
+    assert checkout.calls("docker")[-1] == "docker compose down -v --rmi all"
+    assert (checkout.root / ".env").is_file()
+    assert_models(checkout.root / "models")
+
+
+def env_of(root: Path) -> dict[str, str]:
+    lines = (root / ".env").read_text().splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+
+
+def test_install_in_a_clone_makes_secrets_builds_and_starts(checkout: Checkout) -> None:
+    result = checkout.run(checkout.root / INSTALLER)
+    assert result.returncode == 0, result.stderr
+    env = env_of(checkout.root)
+    for name, length in (("DB_PASSWORD", 48), ("API_TOKEN", 48), ("NTFY_TOPIC", 32)):
+        assert re.fullmatch(f"[0-9a-f]{{{length}}}", env[name]), name
+        assert env[name] not in result.stdout, "a secret was printed"
+    assert (checkout.root / ".env").stat().st_mode & 0o077 == 0
+    calls = checkout.calls("docker")
+    assert "docker compose build" in calls
+    assert calls[-1] == "docker compose up -d"
+    assert_models(checkout.root / "models")
+
+
+def test_install_keeps_an_env_that_is_there(checkout: Checkout) -> None:
+    mine = "DB_PASSWORD=mine\nAPI_TOKEN=\n"
+    (checkout.root / ".env").write_text(mine)
+    result = checkout.run(checkout.root / INSTALLER)
+    assert result.returncode == 0, result.stderr
+    assert (checkout.root / ".env").read_text() == mine
+
+
+def test_the_one_line_install_clones_first(checkout: Checkout) -> None:
+    result = checkout.run(
+        "bash",
+        stdin=(checkout.root / INSTALLER).read_text(),
+        FAKE_REPO=str(checkout.root),
+    )
+    assert result.returncode == 0, result.stderr
+    (clone,) = checkout.calls("git")
+    assert clone.startswith("git clone --branch main https://github.com/")
+    assert env_of(checkout.tmp / "openringdetector")["DB_PASSWORD"]
+
+
+def test_install_stops_when_docker_cannot_be_reached(checkout: Checkout) -> None:
+    result = checkout.run(checkout.root / INSTALLER, FAKE_FAIL="info")
+    assert result.returncode != 0
+    assert "Docker" in result.stderr
+    assert not (checkout.root / ".env").exists()
 
 
 def test_a_download_with_the_wrong_checksum_is_thrown_away(checkout: Checkout) -> None:
