@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # One image for `ringd migrate`, `ringd worker` and `ringd api`.
 # ORT=onnxruntime-gpu[cuda,cudnn] builds the variant that docker-compose.gpu.yml uses.
-FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS build
+FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS build
 ARG ORT=onnxruntime
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_CACHE_DIR=1
 RUN python -m venv /venv
@@ -14,7 +14,7 @@ RUN ort_version="$(sed -n 's/^onnxruntime==//p' requirements.lock)" \
  && /venv/bin/pip install "${ORT}==${ort_version}" \
  && /venv/bin/pip uninstall --yes pip
 
-FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS runtime
+FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS runtime
 # Nothing installs at run time, and pip's vendored copies of urllib3, msgpack and setuptools are what
 # the image scan finds.
 RUN python -m pip uninstall --yes pip \
