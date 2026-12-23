@@ -225,7 +225,10 @@ class _Api:
         return response
 
     async def json(self, path, params=None):
-        return (await self._get(path, params)).json()
+        try:
+            return (await self._get(path, params)).json()
+        except ValueError as err:
+            raise _ToolError("The answer is not from Ring Detector: check base_url.") from err
 
     async def picture(self, path, params=None):
         """A data URI, which Open WebUI shows to the user and to a model that can see."""
@@ -250,8 +253,9 @@ def _uuid(value):
 
 
 def _clean(text, limit):
-    """One line without Markdown that could fake a link or a heading."""
-    return re.sub(r"[\s\[\]<>`#|*]+", " ", text or "").strip()[:limit]
+    """One line without links or Markdown: a sign held up to the camera ends in the description."""
+    text = re.sub(r"\b(?:\w+://|www\.)\S+", "(link removed)", text or "")
+    return re.sub(r"[\s\[\]<>`#|*]+", " ", text).strip()[:limit]
 
 
 def _event(api, event):

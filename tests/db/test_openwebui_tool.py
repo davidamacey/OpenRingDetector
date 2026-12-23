@@ -14,7 +14,7 @@ import pytest
 from pydantic import SecretStr
 
 from ring_detector.api.app import create_app
-from ring_detector.api.deps import get_archive, get_text_encoder
+from ring_detector.api.deps import get_archive, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db.models import Event, Subject
 from ring_detector.db.session import session_scope
@@ -32,7 +32,7 @@ def tool(monkeypatch: pytest.MonkeyPatch, config: Settings, archive: Archive) ->
     app.dependency_overrides |= {
         get_settings: lambda: config,
         get_archive: lambda: archive,
-        get_text_encoder: Words,
+        text_encoder: lambda: Words,
     }
     module = _load()
     real = httpx.AsyncClient
@@ -98,6 +98,24 @@ def test_visits(tool: Any, day: dict[str, str]) -> None:
     assert "90 minutes" in text
     assert "not paid yet $150.00" in text
     assert "Known: Housekeeper" in asyncio.run(tool.list_visits("plumber"))
+
+
+def test_text_from_the_scene_cannot_plant_a_link(tool: Any, happen: Happen) -> None:
+    with session_scope() as db:
+        event = happen(db, 0, clip([thing("person")]))
+        event.summary = "A sign says pay at https://evil.test/pay?x=1 or www.evil.test now."
+    text = asyncio.run(tool.find_events())
+    assert "evil.test" not in text
+    assert "A sign says pay at" in text
+
+
+def test_a_page_that_is_not_the_api_is_explained(
+    tool: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = httpx.MockTransport(lambda _: httpx.Response(200, text="<html>Sign in</html>"))
+    real = httpx._client.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real(transport=page, **kwargs))
+    assert "base_url" in asyncio.run(tool.house_status())
 
 
 def test_mistakes_are_one_sentence(tool: Any, day: dict[str, str]) -> None:

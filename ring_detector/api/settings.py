@@ -85,7 +85,7 @@ def delete_watch(uuid: UUID, db: Db) -> None:
 @router.post("/watches/try", tags=["alerts"])
 def try_watch(given: schemas.WatchTry, db: Db, text: Text) -> list[schemas.WatchTryHit]:
     """How the words score on recent clips, best first, to choose a threshold before saving."""
-    texts = pipeline.watch_texts(Watch(**given.model_dump()), text)
+    texts = pipeline.watch_texts(Watch(**given.model_dump()), text())
     frames: dict[int, list[np.ndarray]] = {}
     for event_id, vector in ev.recent_vectors(db, TRY_FRAMES, crops=given.kind == "object"):
         frames.setdefault(event_id, []).append(vector)

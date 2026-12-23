@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
@@ -32,11 +32,16 @@ def get_text_encoder() -> TextEncoder:
     return TextEncoder(get_settings())
 
 
+def text_encoder() -> Callable[[], TextEncoder]:
+    """Given as a function, so that a page without a search works before the models are there."""
+    return get_text_encoder
+
+
 # "function": commit before the response is sent, so the next request sees the change.
 Db = Annotated[Session, Depends(_session, scope="function")]
 Config = Annotated[Settings, Depends(get_settings)]
 Files = Annotated[Archive, Depends(get_archive)]
-Text = Annotated[TextEncoder, Depends(get_text_encoder)]
+Text = Annotated[Callable[[], TextEncoder], Depends(text_encoder)]
 
 
 def found[T](row: T | None, what: str, uuid: UUID) -> T:
