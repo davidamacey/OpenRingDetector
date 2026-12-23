@@ -7,10 +7,15 @@ models="${MODELS_DIR:-models}"
 mkdir -p "$models"
 models="$(cd "$models" && pwd)"
 
+# matches NAME SHA256: the file is there and is the expected one
+matches() {
+  [[ -f "$models/$1" ]] && echo "$2  $models/$1" | sha256sum --check --status
+}
+
 # fetch NAME SHA256 URL
 fetch() {
   local target="$models/$1"
-  if [[ -f "$target" ]] && echo "$2  $target" | sha256sum --check --status; then
+  if matches "$1" "$2"; then
     echo "have  $1"
     return
   fi
@@ -31,16 +36,22 @@ fetch clip_text_int8.onnx 73baab855d406190da9faa498cfedf65f15cf309f4cc7385b7b032
 fetch clip_tokenizer.json f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd "$clip/tokenizer.json"
 
 # YOLO26s (Ultralytics, AGPL-3.0). Published as PyTorch weights, so convert it once, in a container.
-if [[ -f "$models/yolo26s.onnx" ]]; then
+# The export is redone when the weights beside it are missing or are not these.
+yolo_sha=646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b
+exporter="ultralytics/ultralytics:8.4.254-cpu@sha256:31f536ec9e46006c390e073b9090cb59b1c46530e3aeffc20c68a731bb6e422c"
+if [[ -f "$models/yolo26s.onnx" ]] && matches yolo26s.pt "$yolo_sha"; then
   echo "have  yolo26s.onnx"
 else
+  fetch yolo26s.pt "$yolo_sha" https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26s.pt
   echo "make  yolo26s.onnx"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  # Root inside the container, because the exporter installs its own ONNX packages there.
-  docker run --rm --volume "$work:/work" --workdir /work ultralytics/ultralytics:8.4.254-cpu \
+  # Root inside the container, because the exporter installs its own ONNX packages there. The weights
+  # are the checked ones, mounted read-only, so the exporter downloads none.
+  docker run --rm --volume "$work:/work" --volume "$models/yolo26s.pt:/work/yolo26s.pt:ro" \
+    --workdir /work "$exporter" \
     bash -c "yolo export model=yolo26s.pt format=onnx dynamic=True simplify=True end2end=True \
-      && chown $(id -u):$(id -g) /work/*"
+      && chown $(id -u):$(id -g) /work/yolo26s.onnx"
   mv "$work/yolo26s.onnx" "$models/yolo26s.onnx"
 fi
 

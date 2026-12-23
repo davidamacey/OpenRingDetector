@@ -4,10 +4,11 @@
 # usage: trivy_gate.sh [--allowlist FILE] [--severity LIST] [--ignore-unfixed] [image|fs|config] TARGET
 #   image  scan a built image (default)         fs  scan a directory (lockfiles)
 #   config scan Dockerfiles and compose files
+#   --ignore-unfixed  gate only on what a rebuild or a pin can fix (image and fs)
 #
 # Allowlist (default scripts/release/trivy-allowlist.txt): one entry per line, `CVE-2025-0001 # reason`.
 # A line with no reason is rejected (exit 2). Blank lines and lines that start with # are comments.
-# Exit: 0 clean, 1 findings, 2 unusable input (a gate that cannot run must not look green).
+# Exit: 0 clean, 1 findings, 2 unusable input or a scan that did not run (never reported as clean).
 set -euo pipefail
 
 allowlist="scripts/release/trivy-allowlist.txt"
@@ -39,6 +40,10 @@ target="${1:-}"
 command -v trivy > /dev/null || {
   echo "trivy_gate: trivy is not installed" >&2; exit 2
 }
+# `trivy config` has no --ignore-unfixed and would print its usage instead of scanning (0.76).
+[[ "$mode" != "config" || ${#extra[@]} -eq 0 ]] || {
+  echo "trivy_gate: --ignore-unfixed applies to image and fs scans, not to config" >&2; exit 2
+}
 
 ignorefile="$(mktemp)"
 trap 'rm -f "$ignorefile"' EXIT
@@ -55,6 +60,25 @@ if [[ -f "$allowlist" ]]; then
   done < "$allowlist"
 fi
 
-args=(--severity "$severity" --exit-code 1 --ignorefile "$ignorefile" --no-progress)
-[[ "$mode" == "config" ]] || args+=(--scanners vuln)
-exec trivy "$mode" "${args[@]}" "${extra[@]}" "$target"
+# Other checkouts (.claude/worktrees) and installed dependencies are not this tree.
+skip=(--skip-dirs .claude --skip-dirs .venv --skip-dirs frontend/node_modules)
+# `trivy config` rejects --no-progress and --scanners (0.76) and would print its usage instead of scanning.
+args=(--severity "$severity")
+case "$mode" in
+  image) args+=(--no-progress --scanners vuln) ;;
+  # The pip scanner does not know the lock names; without the pattern it reads neither Python lock.
+  fs) args+=(--no-progress --scanners vuln --file-patterns 'pip:requirements.*\.lock' "${skip[@]}") ;;
+  config) args+=("${skip[@]}") ;;
+esac
+
+# Trivy exits 1 for its own errors too, so findings get a code of their own.
+status=0
+trivy "$mode" "${args[@]}" --ignorefile "$ignorefile" --exit-code 10 "${extra[@]}" "$target" || status=$?
+case "$status" in
+  0) exit 0 ;;
+  10) exit 1 ;;
+  *)
+    echo "trivy_gate: trivy did not finish the scan (exit $status)" >&2
+    exit 2
+    ;;
+esac
