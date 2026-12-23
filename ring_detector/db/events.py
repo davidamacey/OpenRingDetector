@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import Select, and_, exists, func, or_, select, tuple_, update
+from sqlalchemy import Select, and_, exists, func, or_, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import array, insert
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -138,7 +138,9 @@ def _apply(query: Select[Any], f: EventFilter) -> Select[Any]:
     if f.subject:
         subject = select(Subject.id).where(Subject.uuid == f.subject).scalar_subquery()
         query = query.where(
-            exists().where(and_(Detection.event_id == Event.id, Detection.subject_id == subject))
+            exists()
+            .where(and_(Detection.event_id == Event.id, Detection.subject_id == subject))
+            .correlate(Event)
         )
     return query
 
@@ -170,6 +172,12 @@ def notable(db: Session, limit: int) -> list[Event]:
     )
 
 
+def _scan_on(db: Session) -> None:
+    """An HNSW scan stops after 40 rows, before any filter, unless it may go on.
+    https://github.com/pgvector/pgvector/tree/v0.8.2#iterative-index-scans"""
+    db.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
+
+
 def search(
     db: Session, words: str, vector: np.ndarray, f: EventFilter, limit: int, min_similarity: float
 ) -> list[tuple[Event, float]]:
@@ -196,15 +204,20 @@ def search(
             texts.options(joinedload(Event.camera)).order_by(Event.occurred_at.desc()).limit(limit)
         )
     }
+    _scan_on(db)
     best: dict[int, float] = {}
     for table in (Frame, Detection):
         distance = table.embedding.cosine_distance(vector)
-        near = select(table.event_id, distance.label("d")).order_by(distance).limit(limit * 12)
-        for event_id, d in db.execute(near):
+        near = _apply(
+            select(table.event_id, distance.label("d")).join(Event, Event.id == table.event_id), f
+        )
+        near = near.order_by(distance).limit(limit * 12)
+        rows: Any = db.execute(near)
+        for event_id, d in rows:
             if d is not None:
                 best[event_id] = max(best.get(event_id, -1.0), 1 - d)
     ids = [i for i, s in best.items() if s >= min_similarity and i not in found]
-    looks = _apply(select(Event).where(Event.id.in_(ids)), f).options(joinedload(Event.camera))
+    looks = select(Event).where(Event.id.in_(ids)).options(joinedload(Event.camera))
     ranked = sorted(((e, best[e.id]) for e in db.scalars(looks)), key=lambda p: -p[1])
     return [*found.values(), *ranked][:limit]
 
@@ -237,6 +250,7 @@ def get_detection(db: Session, uuid: UUID) -> tuple[Detection, Frame] | None:
 
 def similar(db: Session, detection: Detection, limit: int) -> list[tuple[Detection, Event, float]]:
     """The closest crop of each of the nearest other events."""
+    _scan_on(db)
     distance = Detection.embedding.cosine_distance(detection.embedding)
     near = (
         select(Detection.id, distance.label("d"))
@@ -324,6 +338,19 @@ def _with_footage(db: Session, where: Any, limit: int) -> list[Event]:
             .limit(limit)
             .options(selectinload(Event.frames))
         )
+    )
+
+
+def forget_strangers(db: Session, event_ids: list[int]) -> None:
+    """Drops the faces nobody named. An example of a known person has its own copy."""
+    db.execute(
+        update(Detection)
+        .where(
+            Detection.event_id.in_(event_ids),
+            Detection.face.is_not(None),
+            Detection.subject_id.is_(None),
+        )
+        .values(face=None)
     )
 
 

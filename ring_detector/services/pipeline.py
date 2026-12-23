@@ -494,7 +494,7 @@ class Pipeline:
 
 
 def forget_footage(archive: Archive, event: Event) -> int:
-    """Removes the clip and every frame but the poster. The record and its vectors stay."""
+    """Removes the clip and every frame but the poster. The record stays."""
     freed = event.clip_bytes
     if event.clip_path:
         archive.remove(event.clip_path)
@@ -514,12 +514,16 @@ def apply_retention(db: Session, settings: Settings, archive: Archive, now: date
         now - timedelta(days=settings.keep_important_days),
         200,
     )
+    gone = [e.id for e in old]
     freed = sum(forget_footage(archive, e) for e in old)
     db.flush()
     over = ev.clip_bytes(db) - int(settings.archive_max_gb * 1e9)
     for event in ev.oldest_footage(db, 200) if over > 0 else []:
         if over <= 0:
             break
-        gone = forget_footage(archive, event)
-        over, freed = over - gone, freed + gone
+        size = forget_footage(archive, event)
+        over, freed = over - size, freed + size
+        gone.append(event.id)
+    if gone:
+        ev.forget_strangers(db, gone)
     return freed
