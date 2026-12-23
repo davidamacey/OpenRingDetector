@@ -30,6 +30,11 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 EMBED_DIM = 512
 COLOR_DIM = 48
 
+# The wild animals `vision.clip` names (pets and birds are not wildlife). The wildlife index holds
+# the events with one of them; queries use the same text, or the planner cannot match the index.
+WILD_LABELS = ("bear", "bobcat", "coyote", "deer", "fox", "raccoon", "skunk", "turkey")
+HAS_WILDLIFE = f"events.labels ?| ARRAY[{', '.join(repr(label) for label in WILD_LABELS)}]"
+
 
 class Base(DeclarativeBase):
     metadata = MetaData(
@@ -113,6 +118,13 @@ class Event(Row):
         Index("ix_events_footage", "occurred_at", postgresql_where=text("clip_path IS NOT NULL")),
         # The newest descriptions, and who wrote them.
         Index("ix_events_described", "id", postgresql_where=text("described_by IS NOT NULL")),
+        # The wildlife log and the clips it keeps.
+        Index(
+            "ix_events_wildlife",
+            text("occurred_at DESC"),
+            text("id DESC"),
+            postgresql_where=text(HAS_WILDLIFE),
+        ),
     )
 
     camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id"))
@@ -404,6 +416,19 @@ class Stay(Row):
     starts_at: Mapped[datetime]
     ends_at: Mapped[datetime | None]
     expected_end: Mapped[datetime | None]  # a booking's check-out
+
+
+class SnowPicture(Row):
+    """The morning's picture while snow was on the ground. Retention leaves it."""
+
+    __tablename__ = "snow_pictures"
+
+    day: Mapped[date] = mapped_column(unique=True)  # at the house
+    taken_at: Mapped[datetime]
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id"))
+    path: Mapped[str]
+
+    camera: Mapped[Camera] = relationship()
 
 
 class WorkerState(Base):

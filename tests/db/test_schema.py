@@ -13,8 +13,9 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import actions, activity, alerts, llm, people, stays, summaries
+from ring_detector.db import actions, activity, alerts, llm, people, stays, summaries, wildlife
 from ring_detector.db import events as ev
+from ring_detector.db import snow as db_snow
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Detection, Event, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
@@ -169,6 +170,7 @@ def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") ->
         "notifications",
         "action_tokens",
         "stays",
+        "snow_pictures",
     )
     sql, args = next(
         s for s in seen if (match in s[0] if match else any(t in s[0] for t in tables))
@@ -332,6 +334,15 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     "visits begun in a clip": (
         lambda db: people.visits_begun_in(db, Event(id=1, occurred_at=NOW)),
         "visits_.*subject",
+    ),
+    "wildlife log": (
+        lambda db: wildlife.best(db, "America/New_York", NOW - timedelta(days=180), NOW, 3),
+        "ix_events_wildlife",
+    ),
+    "newest wildlife": (lambda db: wildlife.newest_before(db, NOW), "ix_events_wildlife"),
+    "snow pictures": (
+        lambda db: db_snow.pictures(db, date(2026, 3, 1), 31),
+        "uq_snow_pictures_day",
     ),
     "similar pictures": (
         lambda db: db.execute(

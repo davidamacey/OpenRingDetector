@@ -694,3 +694,42 @@ class LlmTestOut(BaseModel):
     latency_ms: int
     summary: str | None = Field(description="What it said of the test picture")
     error: str | None = Field(description="What went wrong, in plain words")
+
+
+class WildlifeShot(Out):
+    event: UUID
+    at: datetime
+    score: float
+    frame: UUID | None = Field(description="The best frame still stored; else use the poster")
+    has_clip: bool
+    has_poster: bool
+
+
+class WildlifeSpecies(Out):
+    label: str
+    clips: int = Field(description="Clips of this month with this animal")
+    best: list[WildlifeShot] = Field(description="The best first; these clips are kept for good")
+
+
+class WildlifeMonth(Out):
+    month: str = Field(description="YYYY-MM at the house")
+    species: list[WildlifeSpecies] = Field(description="Bears, then deer, then by clips")
+
+
+class WildlifePage(BaseModel):
+    items: list[WildlifeMonth] = Field(description="Newest first")
+    next: str | None = Field(description="Pass as `cursor` for older months")
+
+
+class SnowPictureOut(Out):
+    uuid: UUID
+    day: date
+    at: datetime
+    camera: str
+
+
+class SnowReport(BaseModel):
+    on: bool = Field(description="The snow alert saw snow at its last look")
+    line: str = Field(description="One sentence that says so")
+    items: list[SnowPictureOut] = Field(description="One picture a morning, newest first")
+    next: date | None = Field(description="Pass as `before` for older mornings")

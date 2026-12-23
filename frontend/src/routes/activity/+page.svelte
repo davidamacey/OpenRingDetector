@@ -130,6 +130,9 @@
       <button type="button" class="btn" disabled={day === today} onclick={() => go({ day: '' })}>
         Today
       </button>
+      <a class="btn" href="/activity/wildlife">
+        <Icon name="paw-print" size={14} /> Wildlife and snow
+      </a>
       <Segmented
         label="Range"
         options={[

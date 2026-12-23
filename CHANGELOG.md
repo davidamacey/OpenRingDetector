@@ -46,6 +46,9 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 - House state: Empty, Guests or Owner, set on the Overview (`PUT /api/house`), by an unknown car parked
   for over an hour, or by a booking calendar (`ICAL_URL`); the Open WebUI tool says it (migration 0111).
 - Pay log: arrival and departure pictures on the Visits page, and a CSV download (`/api/visits.csv`).
+- A Wildlife and snow page under Activity: wild animals by month with their best pictures, whose
+  clips are kept for good, and one picture each morning while snow is on the ground
+  (`/api/wildlife`, `/api/snow`, `SNOW_PICTURE_HOUR`, migration 0112).
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool. Its pictures are shown to the person in the chat.
 - Sign-in token and read-only token.

@@ -2762,6 +2762,221 @@
         }
       }
     },
+    "/api/wildlife": {
+      "get": {
+        "tags": [
+          "wildlife"
+        ],
+        "summary": "Wildlife Log",
+        "description": "Wild animals by month, each with the pictures of its best clips.",
+        "operationId": "wildlife_log",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 1,
+              "description": "Months in a page",
+              "default": 6,
+              "title": "Limit"
+            },
+            "description": "Months in a page"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/snow": {
+      "get": {
+        "tags": [
+          "wildlife"
+        ],
+        "summary": "Snow Report",
+        "description": "Whether there is snow on the ground, and the morning pictures of it.",
+        "operationId": "snow_report",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 62,
+              "minimum": 1,
+              "default": 14,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnowReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/snow/{uuid}/picture": {
+      "get": {
+        "tags": [
+          "wildlife"
+        ],
+        "summary": "Snow Picture",
+        "operationId": "snow_picture",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/watches": {
       "get": {
         "tags": [
@@ -6004,6 +6219,80 @@
         ],
         "title": "SimilarOut"
       },
+      "SnowPictureOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "camera": {
+            "type": "string",
+            "title": "Camera"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "day",
+          "at",
+          "camera"
+        ],
+        "title": "SnowPictureOut"
+      },
+      "SnowReport": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "The snow alert saw snow at its last look"
+          },
+          "line": {
+            "type": "string",
+            "title": "Line",
+            "description": "One sentence that says so"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SnowPictureOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "One picture a morning, newest first"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass as `before` for older mornings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on",
+          "line",
+          "items",
+          "next"
+        ],
+        "title": "SnowReport"
+      },
       "StageOut": {
         "properties": {
           "key": {
@@ -7737,6 +8026,136 @@
           "visits"
         ],
         "title": "WeekCount"
+      },
+      "WildlifeMonth": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month",
+            "description": "YYYY-MM at the house"
+          },
+          "species": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeSpecies"
+            },
+            "type": "array",
+            "title": "Species",
+            "description": "Bears, then deer, then by clips"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "species"
+        ],
+        "title": "WildlifeMonth"
+      },
+      "WildlifePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeMonth"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Newest first"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass as `cursor` for older months"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "WildlifePage"
+      },
+      "WildlifeShot": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame",
+            "description": "The best frame still stored; else use the poster"
+          },
+          "has_clip": {
+            "type": "boolean",
+            "title": "Has Clip"
+          },
+          "has_poster": {
+            "type": "boolean",
+            "title": "Has Poster"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event",
+          "at",
+          "score",
+          "frame",
+          "has_clip",
+          "has_poster"
+        ],
+        "title": "WildlifeShot"
+      },
+      "WildlifeSpecies": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "clips": {
+            "type": "integer",
+            "title": "Clips",
+            "description": "Clips of this month with this animal"
+          },
+          "best": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeShot"
+            },
+            "type": "array",
+            "title": "Best",
+            "description": "The best first; these clips are kept for good"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "clips",
+          "best"
+        ],
+        "title": "WildlifeSpecies"
       }
     }
   }

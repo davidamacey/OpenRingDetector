@@ -17,7 +17,7 @@ from ring_detector.db import alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Stay, Subject, Visit, Watch
 from ring_detector.services import describe as desc
-from ring_detector.services import describers, notify, past_visits, summarize, wording
+from ring_detector.services import describers, notify, past_visits, summarize, wildlife, wording
 from ring_detector.services.analysis import WILD, Analysis
 from ring_detector.services.days import clock_time, now
 from ring_detector.services.storage import Archive
@@ -605,12 +605,16 @@ def forget_footage(archive: Archive, event: Event) -> int:
 
 
 def apply_retention(db: Session, settings: Settings, archive: Archive, now: datetime) -> int:
-    """Old footage goes first; then, over the size limit, the oldest routine footage."""
+    """Old footage goes first; then, over the size limit, the oldest routine footage.
+
+    Each month's best wildlife clips stay. They are important, so the size limit leaves them."""
+    important = now - timedelta(days=settings.keep_important_days)
     old = ev.expired(
         db,
         now - timedelta(days=settings.keep_routine_days),
-        now - timedelta(days=settings.keep_important_days),
+        important,
         200,
+        keep=wildlife.kept(db, settings.timezone, important),
     )
     gone = [e.id for e in old]
     freed = sum(forget_footage(archive, e) for e in old)

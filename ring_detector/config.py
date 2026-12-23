@@ -88,6 +88,8 @@ class Settings(BaseSettings):
     # Health alerts; 0 turns one off.
     quiet_alert_days: Annotated[int, Field(ge=0)] = 7
     low_battery_percent: Annotated[int, Field(ge=0, le=100)] = 20
+    # While the snow alert sees snow, one picture is kept each morning from this hour.
+    snow_picture_hour: Annotated[int, Field(ge=0, le=23)] = 8  # light enough in winter
 
     # Descriptions. Empty llm_provider asks every one set up: local, claude, openai
     llm_provider: str = ""

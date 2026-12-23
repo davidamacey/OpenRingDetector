@@ -578,13 +578,15 @@ def due_count(db: Session, now: datetime) -> int:
     return db.scalar(due) or 0
 
 
-def expired(db: Session, routine: datetime, important: datetime, limit: int) -> list[Event]:
-    """Events past their keep date that still have footage. Starred ones never expire."""
+def expired(
+    db: Session, routine: datetime, important: datetime, limit: int, keep: set[int]
+) -> list[Event]:
+    """Events past their keep date that still have footage. Starred and `keep` never expire."""
     old = or_(
         and_(~Event.important, Event.occurred_at < routine),
         and_(Event.important, Event.occurred_at < important),
     )
-    return _with_footage(db, old, limit)
+    return _with_footage(db, and_(old, Event.id.not_in(keep)), limit)
 
 
 def oldest_footage(db: Session, limit: int) -> list[Event]:
