@@ -59,17 +59,17 @@ describe('a recognised car or person', () => {
 
 describe('how sure a match is', () => {
   it('is said in words, never as a number', () => {
-    expect(likelihood(0.94)).toBe('Very likely');
-    expect(likelihood(0.9)).toBe('Very likely');
-    expect(likelihood(0.8)).toBe('Likely');
-    expect(likelihood(0.75)).toBe('Likely');
-    expect(likelihood(0.6)).toBe('Maybe');
+    expect(likelihood(0.94)).toBe('Sure');
+    expect(likelihood(0.8)).toBe('Sure');
+    expect(likelihood(0.79)).toBe('Likely');
+    expect(likelihood(0.6)).toBe('Likely');
+    expect(likelihood(0.59)).toBe('Maybe');
   });
 });
 
 describe('the boxes on a picture', () => {
   it('each read as a whole label, not run together', () => {
-    expect(boxLabel(box(housekeeper))).toBe('Housekeeper, car, very likely');
+    expect(boxLabel(box(housekeeper))).toBe('Housekeeper, car, sure');
     expect(boxLabel(box({}))).toBe('Car, not named yet');
     expect(boxLabel(box({ label: 'dog', teachable: null }))).toBe('Dog');
   });

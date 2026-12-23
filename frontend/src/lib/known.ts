@@ -14,10 +14,13 @@ export function rulesLine(s: Subject): string {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** How sure a match is, in words; the number is only for a hover. */
+/**
+ * One word for how sure the monitor is, never a number. From 0.6, the default `VEHICLE_SURE`, it
+ * is at least "Likely"; a match under it is the kind the Known page asks about.
+ */
 export function likelihood(score: number): string {
-  if (score >= 0.9) return 'Very likely';
-  return score >= 0.75 ? 'Likely' : 'Maybe';
+  if (score >= 0.8) return 'Sure';
+  return score >= 0.6 ? 'Likely' : 'Maybe';
 }
 
 /** "Housekeeper, Red SUV" */

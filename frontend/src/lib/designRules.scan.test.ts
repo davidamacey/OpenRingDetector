@@ -26,6 +26,11 @@ const RULES: [string, RegExp][] = [
   ['arbitrary text size', /\btext-\[[\d.]+(px|rem|em)\]/],
   ['Tailwind size scale', /\btext-(xs|sm|base|lg|xl|[2-9]xl)\b/],
   ['uppercase', /(?<=class="[^"]*)\buppercase\b/],
+  // A match is "sure", "likely" or "maybe" (`likelihood`), not a number.
+  [
+    'confidence as a percentage',
+    /\* 100\)\}% alike|(title|note)="\{Math\.round\([^"]*% (sure|alike)/,
+  ],
   ['emoji or glyph icon', /[\p{Extended_Pictographic}←-⇿⌀-➿⬀-⯿‹›«»]/u],
 ];
 
