@@ -20,6 +20,7 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 ### Added
 
 - Video analysis on the processor with ONNX Runtime; a graphics card is optional.
+- A light theme that follows the device, and a System, Light or Dark choice in the About dialog.
 - Known vehicles taught from a clip in the web app, with licence plate reading.
 - Visits with departure rules, payments and daily reminders.
 - Alerts for bears and other things, for scenes such as snow, and in your own words; doorbell alerts;

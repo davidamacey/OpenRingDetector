@@ -213,7 +213,7 @@
 
     <div class="split-grid">
       <div class="min-w-0">
-        <div class="surface overflow-hidden bg-black">
+        <div class="surface overflow-hidden bg-scrim">
           {#if playing && e.has_clip}
             <!-- Starts because the viewer pressed Play. -->
             <!-- svelte-ignore a11y_media_has_caption, a11y_autoplay -->
@@ -253,19 +253,19 @@
                       type="button"
                       aria-label={boxLabel(d)}
                       aria-pressed={selected === d.uuid}
-                      class="group absolute cursor-pointer rounded-chip border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.5)] before:absolute before:-inset-1 pointer-coarse:before:-inset-2 {selected ===
+                      class="group absolute cursor-pointer rounded-chip border-2 ring-1 ring-scrim/50 before:absolute before:-inset-1 pointer-coarse:before:-inset-2 {selected ===
                       d.uuid
                         ? 'z-20 border-accent bg-accent-soft'
                         : d.subject
                           ? 'border-success hover:bg-success-soft'
-                          : 'border-white/80 hover:border-accent hover:bg-accent-soft'}"
+                          : 'border-on-scrim/80 hover:border-accent hover:bg-accent-soft'}"
                       style="left:{d.x * 100}%;top:{d.y * 100}%;width:{d.w * 100}%;height:{d.h *
                         100}%"
                       onclick={() => (selected = selected === d.uuid ? undefined : d.uuid)}
                     >
                       <span
                         aria-hidden="true"
-                        class="pointer-events-none absolute left-0 z-10 rounded-chip bg-black/75 px-1 text-caption whitespace-nowrap {d.y >
+                        class="pointer-events-none absolute left-0 z-10 rounded-chip bg-scrim/75 px-1 text-caption whitespace-nowrap text-on-scrim {d.y >
                         0.06
                           ? 'bottom-full mb-0.5'
                           : 'top-0'} {d.subject || selected === d.uuid
@@ -368,7 +368,7 @@
                         class="aspect-video w-32 object-cover"
                       />
                       <span
-                        class="absolute right-1 bottom-1 rounded-chip bg-black/70 px-1 text-caption tabular-nums"
+                        class="absolute right-1 bottom-1 rounded-chip bg-scrim/70 px-1 text-caption text-on-scrim tabular-nums"
                       >
                         {Math.round(f.t_s)} s
                       </span>

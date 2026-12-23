@@ -166,10 +166,10 @@
             <span
               class="relative h-6 w-10 rounded-full border border-line-strong transition-colors {w.enabled
                 ? 'bg-accent-fill'
-                : 'bg-surface-3'}"
+                : 'bg-track-off'}"
             >
               <span
-                class="absolute top-0.5 size-4.5 rounded-full bg-white transition-[left] {w.enabled
+                class="absolute top-0.5 size-4.5 rounded-full bg-knob transition-[left] {w.enabled
                   ? 'left-4.5'
                   : 'left-0.5'}"
               ></span>

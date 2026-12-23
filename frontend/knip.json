@@ -1,4 +1,5 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["static/theme.js!"],
   "ignore": ["src/lib/api/types.ts"]
 }

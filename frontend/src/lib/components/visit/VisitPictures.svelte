@@ -68,7 +68,7 @@
             class="aspect-video"
           />
           <span
-            class="absolute right-2 bottom-2 grid size-9 place-items-center rounded-full bg-black/70 text-fg-1 group-hover:bg-accent-fill"
+            class="absolute right-2 bottom-2 grid size-9 place-items-center rounded-full bg-scrim/70 text-on-scrim group-hover:bg-accent-fill"
           >
             <Icon name="play" size={16} />
           </span>
