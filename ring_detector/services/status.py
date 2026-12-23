@@ -136,15 +136,18 @@ def _models(db: Session, settings: Settings) -> Check:
             "Missing: " + ", ".join(missing),
             "bash scripts/download_models.sh",
         )
-    if settings.onnx_device != "cuda":
-        return Check("models", "Vision models", "ok", "Loaded on the processor, no graphics memory")
-    return _on_the_card(db)
+    return _where_models_run(db)
 
 
-def _on_the_card(db: Session) -> Check:
-    """What the worker got when it opened them: this process has none of them open."""
+def _where_models_run(db: Session) -> Check:
+    """As the worker reported: the API opens none of them and has no ONNX_DEVICE of its own."""
     saved = alerts.get_state(db, "models")
-    got: dict[str, str] = saved.value["models"] if saved else {}
+    if saved is None:
+        detail = "The monitor has not reported yet where they run"
+        return Check("models", "Vision models", "todo", detail)
+    if saved.value["device"] != "cuda":
+        return Check("models", "Vision models", "ok", "Loaded on the processor, no graphics memory")
+    got: dict[str, str] = saved.value["models"]
     fell_back = [name for name, provider in got.items() if provider != onnx.CUDA]
     if fell_back:
         return Check(
@@ -154,9 +157,6 @@ def _on_the_card(db: Session) -> Check:
             "On the processor, not the graphics card: " + ", ".join(fell_back),
             "docker compose logs worker",
         )
-    if not got:
-        detail = "The monitor has not reported yet whether it uses the graphics card"
-        return Check("models", "Vision models", "todo", detail)
     return Check("models", "Vision models", "ok", "Loaded on the graphics card")
 
 
@@ -178,7 +178,7 @@ def _ntfy_problem(settings: Settings) -> tuple[str, str] | None:
     if settings.ntfy_url.rstrip("/").endswith("/" + EXAMPLE_TOPIC):
         return (
             f"The ntfy topic is {EXAMPLE_TOPIC}, which anyone can guess and then read your alerts",
-            "Set NTFY_TOPIC in .env to a name of your own: openssl rand -hex 8",
+            "Set NTFY_TOPIC in .env to a name of your own: openssl rand -hex 16",
         )
     if urlsplit(settings.ntfy_url).hostname == SHARED_NTFY and not settings.ntfy_token:
         return (

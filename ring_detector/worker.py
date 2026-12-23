@@ -731,5 +731,6 @@ class Worker:
             os._exit(1)  # a normal exit would wait for the stuck thread
         await asyncio.to_thread(self._save, "heartbeat", {"at": now().isoformat()})
         # Faces are opened with the first person, so this is not only true at the start.
-        await asyncio.to_thread(self._save, "models", {"models": dict(onnx.opened)})
+        models = {"device": self._settings.onnx_device, "models": dict(onnx.opened)}
+        await asyncio.to_thread(self._save, "models", models)
         return False

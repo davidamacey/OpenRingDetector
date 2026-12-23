@@ -48,42 +48,44 @@ def test_what_a_model_got_is_recorded(tmp_path: Path, monkeypatch: pytest.Monkey
     assert onnx.opened == {detector.MODEL: CPU}
 
 
-def test_the_processor_by_choice_records_nothing(
+def test_the_processor_by_choice_is_recorded_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     card_fails(monkeypatch)
     onnx.open_model(settings(tmp_path, "cpu"), detector.MODEL)
-    assert onnx.opened == {}
+    assert onnx.opened == {detector.MODEL: CPU}
 
 
-def test_the_worker_reports_what_it_opened(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_worker_reports_what_it_opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(onnx, "opened", {detector.MODEL: CPU})
     saved: dict[str, Any] = {}
     worker = Worker.__new__(Worker)  # no models, no Ring: only what the heartbeat needs
-    worker._busy = {}
+    worker._busy, worker._settings = {}, settings(tmp_path)
     monkeypatch.setattr(worker, "_save", saved.__setitem__)
     asyncio.run(worker._heartbeat())
-    assert saved["models"] == {"models": {detector.MODEL: CPU}}
+    assert saved["models"] == {"device": "cuda", "models": {detector.MODEL: CPU}}
 
 
 @pytest.mark.parametrize(
-    ("device", "got", "state", "words"),
+    ("asked", "got", "state", "words"),
     [
         ("cuda", {detector.MODEL: CUDA}, "ok", "graphics card"),
         ("cuda", {detector.MODEL: CUDA, "arcface.onnx": CPU}, "error", "arcface.onnx"),
-        ("cuda", None, "todo", "not reported"),
-        ("cpu", None, "ok", "processor"),
+        ("cpu", {detector.MODEL: CPU}, "ok", "processor"),
+        (None, {}, "todo", "not reported"),
     ],
 )
 def test_the_check_says_where_the_models_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    device: str,
-    got: dict[str, str] | None,
+    asked: str | None,
+    got: dict[str, str],
     state: str,
     words: str,
 ) -> None:
-    saved = None if got is None else SimpleNamespace(value={"models": got})
+    saved = None if asked is None else SimpleNamespace(value={"device": asked, "models": got})
     monkeypatch.setattr(alerts, "get_state", lambda *_: saved)
-    check = status._models(cast(Session, None), settings(tmp_path, device))
-    assert (check.state, words in check.detail) == (state, True)
+    # The API's own ONNX_DEVICE says nothing: compose sets it for the worker only.
+    for own in ("cpu", "cuda"):
+        check = status._models(cast(Session, None), settings(tmp_path, own))
+        assert (check.state, words in check.detail) == (state, True), own
