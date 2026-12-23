@@ -62,14 +62,8 @@ jobs:
   python:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      db:
-        image: pgvector/pgvector:0.8.2-pg17
-        env:
-          POSTGRES_PASSWORD: ci-only
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    # The database is the project's own image (docker/postgres: PostgreSQL 18, pgvector, VectorChord), which
+    # a service container cannot build, so compose builds and starts it and waits for its healthcheck.
     env:
       DB_HOST: localhost
       DB_PORT: "5432"
@@ -85,6 +79,10 @@ jobs:
         with:
           path: .mypy_cache
           key: mypy-${{ hashFiles('requirements.lock', 'requirements-dev.lock') }}
+      - name: Start the database
+        run: |
+          touch .env
+          DB_HOST_PORT=5432 docker compose up -d --build --wait --wait-timeout 180 db
       - name: Install the locked environment
         run: |
           python -m venv .venv
@@ -131,6 +129,8 @@ jobs:
             context: .
           - name: web
             context: frontend
+          - name: postgres
+            context: docker/postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Trivy
