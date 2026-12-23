@@ -189,6 +189,8 @@ class Pipeline:
                 self._tell_arrival(db, subject, visit, event)
         elif visit and decision.action == "extend":
             visit.last_seen_at, visit.parked, visit.misses = look.at, decision.parked, 0
+            if look.at_end:  # only a camera that sees it parked can miss it
+                visit.camera_id = camera_id
         elif visit and decision.action == "depart":
             self.depart(db, visit, decision.departed_at or look.at, decision.reason, event, look.at)
         elif visit:
@@ -207,11 +209,14 @@ class Pipeline:
         subject = visit.subject
         visit.departed_at, visit.departure_reason = at, reason
         visit.departure_event_id = event.id if event else None
-        visit.payment_due = subject.pay_on_departure
-        visit.amount = subject.pay_amount if subject.pay_on_departure else None
+        if visit.paid_at is None:
+            visit.payment_due = subject.pay_on_departure and not self._billed(db, visit)
+        owed = visit.payment_due and visit.paid_at is None
+        if owed and visit.amount is None:
+            visit.amount = subject.pay_amount
         visit.reminded_at = datetime.now(UTC)
         db.flush()
-        if not subject.notify_departure and not visit.payment_due:
+        if not subject.notify_departure and not owed:
             return
         guess = {"timeout": "probably left", "gone": "has left"}.get(reason, "left")
         if noticed and noticed - at > timedelta(minutes=5):
@@ -221,7 +226,7 @@ class Pipeline:
             )
         else:
             body = f"Here {span(at - visit.arrived_at)}, until {self._clock(at)}."
-        if visit.payment_due:
+        if owed:
             body += f" Time to pay{self._amount(visit)}."
         self._queue(
             db,
@@ -229,12 +234,19 @@ class Pipeline:
             title=f"{subject.name} {guess}",
             body=body,
             priority="high",
-            tags="moneybag" if visit.payment_due else "wave",
+            tags="moneybag" if owed else "wave",
             link=self._link("visits"),
-            action_label="Pay" if subject.pay_url and visit.payment_due else "",
-            action_url=subject.pay_url if visit.payment_due else "",
+            action_label="Pay" if subject.pay_url and owed else "",
+            action_url=subject.pay_url if owed else "",
             event=event,
         )
+
+    def _billed(self, db: Session, visit: Visit) -> bool:
+        """Going out for supplies, or a car lost from view for a while, is still one day's work."""
+        day = visit.arrived_at.astimezone(self._settings.tz).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        return people.has_payment(db, visit, day, day + timedelta(days=1))
 
     def _tell_arrival(
         self, db: Session, subject: Subject, visit: Visit, event: Event | None
