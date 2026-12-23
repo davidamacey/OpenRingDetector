@@ -44,7 +44,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("uuid", name=op.f("uq_stays_uuid")),
     )
     op.create_index(
-        "uq_stays_open",
+        op.f("uq_stays_open"),
         "stays",
         ["ends_at"],
         unique=True,
@@ -52,7 +52,7 @@ def upgrade() -> None:
         postgresql_nulls_not_distinct=True,
     )
     op.create_index(
-        "ix_stays_starts_at_id", "stays", [sa.text("starts_at DESC"), sa.text("id DESC")]
+        op.f("ix_stays_starts_at_id"), "stays", [sa.text("starts_at DESC"), sa.text("id DESC")]
     )
 
 

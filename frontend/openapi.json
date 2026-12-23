@@ -250,6 +250,85 @@
         }
       }
     },
+    "/api/stays": {
+      "get": {
+        "tags": [
+          "house"
+        ],
+        "summary": "List Stays",
+        "description": "The end-of-stay reports, the last ended first.",
+        "operationId": "list_stays",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayReportPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cameras": {
       "get": {
         "tags": [
@@ -6988,6 +7067,125 @@
         ],
         "title": "StageTimeOut"
       },
+      "StayReportOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid",
+            "description": "The stay"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "owner"
+            ],
+            "title": "State"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "facts": {
+            "type": "string",
+            "title": "Facts",
+            "description": "Dates, who came, wildlife and incidents, written by code; empty until written"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "Two sentences by the model; null without one"
+          },
+          "written_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written By",
+            "description": "The model"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "done"
+            ],
+            "title": "Status",
+            "description": "`pending`: the text is still to come"
+          },
+          "turnover": {
+            "items": {
+              "$ref": "#/components/schemas/VisitOut"
+            },
+            "type": "array",
+            "title": "Turnover",
+            "description": "The first visit after the stay of each one paid per visit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "state",
+          "starts_at",
+          "ends_at",
+          "facts",
+          "text",
+          "written_by",
+          "status",
+          "turnover"
+        ],
+        "title": "StayReportOut",
+        "description": "A stay of guests or the owner that is over."
+      },
+      "StayReportPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StayReportOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "The last ended first"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Ask with this cursor for older stays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "StayReportPage"
+      },
       "SubjectDetail": {
         "properties": {
           "uuid": {
@@ -7733,11 +7931,12 @@
                 "object",
                 "scene",
                 "trouble",
-                "digest"
+                "digest",
+                "stay"
               ]
             },
             "type": "array",
-            "maxItems": 9,
+            "maxItems": 10,
             "title": "Kinds",
             "default": []
           },
@@ -7811,7 +8010,8 @@
                 "object",
                 "scene",
                 "trouble",
-                "digest"
+                "digest",
+                "stay"
               ]
             },
             "type": "array",

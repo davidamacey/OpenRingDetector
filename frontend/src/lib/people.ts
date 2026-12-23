@@ -11,6 +11,7 @@ export const KINDS: { kind: AlertKind; label: string }[] = [
   { kind: 'scene', label: 'How it looks, such as snow' },
   { kind: 'trouble', label: 'Problems with the system' },
   { kind: 'digest', label: 'Daily digest' },
+  { kind: 'stay', label: 'End-of-stay report' },
 ];
 
 export function blank(): Required<PersonEdit> {

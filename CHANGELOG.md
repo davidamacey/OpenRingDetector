@@ -36,6 +36,10 @@ versions below 3.0.0, the date is when the version first appeared in `pyproject.
   clips are kept for good, and one picture each morning while snow is on the ground
   (`/api/wildlife`, `/api/snow`, `SNOW_PICTURE_HOUR`, migration 0112).
 - A light theme that follows the device, and a System, Light or Dark choice in the About dialog.
+- An end-of-stay report for each stay of guests or the owner: dates, who came, wildlife, incidents and
+  the turnover clean with whether it is paid. It is one alert of its own kind (`STAY_REPORT_HOURS`),
+  listed under Visits, Stays (`GET /api/stays`, migration 0115).
+- Open WebUI tool 2.0: `who_is_there`, `pay_log`, `read_stays`, `wildlife_log` and `snow_report`.
 
 ### Changed
 

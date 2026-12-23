@@ -12,6 +12,17 @@ The **Overview** shows who has the house: **Empty**, **Guests** or **Owner**. It
 
 A car that a clip has shown in the same spot for a day or more, with no clip before it without the car, is taken to be part of the view, such as a neighbour's.
 
+## End-of-stay report
+
+When guests or the owner leave, one report is made of the stay. It says when they came and left, which named vehicles and people came meanwhile, which wild animals were seen and which clips showed an accident or damage. These facts are written by code. When a [vision model](descriptions.md) is on, it adds up to two sentences from the clips' descriptions.
+
+The report is one alert, **Guests have left** or **The owner has left**. It waits for the turnover clean: the first visit after the stay of each vehicle or person [paid per visit](known-visitors.md). The alert goes when that visit is over, or after `STAY_REPORT_HOURS` (24), and says whether it is paid. Without such a visit it says so.
+
+The reports are under **Visits**, then **Stays**, where the turnover shows its payment as it is now. The [Open WebUI tool](open-webui.md) reads them too.
+
+- A stay shorter than an hour has no report.
+- When a car that made the house Guests leaves and is back within 12 hours, that is one stay. An alert that was already sent is not taken back, and a second one follows for the whole stay.
+
 ## Booking calendar
 
 Put the calendar's export link in `.env` as `ICAL_URL` and run `docker compose up -d`. Booking sites and calendar apps call it the iCal, `.ics` or `webcal` link.

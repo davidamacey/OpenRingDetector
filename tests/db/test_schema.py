@@ -330,6 +330,26 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         "ix_visits_arrived_at_id",
     ),
     "house state": (lambda db: stays.at(db, NOW), "ix_stays_starts_at_id"),
+    "rows of a stay": (lambda db: stays.upto(db, NOW, 50), "ix_stays_starts_at_id"),
+    "rows after a stay": (lambda db: stays.since(db, NOW, 2), "ix_stays_starts_at_id"),
+    "paid visits of a time": (
+        lambda db: stays.paid_visits(db, NOW - timedelta(days=9), NOW, 500),
+        "ix_visits_arrived_at_id|ix_visits_subject_id_arrived_at",
+    ),
+    "stay reports": (lambda db: summaries.stay_reports(db, None, 11), "ix_summaries_stays"),
+    "stay reports after one": (
+        lambda db: summaries.stay_reports(db, uuid4(), 11),
+        "ix_summaries_stays",
+    ),
+    "unsent stay reports": (lambda db: summaries.unsent_stays(db, 20), "ix_summaries_unsent"),
+    "ends of stays": (
+        lambda db: summaries.stay_ends(db, NOW - timedelta(days=30), NOW),
+        "ix_summaries_stays",
+    ),
+    "wildlife of a time": (
+        lambda db: wildlife.labels_between(db, NOW - timedelta(days=3), NOW, 500),
+        "ix_events_wildlife",
+    ),
     "open stay": (lambda db: stays.open_stay(db), "uq_stays_open"),
     "recent clips for cars": (
         lambda db: stays.car_looks(db, NOW - timedelta(days=7), 500),

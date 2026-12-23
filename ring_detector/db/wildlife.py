@@ -60,6 +60,17 @@ def best(db: Session, tz: str, since: datetime | None, until: datetime, per: int
     return list(db.execute(query.order_by(ranked.c.month.desc(), ranked.c.label, ranked.c.place)))
 
 
+def labels_between(db: Session, since: datetime, until: datetime, limit: int) -> list[list[str]]:
+    """What each clip with a wild animal in this time showed. Uses ix_events_wildlife."""
+    query = (
+        select(Event.labels)
+        .where(text(HAS_WILDLIFE), Event.occurred_at >= since, Event.occurred_at < until)
+        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .limit(limit)
+    )
+    return [[label for label in labels if label in WILD_LABELS] for labels in db.scalars(query)]
+
+
 def newest_before(db: Session, until: datetime) -> datetime | None:
     """When the last wild animal before this time was seen. Uses ix_events_wildlife."""
     return db.scalar(

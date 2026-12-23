@@ -15,7 +15,7 @@ from ring_detector.api import schemas as s
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
 from ring_detector.db import people
-from ring_detector.db.models import Camera, Detection, Event, Subject, Summary, Visit
+from ring_detector.db.models import Camera, Detection, Event, Stay, Subject, Summary, Visit
 from ring_detector.services import clip_processing, describers
 from ring_detector.services.days import day_bounds, now
 
@@ -347,4 +347,20 @@ def subject(
         counter_examples=examples[1],
         here_since=here_since,
         last_seen_at=last,
+    )
+
+
+def stay_report(row: Summary, turnover: list[Visit]) -> s.StayReportOut:
+    """The row of a stay report, with its stay."""
+    stay = cast(Stay, row.stay)
+    return s.StayReportOut(
+        uuid=stay.uuid,
+        state=cast(Literal["guests", "owner"], stay.state),
+        starts_at=row.starts_at,
+        ends_at=row.ends_at,
+        facts=row.facts,
+        text=row.text,
+        written_by=row.written_by,
+        status=cast(Literal["pending", "done"], row.status),
+        turnover=[visit(v) for v in turnover],
     )

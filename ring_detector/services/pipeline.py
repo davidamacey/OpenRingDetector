@@ -21,6 +21,7 @@ from ring_detector.services import (
     describers,
     past_visits,
     routing,
+    stay_report,
     summarize,
     wildlife,
     wording,
@@ -337,9 +338,24 @@ class Pipeline:
                 buttons=[f"paid:{visit.uuid}"],
             )
 
-    def stay_ended(self, _db: Session, stay: Stay) -> None:
-        """Someone left and the house wants turning over. The turnover alert goes here."""
+    def stay_ended(self, db: Session, stay: Stay) -> None:
+        """Someone left and the house wants turning over. Its report is sent by `stay_reports`."""
         log.info("A stay is over: %s since %s", stay.state, stay.starts_at)
+        stay_report.begin(db, stay)
+
+    def stay_reports(self, db: Session, now: datetime) -> None:
+        """One alert per stay, once its turnover clean is done or has been waited for."""
+        told = bool(describers.ready(db, self._settings))
+        for notice in stay_report.due(db, self._settings, now, told):
+            self._queue(
+                db,
+                notice.key,
+                kinds=["stay"],
+                title=notice.title,
+                body=notice.body,
+                tags="house",
+                link=self._link("visits?show=stays"),
+            )
 
     # --- Watches ---
 

@@ -118,7 +118,7 @@ class Queue:
 
 
 KINDS = ("arrival", "departure", "payment", "ding", "incident", "object", "scene")
-KINDS += ("trouble", "digest")
+KINDS += ("trouble", "digest", "stay")
 DB: Any = SimpleNamespace(flush=lambda: None)
 
 

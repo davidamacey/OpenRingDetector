@@ -86,6 +86,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Stays
+         * @description The end-of-stay reports, the last ended first.
+         */
+        get: operations["list_stays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cameras": {
         parameters: {
             query?: never;
@@ -2111,6 +2131,72 @@ export interface components {
             /** Ms */
             ms: number;
         };
+        /**
+         * StayReportOut
+         * @description A stay of guests or the owner that is over.
+         */
+        StayReportOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             * @description The stay
+             */
+            uuid: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "guests" | "owner";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Facts
+             * @description Dates, who came, wildlife and incidents, written by code; empty until written
+             */
+            facts: string;
+            /**
+             * Text
+             * @description Two sentences by the model; null without one
+             */
+            text: string | null;
+            /**
+             * Written By
+             * @description The model
+             */
+            written_by: string | null;
+            /**
+             * Status
+             * @description `pending`: the text is still to come
+             * @enum {string}
+             */
+            status: "pending" | "done";
+            /**
+             * Turnover
+             * @description The first visit after the stay of each one paid per visit
+             */
+            turnover: components["schemas"]["VisitOut"][];
+        };
+        /** StayReportPage */
+        StayReportPage: {
+            /**
+             * Items
+             * @description The last ended first
+             */
+            items: components["schemas"]["StayReportOut"][];
+            /**
+             * Next
+             * @description Ask with this cursor for older stays
+             */
+            next: string | null;
+        };
         /** SubjectDetail */
         SubjectDetail: {
             /**
@@ -2468,7 +2554,7 @@ export interface components {
              * Kinds
              * @default []
              */
-            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest")[];
+            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest" | "stay")[];
             /**
              * Ntfy Topic
              * @description Their own topic on the ntfy server
@@ -2505,7 +2591,7 @@ export interface components {
              */
             role: "owner" | "viewer";
             /** Kinds */
-            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest")[];
+            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest" | "stay")[];
             /** Ntfy Topic */
             ntfy_topic: string;
             /** Email */
@@ -3180,6 +3266,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HouseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stays: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StayReportPage"];
                 };
             };
             /** @description Validation Error */

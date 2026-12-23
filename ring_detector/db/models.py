@@ -323,17 +323,33 @@ class Visit(Row):
 
 
 class Summary(Row):
-    """A day at the house, or one visit, told in a few sentences."""
+    """A day at the house, one visit, or one stay, told in a few sentences."""
 
     __tablename__ = "summaries"
     __table_args__ = (
-        CheckConstraint("num_nonnulls(day, visit_id) = 1", name="day_or_visit"),
+        CheckConstraint("num_nonnulls(day, visit_id, stay_id) = 1", name="one_subject"),
         Index("ix_summaries_queue", "ends_at", postgresql_where=text("status = 'pending'")),
+        # The stay reports, and those still to be sent.
+        Index(
+            "ix_summaries_stays",
+            text("ends_at DESC"),
+            text("id DESC"),
+            postgresql_where=text("stay_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_summaries_unsent",
+            "ends_at",
+            "id",
+            postgresql_where=text("stay_id IS NOT NULL AND sent_at IS NULL"),
+        ),
     )
 
     day: Mapped[date | None] = mapped_column(unique=True)  # at the house
     visit_id: Mapped[int | None] = mapped_column(
         ForeignKey("visits.id", ondelete="CASCADE"), unique=True
+    )
+    stay_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stays.id", ondelete="CASCADE"), unique=True
     )
     starts_at: Mapped[datetime]
     ends_at: Mapped[datetime] = mapped_column(index=True)  # not included
@@ -343,8 +359,10 @@ class Summary(Row):
     written_at: Mapped[datetime | None]
     status: Mapped[str] = mapped_column(server_default="pending")  # pending | done
     attempts: Mapped[int] = mapped_column(server_default="0")  # bad answers so far
+    sent_at: Mapped[datetime | None]  # a stay report: when its alert was queued
 
     visit: Mapped[Visit | None] = relationship(viewonly=True)
+    stay: Mapped[Stay | None] = relationship(viewonly=True)
 
 
 class Watch(Row):

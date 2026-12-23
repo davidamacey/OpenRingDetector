@@ -4,6 +4,7 @@
   import EventCard from '#lib/components/EventCard.svelte';
   import CameraTile from '#lib/components/overview/CameraTile.svelte';
   import HouseState from '#lib/components/overview/HouseState.svelte';
+  import LastStay from '#lib/components/overview/LastStay.svelte';
   import TodayCard from '#lib/components/overview/TodayCard.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -135,6 +136,8 @@
               Nobody you named is here. A visit starts when one of them arrives.
             </p>
           {/each}
+
+          <LastStay />
 
           <h3 class="mt-3 mb-1 text-meta font-medium text-fg-2">Known lately</h3>
           {#if lately.data?.length}
