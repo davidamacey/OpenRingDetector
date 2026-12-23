@@ -386,6 +386,19 @@ def test_new_clips_go_first_then_old_ones_newest_first(database: None) -> None:
 
 
 def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
+    """At a year's size, as the server plans it: on a near-empty table any index will do."""
+    with get_engine().begin() as conn:
+        conn.execute(text("INSERT INTO cameras (name) VALUES ('Queue load')"))
+        conn.execute(
+            text(
+                "INSERT INTO events (camera_id, kind, occurred_at, status, clip_path)"
+                " SELECT c.id, 'motion', now() - n * interval '30 minutes', 'done',"
+                " CASE WHEN n % 2 = 0 THEN 'clips/' || n || '.mp4' END"
+                " FROM cameras c, generate_series(1, 20000) n WHERE c.name = 'Queue load'"
+            )
+        )
+    with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text("VACUUM ANALYZE events"))
     asked: list[tuple[str, Any]] = []
 
     def note(_c: object, _cur: object, sql: str, args: object, *_: object) -> None:
@@ -398,10 +411,6 @@ def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
             assert ev.claim_backfill(db, datetime.now(UTC), timedelta(minutes=1)) is None
         finally:
             sa_event.remove(get_engine(), "before_cursor_execute", note)
-        db.execute(text("SET LOCAL enable_seqscan = off"))
-        db.execute(text("SET LOCAL enable_sort = off"))
-        # The order must come from the index: a plan that sorts part of it is not one.
-        db.execute(text("SET LOCAL enable_incremental_sort = off"))
         plans = [
             "\n".join(db.connection().exec_driver_sql("EXPLAIN " + sql, args).scalars())
             for sql, args in asked
