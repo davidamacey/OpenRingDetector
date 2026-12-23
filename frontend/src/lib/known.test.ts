@@ -4,10 +4,9 @@ import { Clock } from './format';
 import {
   backTo,
   boxLabel,
-  onArrival,
-  onDeparture,
   panelFor,
   recognised,
+  rulesLine,
   stay,
   statement,
   toName,
@@ -96,6 +95,15 @@ describe('back from a clip', () => {
     expect(backTo('/timeline?category=known', names).label).toBe('Timeline');
     expect(backTo('/', names).label).toBe('Overview');
     expect(backTo('/events/other', names)).toEqual({ href: '/events/other', label: 'Back' });
+    expect(backTo('/visits/v1', names)).toEqual({ href: '/visits/v1', label: 'Visit' });
+    expect(backTo('/activity?day=2026-12-21', names).label).toBe('Activity');
+  });
+
+  it('goes to visits from a visit opened from outside', () => {
+    expect(backTo(undefined, {}, { href: '/visits', label: 'Visits' })).toEqual({
+      href: '/visits',
+      label: 'Visits',
+    });
   });
 
   it('goes to the timeline when the clip was opened from outside', () => {
@@ -104,15 +112,22 @@ describe('back from a clip', () => {
 });
 
 describe('what a subject does', () => {
-  it('reads as the owner set it', () => {
+  it('reads as one line, as the owner set it', () => {
     const s = {
-      notify_arrival: false,
+      notify_arrival: true,
       notify_departure: true,
       pay_on_departure: true,
-      pay_amount: '80.00',
+      pay_amount: '150.00',
     } as Subject;
-    expect(onArrival(s)).toBe('A visit starts, no message');
-    expect(onDeparture(s)).toBe('The visit ends and you are told, then a reminder to pay $80.00');
-    expect(onDeparture({ ...s, pay_on_departure: false })).toBe('The visit ends and you are told');
+    expect(rulesLine(s)).toBe('Tells you on arrival and departure; reminds you to pay $150.00');
+    expect(rulesLine({ ...s, notify_arrival: false, pay_amount: null })).toBe(
+      'Tells you on departure; reminds you to pay'
+    );
+    expect(rulesLine({ ...s, notify_departure: false, pay_on_departure: false })).toBe(
+      'Tells you on arrival'
+    );
+    expect(
+      rulesLine({ ...s, notify_arrival: false, notify_departure: false, pay_on_departure: false })
+    ).toBe('Keeps its visits without telling you');
   });
 });

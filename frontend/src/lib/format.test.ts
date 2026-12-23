@@ -12,6 +12,11 @@ describe('the clock of the house', () => {
     expect(house.when('2026-01-10T14:33:00Z', now)).toBe('Today, 9:33 AM');
   });
 
+  it('writes a short date, with the year only when it is another one', () => {
+    expect(house.date('2026-01-07T15:00:00Z', now)).toBe('Wed, Jan 7');
+    expect(house.date('2025-12-31T17:00:00Z', now)).toBe('Wed, Dec 31, 2025');
+  });
+
   it('gives the year of a day in another year', () => {
     expect(house.when('2025-12-31T17:00:00Z', now)).toBe('Wed, Dec 31, 2025, 12:00 PM');
   });

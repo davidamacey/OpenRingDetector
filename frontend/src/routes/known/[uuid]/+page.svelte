@@ -8,7 +8,9 @@
   import SubjectExamples from '#lib/components/subject/SubjectExamples.svelte';
   import SubjectFacts from '#lib/components/subject/SubjectFacts.svelte';
   import SubjectHeader from '#lib/components/subject/SubjectHeader.svelte';
-  import SubjectVisits from '#lib/components/subject/SubjectVisits.svelte';
+  import SubjectHistory from '#lib/components/subject/SubjectHistory.svelte';
+  import SubjectPatterns from '#lib/components/subject/SubjectPatterns.svelte';
+  import PayLog from '#lib/components/subject/PayLog.svelte';
   import SubjectForm from '#lib/components/SubjectForm.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -16,7 +18,9 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { Resource } from '#lib/resource.svelte.js';
+  import { house } from '#lib/stores/clock.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import { historyFrom, loadStats, loadSubjectVisits, visitsThisWeek } from '#lib/visitData.js';
 
   const uuid = $derived(page.params.uuid ?? '');
   const one = $derived.by(() => {
@@ -24,13 +28,20 @@
     return {
       subject: new Resource(() => unwrap(api.GET('/api/subjects/{uuid}', { params }))),
       examples: new Resource(() => unwrap(api.GET('/api/subjects/{uuid}/examples', { params }))),
+      // Six months of visits draw the history strip; with them come its habits.
+      history: new Resource(async () => {
+        const visits = await loadSubjectVisits(uuid, historyFrom(house.clock));
+        return { visits, stats: await loadStats(uuid, visits, house.clock) };
+      }),
     };
   });
   const s = $derived(one.subject.data);
   $effect(() => {
     void one.subject.load();
     void one.examples.load();
+    void one.history.load();
   });
+  const history = $derived(one.history.data);
   const picture = $derived(one.examples.data?.find((e) => e.positive && e.has_crop));
 
   let editing = $state(false);
@@ -73,8 +84,20 @@
         onedit={() => (editing = true)}
         onremove={() => (removing = true)}
       />
-      <SubjectFacts subject={s} />
-      <SubjectVisits subject={s.uuid} onchange={one.subject.load} />
+      <SubjectFacts subject={s} week={visitsThisWeek(s, history?.visits ?? [], house.clock)} />
+      <SubjectHistory
+        name={s.name}
+        last={s.last_seen_at}
+        visits={history?.visits}
+        error={one.history.error}
+        onretry={one.history.load}
+      />
+      <SubjectPatterns
+        stats={history?.stats}
+        error={one.history.error}
+        onretry={one.history.load}
+      />
+      <PayLog subject={s.uuid} name={s.name} totals={history?.stats.per_month ?? []} />
       <SubjectClips subject={s.uuid} />
       {#if one.examples.data}
         <SubjectExamples

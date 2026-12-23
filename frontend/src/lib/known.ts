@@ -2,18 +2,14 @@
 import type { Detection, Subject, Visit } from './api/client';
 import { money, type Clock } from './format';
 
-/** What happens when it arrives on a new clip, as the owner set it. */
-export function onArrival(s: Subject): string {
-  return s.notify_arrival ? 'A visit starts and you are told' : 'A visit starts, no message';
-}
-
-/** What happens when it leaves, with the reminder to pay if there is one. */
-export function onDeparture(s: Subject): string {
-  const ends = s.notify_departure
-    ? 'The visit ends and you are told'
-    : 'The visit ends, no message';
-  if (!s.pay_on_departure) return ends;
-  return `${ends}, then a reminder to pay${s.pay_amount ? ` ${money(s.pay_amount)}` : ''}`;
+/** What happens when it comes and goes, in one line. */
+export function rulesLine(s: Subject): string {
+  const told = [s.notify_arrival && 'arrival', s.notify_departure && 'departure'].filter(Boolean);
+  const line = told.length
+    ? `Tells you on ${told.join(' and ')}`
+    : 'Keeps its visits without telling you';
+  if (!s.pay_on_departure) return line;
+  return `${line}; reminds you to pay${s.pay_amount ? ` ${money(s.pay_amount)}` : ''}`;
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -71,18 +67,21 @@ export function stay(visit: Visit, clock: Clock, now = new Date()): string {
 
 const PAGES: [RegExp, string][] = [
   [/^\/timeline/, 'Timeline'],
+  [/^\/activity/, 'Activity'],
+  [/^\/visits\/[^/]+$/, 'Visit'],
   [/^\/visits/, 'Visits'],
   [/^\/known\/?$/, 'Known'],
   [/^\/alerts/, 'Alerts'],
   [/^\/$/, 'Overview'],
 ];
 
-/** Where Back on a clip goes, named after the page the viewer came from. */
+/** Where Back goes, named after the page the viewer came from; `home` when there was none. */
 export function backTo(
   from: string | undefined,
-  names: Record<string, string>
+  names: Record<string, string>,
+  home = { href: '/timeline', label: 'Timeline' }
 ): { href: string; label: string } {
-  if (!from) return { href: '/timeline', label: 'Timeline' };
+  if (!from) return home;
   const path = from.split('?')[0];
   const subject = /^\/known\/([^/]+)$/.exec(path)?.[1];
   const label =

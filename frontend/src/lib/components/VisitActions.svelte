@@ -1,4 +1,4 @@
-<!-- Pay, mark as paid, or end a visit. -->
+<!-- Pay, mark as paid, or end a visit. Mark paid leads only when a payment is due. -->
 <script lang="ts">
   import { api, unwrap, type Visit } from '#lib/api/client.js';
   import { toast } from '#lib/stores/toast.svelte.js';
@@ -43,7 +43,7 @@
   {/if}
   <button
     type="button"
-    class="btn-sm btn-primary"
+    class="btn-sm {visit.payment_due ? 'btn-primary' : ''}"
     disabled={busy}
     onclick={() => change({ paid: true }, 'Marked as paid')}
   >

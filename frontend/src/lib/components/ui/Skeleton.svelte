@@ -3,7 +3,7 @@
   let {
     shape,
     count = 3,
-  }: { shape: 'cards' | 'rows' | 'split' | 'strip' | 'tile'; count?: number } = $props();
+  }: { shape: 'cards' | 'rows' | 'split' | 'strip' | 'tile' | 'visit'; count?: number } = $props();
 </script>
 
 <div role="status" aria-label="Loading">
@@ -49,6 +49,23 @@
         <div class="shimmer h-4 w-1/3 rounded-chip bg-surface-2"></div>
         <div class="shimmer h-3 w-2/3 rounded-chip bg-surface-2"></div>
       </div>
+    </div>
+  {:else if shape === 'visit'}
+    <!-- The two pictures, the stay bar and a row of clips. -->
+    <div class="split-grid">
+      <div class="grid content-start gap-4">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="shimmer aspect-video rounded-card bg-surface-2"></div>
+          <div class="shimmer aspect-video rounded-card bg-surface-2"></div>
+        </div>
+        <div class="shimmer h-9 rounded-control bg-surface-2"></div>
+        <div class="flex gap-2 overflow-hidden">
+          {#each { length: 5 } as _, i (i)}
+            <div class="shimmer aspect-video w-40 shrink-0 rounded-control bg-surface-2"></div>
+          {/each}
+        </div>
+      </div>
+      <div class="shimmer surface h-48"></div>
     </div>
   {:else}
     <div class="split-grid">

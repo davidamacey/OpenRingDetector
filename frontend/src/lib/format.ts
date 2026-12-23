@@ -41,17 +41,21 @@ export class Clock {
     });
   }
 
-  when(at: string | Date, now = new Date()): string {
-    const day = this.day(at, now);
-    if (!day.includes(',')) return `${day}, ${this.time(at)}`;
+  /** "Wed, Dec 23", with the year when it is not this one. */
+  date(at: string | Date, now = new Date()): string {
     const thisYear = this.dayKey(at).slice(0, 4) === this.dayKey(now).slice(0, 4);
-    const short = this.#format(at, {
+    return this.#format(at, {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
       ...(thisYear ? {} : { year: 'numeric' }),
     });
-    return `${short}, ${this.time(at)}`;
+  }
+
+  when(at: string | Date, now = new Date()): string {
+    const day = this.day(at, now);
+    if (!day.includes(',')) return `${day}, ${this.time(at)}`;
+    return `${this.date(at, now)}, ${this.time(at)}`;
   }
 
   /** The end of something that began at `start`: the time, and the day if that is another one. */
