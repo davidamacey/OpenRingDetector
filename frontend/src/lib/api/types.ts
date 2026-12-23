@@ -1509,7 +1509,7 @@ export interface components {
             plates: string[];
             /**
              * Written By
-             * @description Where the description was written, and by what
+             * @description Where the description was written
              */
             written_by: string | null;
             /**

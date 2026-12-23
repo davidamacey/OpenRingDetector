@@ -155,7 +155,7 @@ class ProcessingOut(Out):
     faces: int = Field(description="Person boxes in which a face was found")
     plates_tried: int | None = Field(description="Vehicle boxes searched for a plate")
     plates: list[str]
-    written_by: str | None = Field(description="Where the description was written, and by what")
+    written_by: str | None = Field(description="Where the description was written")
     thresholds_then: bool = Field(
         description="True: the thresholds when the clip was analysed; false: today's"
     )

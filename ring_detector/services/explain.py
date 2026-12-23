@@ -377,11 +377,11 @@ def _writer(kind: str, model: str, order: int) -> Model:
 
 
 def writer_label(name: str, choices: list[describe.Choice]) -> str:
-    """Who wrote a description, by the model name it carries."""
+    """Where a description was written, by the model name it carries. The name is not said."""
     for choice in choices:
         if choice.model == name:
-            return f"{WHERE[choice.name]}, {name}"
-    return name
+            return WHERE[choice.name]
+    return "A model no longer set"
 
 
 def _visits(r: Reader) -> Stage:
