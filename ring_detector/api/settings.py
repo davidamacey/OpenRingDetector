@@ -17,6 +17,7 @@ from ring_detector.api.deps import Config, Db, SignInLimit, Text, found
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
 from ring_detector.services import describers, notify, ring_sign_in, status, watches
+from ring_detector.services.days import now
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -143,6 +144,9 @@ def system(db: Db, settings: Config) -> schemas.SystemOut:
         keep_routine_days=settings.keep_routine_days,
         keep_important_days=settings.keep_important_days,
         describer=" then ".join(c.model for c in describers.ready(db, settings)),
+        describer_state=status.describer_state(db, settings),
+        describe_waiting=ev.describe_waiting(db),
+        undescribed=ev.undescribed(db, now() - status.DESCRIBE_BACK),
         timezone=settings.timezone,
         public_url=settings.public_url,
     )

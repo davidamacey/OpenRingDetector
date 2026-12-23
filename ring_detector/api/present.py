@@ -15,7 +15,7 @@ from ring_detector.api import schemas as s
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
 from ring_detector.db import people
-from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
+from ring_detector.db.models import Camera, Detection, Event, Subject, Summary, Visit
 from ring_detector.services import clip_processing, describers
 from ring_detector.services.days import day_bounds, now
 
@@ -280,7 +280,13 @@ def visit(v: Visit) -> s.VisitOut:
         arrival_event=v.arrival_event.uuid if v.arrival_event else None,
         departure_event=v.departure_event.uuid if v.departure_event else None,
         notes_preview=v.notes[:80],
+        summary=v.summary.text if v.summary else None,
     )
+
+
+def summary(row: Summary) -> s.SummaryOut:
+    """A day's row."""
+    return s.SummaryOut.model_validate(row)
 
 
 PATTERN_VISITS = 3  # fewer say nothing about habits

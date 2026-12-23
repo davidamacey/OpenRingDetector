@@ -8,6 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -264,3 +265,20 @@ def test_an_incident_found_late(
         fell = Description(summary="A fall.", incident="likely", incident_reason="A fall.")
         Pipeline(config, worker._archive).described(db, event, fell, "test")
         assert len(db.scalars(select(Notification)).all()) == told
+
+
+def test_the_app_reads_the_days_the_visits_and_what_waits(
+    client: TestClient, config: Settings, happen: Happen, worker: Worker, writer: Writer
+) -> None:
+    with session_scope() as db:
+        walk(happen, db)
+    prepare(config)
+    assert worker._summarize()
+    day = (datetime.now(TZ).date() - timedelta(days=1)).isoformat()
+    [listed] = client.get("/api/summaries", params={"from": day, "to": day}).json()
+    assert (listed["day"], listed["text"]) == (day, "A person walked by.")
+    assert "id" not in listed
+    assert client.get("/api/overview").json()["summary"] == listed
+    system = client.get("/api/system").json()
+    assert (system["describer_state"], system["describe_waiting"]) == ("off", 0)
+    assert system["undescribed"] == 1

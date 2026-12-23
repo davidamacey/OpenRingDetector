@@ -322,6 +322,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Describe Older
+         * @description Describes the clips of the last days that have no description.
+         */
+        post: operations["describe_older"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/{uuid}/describe": {
         parameters: {
             query?: never;
@@ -459,6 +479,26 @@ export interface paths {
          * @description One day at the house: its clips as marks, its visits and counts.
          */
         get: operations["day_activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Summaries
+         * @description The days of the span that were told, newest first.
+         */
+        get: operations["list_summaries"];
         put?: never;
         post?: never;
         delete?: never;
@@ -853,6 +893,22 @@ export interface components {
              * @description Visits that began this day
              */
             visits: number;
+        };
+        /** DescribeOlder */
+        DescribeOlder: {
+            /**
+             * Days
+             * @description How far back to look for clips
+             */
+            days: number;
+        };
+        /** DescribeQueued */
+        DescribeQueued: {
+            /**
+             * Queued
+             * @description Clips now waiting for a description
+             */
+            queued: number;
         };
         /** DetectionOut */
         DetectionOut: {
@@ -1417,6 +1473,8 @@ export interface components {
             scenes: string[];
             /** Last Event At */
             last_event_at: string | null;
+            /** @description The newest finished day, told */
+            summary: components["schemas"]["SummaryOut"] | null;
         };
         /** OverviewCamera */
         OverviewCamera: {
@@ -1799,6 +1857,49 @@ export interface components {
              */
             per_month: components["schemas"]["MonthTotal"][];
         };
+        /**
+         * SummaryOut
+         * @description A day at the house, told.
+         */
+        SummaryOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Starts At
+             * Format: date-time
+             * @description Midnight at the house
+             */
+            starts_at: string;
+            /**
+             * Facts
+             * @description Counts, visits and alerts, written by code
+             */
+            facts: string;
+            /**
+             * Text
+             * @description A few sentences by the model; null without one
+             */
+            text: string | null;
+            /**
+             * Written By
+             * @description The model
+             */
+            written_by: string | null;
+            /**
+             * Status
+             * @description `pending`: the text is still to come
+             * @enum {string}
+             */
+            status: "pending" | "done";
+        };
         /** SystemOut */
         SystemOut: {
             /** Version */
@@ -1829,6 +1930,22 @@ export interface components {
             keep_important_days: number;
             /** Describer */
             describer: string;
+            /**
+             * Describer State
+             * @description `waiting`: the model is not answering, and clips wait for it
+             * @enum {string}
+             */
+            describer_state: "off" | "ok" | "waiting";
+            /**
+             * Describe Waiting
+             * @description Clips that wait for a description
+             */
+            describe_waiting: number;
+            /**
+             * Undescribed
+             * @description Clips of the last 14 days without a description that can still get one
+             */
+            undescribed: number;
             /** Timezone */
             timezone: string;
             /** Public Url */
@@ -2026,6 +2143,11 @@ export interface components {
              * @description The first 80 characters of the notes
              */
             notes_preview: string;
+            /**
+             * Summary
+             * @description What happened in the visit, by the model
+             */
+            summary: string | null;
             /** Notes */
             notes: string;
             /**
@@ -2129,6 +2251,11 @@ export interface components {
              * @description The first 80 characters of the notes
              */
             notes_preview: string;
+            /**
+             * Summary
+             * @description What happened in the visit, by the model
+             */
+            summary: string | null;
         };
         /** VisitPage */
         VisitPage: {
@@ -3153,6 +3280,50 @@ export interface operations {
             };
         };
     };
+    describe_older: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescribeOlder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DescribeQueued"];
+                };
+            };
+            /** @description No vision model is set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     describe_event: {
         parameters: {
             query?: never;
@@ -3413,6 +3584,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DayActivity"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_summaries: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Included */
+                to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryOut"][];
                 };
             };
             /** @description Validation Error */
