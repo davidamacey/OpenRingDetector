@@ -16,7 +16,7 @@ from ring_detector.api.auth import COOKIE, session_value, signed_in
 from ring_detector.api.deps import Config, Db, SignInLimit, Text, found
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
-from ring_detector.services import describe, notify, ring_sign_in, status, watches
+from ring_detector.services import describers, notify, ring_sign_in, status, watches
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -142,10 +142,49 @@ def system(db: Db, settings: Config) -> schemas.SystemOut:
         backlog=schemas.BacklogOut(**vars(found)) if (found := status.backlog(db)) else None,
         keep_routine_days=settings.keep_routine_days,
         keep_important_days=settings.keep_important_days,
-        describer=" then ".join(p.name for p in describe.providers(settings)),
+        describer=" then ".join(c.model for c in describers.ready(db, settings)),
         timezone=settings.timezone,
         public_url=settings.public_url,
     )
+
+
+# --- Describing models ---
+
+
+@router.get("/llm-providers", tags=["system"])
+def llm_providers(db: Db, settings: Config) -> schemas.LlmProvidersOut:
+    """The describing models in the order they are asked, and who wrote the newest descriptions."""
+    shown, recent = describers.view(db, settings)
+    return schemas.LlmProvidersOut(
+        providers=[schemas.LlmProviderOut.model_validate(v) for v in shown],
+        recent=[schemas.RecentDescriptionOut.model_validate(r) for r in recent],
+    )
+
+
+@router.put("/llm-providers", tags=["system"])
+def save_llm_providers(
+    edit: schemas.LlmProvidersEdit, db: Db, settings: Config
+) -> schemas.LlmProvidersOut:
+    """Order, on or off, model and local address. The worker uses them within 15 s. Keys stay
+    in .env and are refused here."""
+    describers.save(db, settings, [p.model_dump(mode="json") for p in edit.providers])
+    db.flush()
+    return llm_providers(db, settings)
+
+
+@router.post(
+    "/llm-providers/{name}/test",
+    tags=["system"],
+    responses={409: {"model": schemas.Problem, "description": "Not set up yet"}},
+)
+def test_llm_provider(name: schemas.ProviderName, settings: Config) -> schemas.LlmTestOut:
+    """One small real request with a made-up 64 px picture, 30 s at most. No camera picture is
+    sent. A failure is an answer here, not an error: `ok` is false and `error` says why."""
+    try:
+        tried = describers.try_one(settings, name)
+    except describers.NotSetUp as err:
+        raise HTTPException(409, str(err)) from err
+    return schemas.LlmTestOut(**vars(tried))
 
 
 @router.post(

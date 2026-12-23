@@ -2763,6 +2763,188 @@
         }
       }
     },
+    "/api/llm-providers": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Llm Providers",
+        "description": "The describing models in the order they are asked, and who wrote the newest descriptions.",
+        "operationId": "llm_providers",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmProvidersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Save Llm Providers",
+        "description": "Order, on or off, model and local address. The worker uses them within 15 s. Keys stay\nin .env and are refused here.",
+        "operationId": "save_llm_providers",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LlmProvidersEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmProvidersOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/llm-providers/{name}/test": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Test Llm Provider",
+        "description": "One small real request with a made-up 64 px picture, 30 s at most. No camera picture is\nsent. A failure is an answer here, not an error: `ok` is false and `error` says why.",
+        "operationId": "test_llm_provider",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "local",
+                "claude",
+                "openai"
+              ],
+              "type": "string",
+              "title": "Name"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LlmTestOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not set up yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ring/sign-in": {
       "post": {
         "tags": [
@@ -4033,6 +4215,281 @@
         ],
         "title": "LimitOut"
       },
+      "LlmProviderEdit": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "local",
+              "claude",
+              "openai"
+            ],
+            "title": "Name"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "model": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Model",
+            "description": "Empty keeps .env's",
+            "default": ""
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2083,
+                "minLength": 1,
+                "format": "uri"
+              },
+              {
+                "type": "string",
+                "const": ""
+              }
+            ],
+            "title": "Url",
+            "description": "Local only; empty keeps .env's",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "enabled"
+        ],
+        "title": "LlmProviderEdit",
+        "description": "Anything else, a key above all, is refused."
+      },
+      "LlmProviderOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "local",
+              "claude",
+              "openai"
+            ],
+            "title": "Name"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "set_up": {
+            "type": "boolean",
+            "title": "Set Up",
+            "description": "It can be asked: a key in .env, or a local address and model"
+          },
+          "key_set": {
+            "type": "boolean",
+            "title": "Key Set"
+          },
+          "key_env": {
+            "type": "string",
+            "title": "Key Env",
+            "description": "The .env name the key goes in"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "default_model": {
+            "type": "string",
+            "title": "Default Model",
+            "description": "The model .env gives"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "The local model's address; null for the cloud ones"
+          },
+          "default_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Url"
+          },
+          "sends": {
+            "type": "string",
+            "title": "Sends",
+            "description": "What leaves the house when it is asked"
+          },
+          "last_ok_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok At"
+          },
+          "last_latency_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Latency Ms"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_error_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "enabled",
+          "set_up",
+          "key_set",
+          "key_env",
+          "model",
+          "default_model",
+          "url",
+          "default_url",
+          "sends",
+          "last_ok_at",
+          "last_latency_ms",
+          "last_error",
+          "last_error_at"
+        ],
+        "title": "LlmProviderOut",
+        "description": "One describing model. Its key is never sent: only whether .env has one, and which name."
+      },
+      "LlmProvidersEdit": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/LlmProviderEdit"
+            },
+            "type": "array",
+            "title": "Providers",
+            "description": "All three, in the order to ask them"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "providers"
+        ],
+        "title": "LlmProvidersEdit"
+      },
+      "LlmProvidersOut": {
+        "properties": {
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/LlmProviderOut"
+            },
+            "type": "array",
+            "title": "Providers",
+            "description": "In the order they are asked"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/RecentDescriptionOut"
+            },
+            "type": "array",
+            "title": "Recent",
+            "description": "The newest descriptions, newest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "providers",
+          "recent"
+        ],
+        "title": "LlmProvidersOut"
+      },
+      "LlmTestOut": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "title": "Latency Ms"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "What it said of the test picture"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "What went wrong, in plain words"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "latency_ms",
+          "summary",
+          "error"
+        ],
+        "title": "LlmTestOut"
+      },
       "Mark": {
         "properties": {
           "uuid": {
@@ -4658,6 +5115,50 @@
         ],
         "title": "ProcessingOut",
         "description": "How this clip was analysed."
+      },
+      "RecentDescriptionOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid",
+            "description": "The event"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Occurred At"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "claude",
+                  "openai"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "Null when no provider has that model now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "occurred_at",
+          "model",
+          "provider"
+        ],
+        "title": "RecentDescriptionOut"
       },
       "RingSignInIn": {
         "properties": {

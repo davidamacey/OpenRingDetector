@@ -549,3 +549,78 @@ class PipelineOut(Out):
     window: int = Field(description="The timings cover at most this many of the last clips")
     timings_at: datetime | None
     devices_at: datetime | None
+
+
+# --- Describing models ---
+
+ProviderName = Literal["local", "claude", "openai"]
+
+
+class LlmProviderOut(BaseModel):
+    """One describing model. Its key is never sent: only whether .env has one, and which name."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    name: ProviderName
+    label: str
+    enabled: bool
+    set_up: bool = Field(description="It can be asked: a key in .env, or a local address and model")
+    key_set: bool
+    key_env: str = Field(description="The .env name the key goes in")
+    model: str
+    default_model: str = Field(description="The model .env gives")
+    url: str | None = Field(description="The local model's address; null for the cloud ones")
+    default_url: str | None
+    sends: str = Field(description="What leaves the house when it is asked")
+    last_ok_at: datetime | None
+    last_latency_ms: int | None
+    last_error: str | None
+    last_error_at: datetime | None
+
+
+class RecentDescriptionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    uuid: UUID = Field(description="The event")
+    occurred_at: datetime
+    model: str
+    provider: ProviderName | None = Field(description="Null when no provider has that model now")
+
+
+class LlmProvidersOut(BaseModel):
+    providers: list[LlmProviderOut] = Field(description="In the order they are asked")
+    recent: list[RecentDescriptionOut] = Field(description="The newest descriptions, newest first")
+
+
+class LlmProviderEdit(BaseModel):
+    """Anything else, a key above all, is refused."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: ProviderName
+    enabled: bool
+    model: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = Field(
+        "", description="Empty keeps .env's"
+    )
+    url: HttpUrl | Literal[""] = Field("", description="Local only; empty keeps .env's")
+
+
+def _each_once(given: list[LlmProviderEdit]) -> list[LlmProviderEdit]:
+    if sorted(p.name for p in given) != ["claude", "local", "openai"]:
+        raise ValueError("Give local, claude and openai, each once, in the order to ask them")
+    return given
+
+
+class LlmProvidersEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    providers: Annotated[list[LlmProviderEdit], AfterValidator(_each_once)] = Field(
+        description="All three, in the order to ask them"
+    )
+
+
+class LlmTestOut(BaseModel):
+    ok: bool
+    latency_ms: int
+    summary: str | None = Field(description="What it said of the test picture")
+    error: str | None = Field(description="What went wrong, in plain words")

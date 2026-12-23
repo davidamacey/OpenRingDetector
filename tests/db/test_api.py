@@ -981,3 +981,111 @@ def test_vehicles_and_people_seen_lately_and_not_named(client: TestClient) -> No
     assert len(client.get("/api/detections/unnamed", params={"limit": 1}).json()) == 1
     for params in ({"limit": 0}, {"limit": 51}, {"kind": "dog"}):
         assert client.get("/api/detections/unnamed", params=params).status_code == 422
+
+
+# --- Describing models ---
+
+
+def test_describing_models_are_chosen_in_the_app_and_keys_never_shown(
+    client: TestClient, config: Settings
+) -> None:
+    config.anthropic_api_key = SecretStr("sk-ant-very-secret")
+    got = client.get("/api/llm-providers")
+    assert got.status_code == 200
+    assert "sk-ant-very-secret" not in got.text
+    shown = {p["name"]: p for p in got.json()["providers"]}
+    assert list(shown) == ["local", "claude", "openai"]
+    assert (shown["claude"]["key_set"], shown["claude"]["key_env"]) == (True, "ANTHROPIC_API_KEY")
+    assert (shown["local"]["set_up"], shown["openai"]["set_up"]) == (False, False)
+
+    order = [
+        {"name": "claude", "enabled": True, "model": "claude-sonnet-5-6"},
+        {"name": "local", "enabled": True, "url": "http://glimmer.test:8000/v1", "model": "q"},
+        {"name": "openai", "enabled": False},
+    ]
+    saved = client.put("/api/llm-providers", json={"providers": order})
+    assert saved.status_code == 200, saved.text
+    after = saved.json()["providers"]
+    assert [(p["name"], p["enabled"], p["model"]) for p in after] == [
+        ("claude", True, "claude-sonnet-5-6"),
+        ("local", True, "q"),
+        ("openai", False, "gpt-6-luna"),
+    ]
+    assert after[1]["url"] == "http://glimmer.test:8000/v1"
+    system = client.get("/api/system").json()
+    assert system["describer"] == "claude-sonnet-5-6 then q"
+    assert system["checks"][-2]["state"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # A key is refused, never stored.
+        {"providers": [{"name": "claude", "enabled": True, "api_key": "sk"}]},
+        {
+            "providers": [
+                {"name": "claude", "enabled": True, "api_key": "sk"},
+                {"name": "local", "enabled": True},
+                {"name": "openai", "enabled": True},
+            ]
+        },
+        # Each one once.
+        {"providers": [{"name": "local", "enabled": True}] * 3},
+        {"providers": [{"name": "local", "enabled": True, "url": "file:///etc/passwd"}]},
+    ],
+)
+def test_a_bad_choice_is_refused(client: TestClient, body: dict[str, object]) -> None:
+    assert client.put("/api/llm-providers", json=body).status_code == 422
+
+
+def test_only_the_full_token_changes_or_tests_a_model(client: TestClient, config: Settings) -> None:
+    config.api_token, config.read_token = SecretStr("full"), SecretStr("read")
+    read = {"Authorization": "Bearer read"}
+    assert client.get("/api/llm-providers", headers=read).status_code == 200
+    body = {"providers": [{"name": n, "enabled": True} for n in ("local", "claude", "openai")]}
+    assert client.put("/api/llm-providers", json=body, headers=read).status_code == 403
+    assert client.post("/api/llm-providers/claude/test", headers=read).status_code == 403
+    evil = {"Authorization": "Bearer full", "Origin": "http://evil.example"}
+    assert client.post("/api/llm-providers/claude/test", headers=evil).status_code == 403
+
+
+def test_a_test_says_how_it_went_in_plain_words(
+    client: TestClient, config: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert client.post("/api/llm-providers/claude/test").status_code == 409
+    config.vlm_url, config.vlm_model = "http://glimmer.test/v1", "small"
+
+    def refused(url: str, **_: object) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(httpx, "post", refused)
+    tried = client.post("/api/llm-providers/local/test").json()
+    assert (tried["ok"], tried["error"]) == (False, "Nothing answers at that address")
+
+    good = '{"summary": "A colour gradient.", "incident": "none", "incident_reason": ""}'
+
+    def answers(url: str, **_: object) -> httpx.Response:
+        body = {"choices": [{"message": {"content": good}, "finish_reason": "stop"}]}
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", answers)
+    tried = client.post("/api/llm-providers/local/test").json()
+    assert (tried["ok"], tried["summary"], tried["error"]) == (True, "A colour gradient.", None)
+    local = client.get("/api/llm-providers").json()["providers"][0]
+    assert local["last_ok_at"]
+    assert local["last_error"] == "Nothing answers at that address"
+
+
+def test_the_newest_descriptions_say_who_wrote_them(
+    client: TestClient, config: Settings, happen: Happen
+) -> None:
+    config.vlm_url, config.vlm_model = "http://glimmer.test/v1", "small"
+    with session_scope() as db:
+        happen(db, 0, clip([])).described_by = "small"
+        happen(db, 1, clip([])).described_by = "an-old-model"
+        happen(db, 2, clip([]))
+    recent = client.get("/api/llm-providers").json()["recent"]
+    assert [(r["model"], r["provider"]) for r in recent] == [
+        ("an-old-model", None),
+        ("small", "local"),
+    ]

@@ -597,6 +597,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/llm-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Llm Providers
+         * @description The describing models in the order they are asked, and who wrote the newest descriptions.
+         */
+        get: operations["llm_providers"];
+        /**
+         * Save Llm Providers
+         * @description Order, on or off, model and local address. The worker uses them within 15 s. Keys stay
+         *     in .env and are refused here.
+         */
+        put: operations["save_llm_providers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/llm-providers/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Llm Provider
+         * @description One small real request with a made-up 64 px picture, 30 s at most. No camera picture is
+         *     sent. A failure is an answer here, not an error: `ok` is false and `error` says why.
+         */
+        post: operations["test_llm_provider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ring/sign-in": {
         parameters: {
             query?: never;
@@ -1086,6 +1132,123 @@ export interface components {
             text: string;
         };
         /**
+         * LlmProviderEdit
+         * @description Anything else, a key above all, is refused.
+         */
+        LlmProviderEdit: {
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "local" | "claude" | "openai";
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Model
+             * @description Empty keeps .env's
+             * @default
+             */
+            model: string;
+            /**
+             * Url
+             * @description Local only; empty keeps .env's
+             * @default
+             */
+            url: string | "";
+        };
+        /**
+         * LlmProviderOut
+         * @description One describing model. Its key is never sent: only whether .env has one, and which name.
+         */
+        LlmProviderOut: {
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "local" | "claude" | "openai";
+            /** Label */
+            label: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Set Up
+             * @description It can be asked: a key in .env, or a local address and model
+             */
+            set_up: boolean;
+            /** Key Set */
+            key_set: boolean;
+            /**
+             * Key Env
+             * @description The .env name the key goes in
+             */
+            key_env: string;
+            /** Model */
+            model: string;
+            /**
+             * Default Model
+             * @description The model .env gives
+             */
+            default_model: string;
+            /**
+             * Url
+             * @description The local model's address; null for the cloud ones
+             */
+            url: string | null;
+            /** Default Url */
+            default_url: string | null;
+            /**
+             * Sends
+             * @description What leaves the house when it is asked
+             */
+            sends: string;
+            /** Last Ok At */
+            last_ok_at: string | null;
+            /** Last Latency Ms */
+            last_latency_ms: number | null;
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+        };
+        /** LlmProvidersEdit */
+        LlmProvidersEdit: {
+            /**
+             * Providers
+             * @description All three, in the order to ask them
+             */
+            providers: components["schemas"]["LlmProviderEdit"][];
+        };
+        /** LlmProvidersOut */
+        LlmProvidersOut: {
+            /**
+             * Providers
+             * @description In the order they are asked
+             */
+            providers: components["schemas"]["LlmProviderOut"][];
+            /**
+             * Recent
+             * @description The newest descriptions, newest first
+             */
+            recent: components["schemas"]["RecentDescriptionOut"][];
+        };
+        /** LlmTestOut */
+        LlmTestOut: {
+            /** Ok */
+            ok: boolean;
+            /** Latency Ms */
+            latency_ms: number;
+            /**
+             * Summary
+             * @description What it said of the test picture
+             */
+            summary: string | null;
+            /**
+             * Error
+             * @description What went wrong, in plain words
+             */
+            error: string | null;
+        };
+        /**
          * Mark
          * @description A clip on a day's bar.
          */
@@ -1346,6 +1509,27 @@ export interface components {
              * @description True: the thresholds when the clip was analysed; false: today's
              */
             thresholds_then: boolean;
+        };
+        /** RecentDescriptionOut */
+        RecentDescriptionOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             * @description The event
+             */
+            uuid: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Model */
+            model: string;
+            /**
+             * Provider
+             * @description Null when no provider has that model now
+             */
+            provider: ("local" | "claude" | "openai") | null;
         };
         /** RingSignInIn */
         RingSignInIn: {
@@ -3517,6 +3701,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SystemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    llm_providers: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProvidersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_llm_providers: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LlmProvidersEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmProvidersOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_llm_provider: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                name: "local" | "claude" | "openai";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LlmTestOut"];
+                };
+            };
+            /** @description Not set up yet */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
