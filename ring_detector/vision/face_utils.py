@@ -30,7 +30,6 @@ INPUT_SIZE = 640
 # Raw ONNX output tensor names (from scrfd_10g_bnkps.onnx)
 # Order: score_{8,16,32}, bbox_{8,16,32}, kps_{8,16,32}
 SCRFD_INPUT_NAME = "input.1"
-ARCFACE_INPUT_NAME = "input"
 
 # Maps stride → (score_name, bbox_name, kps_name) in the ONNX model
 _STRIDE_MAP: dict[int, tuple[str, str, str]] = {
@@ -339,6 +338,6 @@ def run_arcface(session: ort.InferenceSession, aligned_bgr: np.ndarray) -> np.nd
         [N, 512] L2-normalized FP32 embeddings
     """
     face_batch = preprocess_for_arcface(aligned_bgr)
-    raw = np.asarray(session.run(None, {ARCFACE_INPUT_NAME: face_batch})[0], np.float32)
+    raw = np.asarray(session.run(None, {session.get_inputs()[0].name: face_batch})[0], np.float32)
     raw /= np.maximum(np.linalg.norm(raw, axis=1, keepdims=True), 1e-10)
     return raw

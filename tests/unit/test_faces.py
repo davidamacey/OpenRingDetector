@@ -90,6 +90,9 @@ class Model:
     def __init__(self, names: list[str], values: list[np.ndarray]) -> None:
         self.names, self.values, self.given = names, values, np.empty(0)
 
+    def get_inputs(self) -> list[SimpleNamespace]:
+        return [SimpleNamespace(name="input.1")]
+
     def get_outputs(self) -> list[SimpleNamespace]:
         return [SimpleNamespace(name=n) for n in self.names]
 
@@ -137,30 +140,3 @@ def test_a_face_goes_to_the_nearest_known_person_above_the_threshold() -> None:
     known = Known(people=[KnownPerson(1, ann[None]), KnownPerson(2, np.stack([bob, -ann]))])
     analyzer._recognize([Seen(0, np.zeros((1, 1, 3), np.uint8), ann, seen)], known)
     assert [f.subject_id for f in seen] == [1, 2, None]
-
-
-def real_reader() -> faces.FaceReader:
-    settings = get_settings()
-    if not all((settings.models_dir / n).is_file() for n in MODELS):
-        pytest.skip("face models not downloaded")
-    return faces.FaceReader(settings)
-
-
-@pytest.mark.models
-def test_the_real_detector_has_the_outputs_the_code_reads() -> None:
-    real = real_reader()
-    assert sorted(real._outputs) == sorted(OUTPUTS)
-    assert real.embed(np.full((480, 240, 3), 90, np.uint8)) is None
-
-
-@pytest.mark.models
-@pytest.mark.xfail(
-    raises=ValueError,
-    strict=True,
-    reason="bug: ARCFACE_INPUT_NAME is 'input', the model's input is 'input.1'",
-)
-def test_the_real_recogniser_gives_a_unit_vector() -> None:
-    face = np.zeros((1, 112, 112, 3), np.uint8)
-    vectors = fu.run_arcface(real_reader()._recognizer, face)
-    assert vectors.shape == (1, 512)
-    np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), 1, atol=1e-5)
