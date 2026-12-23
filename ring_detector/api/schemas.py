@@ -403,6 +403,41 @@ class OverviewCamera(CameraOut):
     picture: CameraPicture | None = Field(description="The newest picture there is of this camera")
 
 
+# A place in a picture, as fractions of it from its top left.
+Fraction = Annotated[float, Field(ge=0, le=1)]
+ZoneKind = Literal["ignore", "parking"]
+Corners = Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3, max_length=20)]
+
+
+class ZoneEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: ZoneKind = Field(
+        description="`ignore`: what stands there is dropped. `parking`: if a camera has any, only"
+        " vehicles standing in one count for visits"
+    )
+    points: Corners = Field(description="The area's corners in order, [x, y] each")
+
+
+class ZoneOut(Out):
+    uuid: UUID
+    kind: ZoneKind
+    points: list[tuple[float, float]]
+
+
+class CameraZones(BaseModel):
+    zones: list[ZoneOut]
+    picture: CameraPicture | None = Field(description="The newest picture, to draw on")
+
+
+class ZonesEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    zones: Annotated[list[ZoneEdit], Field(max_length=12)] = Field(
+        description="All of the camera's areas"
+    )
+
+
 class KnownLately(BaseModel):
     subject: str
     subject_uuid: UUID

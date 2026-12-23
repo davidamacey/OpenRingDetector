@@ -11,7 +11,7 @@ from pathlib import PurePosixPath
 from ring_doorbell import RingError
 
 from ring_detector.db import events as ev
-from ring_detector.db import people
+from ring_detector.db import people, zones
 from ring_detector.db.models import Event
 from ring_detector.db.session import session_scope
 from ring_detector.ring_client import READY, RingRecording
@@ -227,12 +227,12 @@ class Events(Backfill):
     def _analyze(self, event: Event) -> None:
         started = self._now()
         with session_scope() as db:
-            known = people.load_known(db)
+            known, areas = people.load_known(db), zones.load(db, event.camera_id)
         frames = self._decoded.pop(event.id, None)
         if frames is None:
             frames = self._analyzer.decode(self._archive.path(event.clip_path or ""))
         with self._models:
-            analysis = self._analyzer.clip(frames, known)
+            analysis = self._analyzer.clip(frames, known, areas)
         self._record(event, analysis)
         tried, read = analysis.plates_tried, analysis.plates_read
         self._save("timings", self._lately.clip(analysis.stages_ms, tried, read))
@@ -244,9 +244,9 @@ class Events(Backfill):
 
     def _analyze_picture(self, event: Event, path: str) -> None:
         with session_scope() as db:
-            known = people.load_known(db)
+            known, areas = people.load_known(db), zones.load(db, event.camera_id)
         with self._models:
-            analysis = self._analyzer.snapshot(self._archive.path(path), known)
+            analysis = self._analyzer.snapshot(self._archive.path(path), known, areas)
         self._record(event, analysis)
         self._archive.remove(path)  # a live snapshot has no frame of its own yet
 

@@ -686,6 +686,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cameras/{uuid}/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Zones
+         * @description The camera's ignore and parking areas, and the newest picture to draw them on.
+         */
+        get: operations["get_zones"];
+        /**
+         * Set Zones
+         * @description Replaces the camera's areas. Clips analysed from now on follow them.
+         */
+        put: operations["set_zones"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -774,6 +798,13 @@ export interface components {
              * @description The event it is from; null: the last live snapshot
              */
             event: string | null;
+        };
+        /** CameraZones */
+        CameraZones: {
+            /** Zones */
+            zones: components["schemas"]["ZoneOut"][];
+            /** @description The newest picture, to draw on */
+            picture: components["schemas"]["CameraPicture"] | null;
         };
         /** CheckOut */
         CheckOut: {
@@ -2284,6 +2315,49 @@ export interface components {
             week_start: string;
             /** Visits */
             visits: number;
+        };
+        /** ZoneEdit */
+        ZoneEdit: {
+            /**
+             * Kind
+             * @description `ignore`: what stands there is dropped. `parking`: if a camera has any, only vehicles standing in one count for visits
+             * @enum {string}
+             */
+            kind: "ignore" | "parking";
+            /**
+             * Points
+             * @description The area's corners in order, [x, y] each
+             */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** ZoneOut */
+        ZoneOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ignore" | "parking";
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** ZonesEdit */
+        ZonesEdit: {
+            /**
+             * Zones
+             * @description All of the camera's areas
+             */
+            zones: components["schemas"]["ZoneEdit"][];
         };
     };
     responses: never;
@@ -3931,6 +4005,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PipelineOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_zones: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraZones"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_zones: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZonesEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraZones"];
                 };
             };
             /** @description Validation Error */
