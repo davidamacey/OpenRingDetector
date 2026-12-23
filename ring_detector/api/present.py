@@ -118,6 +118,8 @@ def visit(v: Visit) -> s.VisitOut:
         amount=v.amount,
         paid_at=v.paid_at,
         pay_url=v.subject.pay_url,
+        pay_per_visit=v.subject.pay_on_departure,
+        from_history=v.from_history,
         arrival_event=v.arrival_event.uuid if v.arrival_event else None,
         departure_event=v.departure_event.uuid if v.departure_event else None,
     )

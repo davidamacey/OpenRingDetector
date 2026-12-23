@@ -1118,6 +1118,16 @@ export interface components {
             paid_at: string | null;
             /** Pay Url */
             pay_url: string;
+            /**
+             * Pay Per Visit
+             * @description The subject is paid for each visit
+             */
+            pay_per_visit: boolean;
+            /**
+             * From History
+             * @description Found afterwards in old clips: never alerted, owed only once marked paid
+             */
+            from_history: boolean;
             /** Arrival Event */
             arrival_event: string | null;
             /** Departure Event */

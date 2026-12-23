@@ -166,6 +166,30 @@ def test_paying(client: TestClient, happen: Happen) -> None:
         assert db.query(Visit).count() == 0
 
 
+def test_a_past_visit_is_shown_and_owed_only_once_marked_paid(
+    client: TestClient, happen: Happen
+) -> None:
+    with session_scope() as db:
+        her = Subject(name="Alfa", kind="vehicle", pay_on_departure=True, pay_amount=100)
+        db.add(her)
+        db.flush()
+        happen(db, 0, clip([vehicle(subject=her.id)]), days_ago=400)
+    [visit] = client.get("/api/visits").json()["items"]
+    assert (visit["from_history"], visit["pay_per_visit"], visit["payment_due"]) == (
+        True,
+        True,
+        False,
+    )
+    assert client.get("/api/visits", params={"unpaid": True}).json()["items"] == []
+    url = f"/api/visits/{visit['uuid']}"
+    paid = client.patch(url, json={"paid": True}).json()
+    assert (paid["payment_due"], paid["amount"]) == (True, "100.00")
+    assert paid["paid_at"]
+    undone = client.patch(url, json={"paid": False}).json()
+    assert (undone["payment_due"], undone["paid_at"]) == (False, None)
+    assert client.get("/api/overview").json()["to_pay"] == []
+
+
 def test_watches(client: TestClient, happen: Happen) -> None:
     with session_scope() as db:
         happen(db, 0, clip([], scene="a photo of a ladder"))
