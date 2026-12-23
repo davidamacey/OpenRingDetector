@@ -19,11 +19,11 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Notification, Subject, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
-from ring_detector.services import teach
+from ring_detector.services import past_visits, teach
 from ring_detector.services.describe import Description
 from ring_detector.services.pipeline import Pipeline, apply_retention
 from ring_detector.services.storage import Archive
-from ring_detector.services.visits import Look
+from ring_detector.services.visits import Look, Rules
 
 from .conftest import clip, direction, thing, vehicle
 
@@ -357,16 +357,76 @@ def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
         assert "Sort" not in plan, plan
 
 
-def test_an_old_clip_opens_no_visit(happen: Happen) -> None:
+OLD = datetime(2023, 9, 18, 22, 33, tzinfo=UTC)
+
+
+def past(db: Session) -> list[tuple[datetime, datetime | None, int | None, int | None]]:
+    rows = db.scalars(select(Visit).where(Visit.from_history).order_by(Visit.arrived_at))
+    return [(v.arrived_at, v.departed_at, v.arrival_event_id, v.departure_event_id) for v in rows]
+
+
+def test_an_old_clip_is_a_closed_past_visit_and_no_live_one(
+    happen: Happen, pipeline: Pipeline
+) -> None:
     with session_scope() as db:
         her = housekeeper(db)
         here = clip([vehicle(subject=her.id)], [vehicle(subject=her.id)])
-        old = happen(db, 0, here, days_ago=10)
-        happen(db, 1, here, days_ago=10)
-        assert ev.subject_names(db, [old.id]) == {old.id: ["Housekeeper"]}
-        assert not db.scalars(select(Visit)).all()
+        old = happen(db, 0, here, at=OLD)
+        visit = db.scalars(select(Visit)).one()
+        assert past(db) == [(OLD, OLD, old.id, None)]
+        assert (visit.payment_due, visit.paid_at, visit.amount) == (False, None, Decimal("150"))
+        assert not people.open_visits(db)
+        assert titles(db) == []
         happen(db, 0, here)
         assert people.open_visits(db)[0].arrived_at > datetime.now(UTC) - timedelta(hours=3)
+        assert titles(db) == ["Housekeeper arrived"]
+
+
+def test_old_clips_twenty_minutes_apart_are_one_past_visit(happen: Happen) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        here = clip([vehicle(subject=her.id)])
+        later = happen(db, 0, here, at=OLD + timedelta(minutes=20))
+        first = happen(db, 0, here, at=OLD)  # the history is read newest first
+        assert past(db) == [(OLD, OLD + timedelta(minutes=20), first.id, later.id)]
+
+
+def test_an_old_clip_during_an_open_visit_changes_nothing(
+    happen: Happen, pipeline: Pipeline
+) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        porch = ev.upsert_camera(db, 1, "Porch")
+        pipeline.look(
+            db, her, porch.id, Look(datetime.now(UTC) - timedelta(hours=5), True, True), None
+        )
+        visit = people.open_visits(db)[0]
+        before = (visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses)
+        happen(db, -70, clip([vehicle(subject=her.id)], [], []))  # four hours ago
+        assert db.scalars(select(Visit)).one() is visit
+        assert (visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses) == before
+
+
+def test_rebuilding_past_visits_twice_gives_the_same_rows(happen: Happen, config: Settings) -> None:
+    with session_scope() as db:
+        her = housekeeper(db)
+        here = clip([vehicle(subject=her.id)])
+        for at in (OLD, OLD + timedelta(minutes=30), OLD + timedelta(days=7)):
+            happen(db, 0, here, at=at)
+        first = db.scalars(select(Visit).order_by(Visit.arrived_at)).first()
+        assert first
+        first.paid_at, first.payment_due = OLD + timedelta(days=1), True
+        db.execute(
+            text("DELETE FROM visits WHERE arrived_at > :at"), {"at": OLD + timedelta(days=1)}
+        )
+        before = past(db)
+        assert past_visits.rebuild(db, Rules.of(config)) == 2
+        rebuilt = past(db)
+        assert past_visits.rebuild(db, Rules.of(config)) == 2
+        assert past(db) == rebuilt
+        assert rebuilt[0] == before[0]
+        assert len(rebuilt) == 2
+        assert db.scalars(select(Visit).where(Visit.paid_at.is_not(None))).one().arrived_at == OLD
 
 
 def test_an_old_clip_does_not_move_todays_visit(happen: Happen) -> None:
@@ -377,9 +437,10 @@ def test_an_old_clip_does_not_move_todays_visit(happen: Happen) -> None:
         before = (visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses)
         happen(db, 0, clip([], []), days_ago=1)
         happen(db, 0, clip([vehicle(subject=her.id)], [], []), days_ago=1)
-        assert db.scalars(select(Visit)).one() is visit
+        assert db.scalars(select(Visit).where(~Visit.from_history)).one() is visit
         assert visit.departed_at is None
         assert (visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses) == before
+        assert len(past(db)) == 1
 
 
 def test_an_old_clip_between_new_ones_keeps_the_cooldown(happen: Happen) -> None:

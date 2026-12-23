@@ -17,7 +17,7 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
 from ring_detector.services import describe as desc
-from ring_detector.services import notify
+from ring_detector.services import notify, past_visits
 from ring_detector.services.analysis import WILD, Analysis
 from ring_detector.services.storage import Archive
 from ring_detector.services.visits import Decision, Look, OpenVisit, Rules, decide, timed_out
@@ -41,14 +41,6 @@ THING_CONTRAST = [
     "a photo of an animal",
 ]
 TAGS = {"bear": "bear", "deer": "deer", "raccoon": "raccoon", "person": "bust_in_silhouette"}
-
-
-def rules(settings: Settings) -> Rules:
-    return Rules(
-        min_visit=timedelta(minutes=settings.min_visit_minutes),
-        departure_misses=settings.departure_misses,
-        timeout=timedelta(hours=settings.visit_timeout_hours),
-    )
 
 
 def categorize(
@@ -158,8 +150,12 @@ class Pipeline:
     # --- Visits ---
 
     def _visits(self, db: Session, event: Event, analysis: Analysis) -> None:
-        # Old clips come newest first, after the new ones: they cannot tell who came or went.
+        # Old clips come newest first, after the new ones: they cannot tell who is here now, only
+        # who came then.
         if self._stale(event.occurred_at):
+            past_visits.rebuild(
+                db, Rules.of(self._settings), analysis.subject_ids(), event.occurred_at
+            )
             return
         seen = analysis.subject_ids()
         open_here = {v.subject_id for v in people.open_visits(db) if v.camera_id == event.camera_id}
@@ -177,7 +173,9 @@ class Pipeline:
             if visit
             else None
         )
-        decision = decide(state, look, rules(self._settings), people.last_departure(db, subject.id))
+        decision = decide(
+            state, look, Rules.of(self._settings), people.last_departure(db, subject.id)
+        )
         if decision.action == "arrive":
             visit = Visit(
                 subject_id=subject.id,
@@ -273,7 +271,7 @@ class Pipeline:
 
         While clips are missing (`complete` is false) one of them may show the car, so a visit ends
         only after a day without a sighting."""
-        limits = rules(self._settings)
+        limits = Rules.of(self._settings)
         patient = replace(limits, timeout=max(limits.timeout, timedelta(hours=24)))
         for visit in people.open_visits(db):
             state = OpenVisit(visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses)
