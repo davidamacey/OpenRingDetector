@@ -249,7 +249,11 @@ class Zone(Row):
     """An area the owner drew on a camera's picture."""
 
     __tablename__ = "zones"
-    __table_args__ = (CheckConstraint("kind IN ('ignore', 'parking')", name="kind"),)
+    # zones.of_camera: WHERE camera_id = ? ORDER BY id.
+    __table_args__ = (
+        CheckConstraint("kind IN ('ignore', 'parking')", name="kind"),
+        Index("ix_zones_camera_id_id", "camera_id", "id"),
+    )
 
     camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str]  # ignore | parking

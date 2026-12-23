@@ -45,7 +45,8 @@ def upgrade() -> None:
         sa.UniqueConstraint("uuid", name=op.f("uq_zones_uuid")),
     )
     # zones.of_camera, read before each clip is analysed.
-    op.create_index(op.f("ix_zones_camera_id"), "zones", ["camera_id"])
+    # zones.of_camera: WHERE camera_id = ? ORDER BY id.
+    op.create_index(op.f("ix_zones_camera_id_id"), "zones", ["camera_id", "id"])
     # A constant default: PostgreSQL adds the column without rewriting the table.
     op.add_column(
         "detections",

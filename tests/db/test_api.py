@@ -320,7 +320,12 @@ def test_tokens(client: TestClient, config: Settings) -> None:
     assert [get(None), get("wrong"), get("read"), get("full")] == [401, 401, 200, 200]
     assert [post("read"), post("full")] == [403, 201]
     assert client.get("/api/health").status_code == 200
-    assert client.get("/api/session").json() == {"required": True, "signed_in": False}
+    assert client.get("/api/session").json() == {
+        "required": True,
+        "signed_in": False,
+        "role": None,
+        "name": "",
+    }
     assert client.post("/api/session", json={"token": "read"}).status_code == 401
     assert client.post("/api/session", json={"token": "full"}).status_code == 200
     assert get(None) == 200
@@ -424,12 +429,15 @@ def test_a_refused_alert_does_not_tell_the_topic(
     assert answer["errors"]["ntfy"] == "ntfy cannot be reached (ConnectError)"
 
 
-def test_every_route_but_three_needs_a_token(client: TestClient, config: Settings) -> None:
+def test_every_route_but_four_needs_a_token(client: TestClient, config: Settings) -> None:
     config.api_token = SecretStr("full")
     zero = "00000000-0000-0000-0000-000000000000"
     for path, methods in client.get("/api/openapi.json").json()["paths"].items():
         for method in methods:
             if path in ("/api/session", "/api/health"):
+                continue
+            if path == "/api/actions":  # an alert's button: its signed token is the credential
+                assert client.post(path, content="not-a-token").status_code == 403
                 continue
             status = client.request(method, path.replace("{uuid}", zero), json={}).status_code
             assert status == 401, (method, path)
