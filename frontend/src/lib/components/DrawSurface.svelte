@@ -114,7 +114,7 @@
     type="button"
     aria-label={label}
     aria-describedby="{id}-help"
-    class="relative mx-auto block w-full cursor-crosshair touch-none overflow-hidden rounded-control border border-line-strong bg-black select-none"
+    class="relative mx-auto block w-full cursor-crosshair touch-none overflow-hidden rounded-control border border-line-strong bg-scrim select-none"
     style="max-width:calc(65dvh * {ratio})"
     onfocus={() => (focused = true)}
     onblur={() => (focused = false)}
@@ -158,7 +158,7 @@
     </svg>
     {#each shapes as shape (shape.label)}
       <span
-        class="pointer-events-none absolute rounded-chip bg-black/75 px-1 text-caption"
+        class="pointer-events-none absolute rounded-chip bg-scrim/75 px-1 text-caption text-on-scrim"
         style={at(shape.points[0])}
         aria-hidden="true"
       >
@@ -167,14 +167,14 @@
     {/each}
     {#each pen.points as p, i (i)}
       <span
-        class="pointer-events-none absolute size-2.5 -translate-1/2 rounded-full border border-black bg-accent"
+        class="pointer-events-none absolute size-2.5 -translate-1/2 rounded-full border border-scrim bg-accent"
         style={at(p)}
         aria-hidden="true"
       ></span>
     {/each}
     {#if focused}
       <span
-        class="pointer-events-none absolute size-5 -translate-1/2 rounded-full border-2 border-white shadow-[0_0_0_2px_rgb(0_0_0/0.7)]"
+        class="pointer-events-none absolute size-5 -translate-1/2 rounded-full border-2 border-on-scrim shadow-[0_0_0_2px_var(--color-scrim)]"
         style={at(pen.cursor)}
         aria-hidden="true"
       ></span>
