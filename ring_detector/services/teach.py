@@ -11,7 +11,7 @@ from ring_detector.db import people
 from ring_detector.db.models import Detection, Frame, Subject, SubjectExample
 from ring_detector.services.storage import Archive
 from ring_detector.vision.frames import encode_jpeg
-from ring_detector.vision.subjects import features
+from ring_detector.vision.subjects import features, score_with_plate
 
 RESCAN = 4000
 
@@ -97,12 +97,10 @@ def rescan(db: Session, settings: Settings, subject: Subject) -> int:
         matcher = next((m for m in known.vehicles if m.subject_id == subject.id), None)
         rows = people.recent_vehicles(db, RESCAN)
         threshold = settings.vehicle_threshold
-        x = (
-            np.stack([features(np.asarray(d.embedding), np.asarray(d.color)) for d in rows])
-            if rows
-            else None
-        )
-        scores = matcher.score(x) if matcher and x is not None else np.full(len(rows), -1.0)
+        scores = np.full(len(rows), -1.0)
+        if matcher and rows:
+            x = np.stack([features(np.asarray(d.embedding), np.asarray(d.color)) for d in rows])
+            scores = score_with_plate(matcher, x, [d.plate for d in rows])
     else:
         person = next((p for p in known.people if p.subject_id == subject.id), None)
         rows = people.recent_faces(db, RESCAN)
