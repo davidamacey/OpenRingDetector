@@ -1,8 +1,8 @@
 import { announce } from '#lib/announce.svelte.js';
 
-export type ToastKind = 'success' | 'error' | 'info';
+type ToastKind = 'success' | 'error' | 'info';
 
-export interface ToastAction {
+interface ToastAction {
   label: string;
   run: () => void;
 }

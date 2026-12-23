@@ -11,17 +11,21 @@ COPY requirements.lock ./
 RUN ort_version="$(sed -n 's/^onnxruntime==//p' requirements.lock)" \
  && sed -i '/^onnxruntime==/d' requirements.lock \
  && /venv/bin/pip install --no-deps -r requirements.lock \
- && /venv/bin/pip install "${ORT}==${ort_version}"
+ && /venv/bin/pip install "${ORT}==${ort_version}" \
+ && /venv/bin/pip uninstall --yes pip
 
 FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
-RUN useradd --uid 1000 --create-home ring
+# Nothing installs at run time, and pip's vendored copies of urllib3, msgpack and setuptools are what
+# the image scan finds.
+RUN python -m pip uninstall --yes pip \
+ && useradd --uid 1000 --create-home ring
 ENV PATH=/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=/app
 COPY --from=build /venv /venv
 WORKDIR /app
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY ring_detector ./ring_detector
-USER ring
+USER 1000
 # The two small plate models (10 MB), so that nothing is downloaded at run time.
 RUN python -c "from ring_detector.vision.plates import PlateReader; PlateReader()" \
  && chmod 755 /home/ring /home/ring/.cache  # APP_UID may be another user, who has to read them

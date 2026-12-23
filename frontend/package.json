@@ -17,7 +17,8 @@
     "lint": "eslint . && prettier --check src \"*.{js,ts,json}\" --no-error-on-unmatched-pattern",
     "format": "prettier --write src \"*.{js,ts,json}\" --no-error-on-unmatched-pattern",
     "test": "vitest run",
-    "gen:api": "openapi-typescript openapi.json --output src/lib/api/types.ts"
+    "gen:api": "openapi-typescript openapi.json --output src/lib/api/types.ts",
+    "unused": "svelte-kit sync && knip"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -29,6 +30,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-svelte": "^3.24.1",
     "globals": "^17.15.0",
+    "knip": "^6.57.0",
     "openapi-typescript": "^7.9.1",
     "prettier": "^3.10.3",
     "prettier-plugin-svelte": "^4.2.0",

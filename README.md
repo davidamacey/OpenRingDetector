@@ -314,6 +314,21 @@ graphics memory. The other models stay on the processor, so a whole clip gains l
 | `VISIT_TIMEOUT_HOURS` | 6 | A visit with no sighting for this long is closed. |
 | `SNAPSHOT_CHECK_MINUTES` | 15 | How often to look while someone is there. |
 | `HISTORY_MINUTES` | 5 | How often Ring history is read. |
+| `CLIP_WAIT_MINUTES` | 10 | How long to wait for Ring to make a clip before the event is marked "no recording". |
+| `PAYMENT_REMINDER_HOURS` | 24 | How often an unpaid visit is reminded about. |
+| `READ_PLATES` | true | Read licence plates of vehicles. |
+| `MAX_FRAMES` | 12 | Frames of each clip that are looked at. |
+| `DETECTOR_THRESHOLD` | 0.4 | Lowest score of the object detector that counts. |
+| `VEHICLE_THRESHOLD` | 0.35 | Lowest similarity for a vehicle to match a named one. |
+| `VEHICLE_SURE` | 0.6 | One frame of the clip has to reach this for the match to count. |
+| `FACE_THRESHOLD` | 0.5 | Lowest similarity for a face to match a named person. |
+| `ONNX_THREADS` | 4 | Processor threads for each model. |
+
+Docker Compose sets these itself, so they matter only when you run the program outside it:
+`DB_HOST`, `DB_PORT`, `ARCHIVE_DIR` and `MODELS_DIR` (inside the containers), `RING_TOKEN_PATH`
+and `RING_FCM_CREDENTIALS_PATH` (default `tokens/token.cache` and `tokens/fcm_credentials.json`),
+`NTFY_URL` (made from `NTFY_PUBLISH_URL` or `NTFY_TOPIC`) and `ONNX_DEVICE` (`cuda` with
+`docker-compose.gpu.yml`, otherwise `cpu`).
 
 ## Upgrade from version 2
 
@@ -407,7 +422,10 @@ python3 -m venv .venv
 (cd frontend && npm ci)
 .venv/bin/pre-commit install
 .venv/bin/pre-commit run --all-files
+.venv/bin/pre-commit run --all-files --hook-stage pre-push
 ```
+
+The second run adds the slower checks: mypy, the unit tests, svelte-check and the frontend tests.
 
 The database tests need PostgreSQL with pgvector. They create and drop their own database,
 `ring_pytest`, on the server that `DB_HOST` and `DB_PORT` point at:
@@ -416,4 +434,5 @@ The database tests need PostgreSQL with pgvector. They create and drop their own
 DB_HOST=localhost DB_PORT=9550 DB_PASSWORD=<password> .venv/bin/pytest
 ```
 
-Without a reachable database those tests are skipped. See [CLAUDE.md](CLAUDE.md) for more.
+Set `TEST_DB_NAME` to use another name, for example when two checkouts test at once. Without a
+reachable database those tests are skipped; with `CI=1` they fail instead. See [CLAUDE.md](CLAUDE.md) for more.

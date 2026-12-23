@@ -1,4 +1,4 @@
-"""`ringd`: migrate, worker, api, auth, import, openapi."""
+"""`ringd`: migrate, worker, api, auth, import, healthcheck, openapi."""
 
 from __future__ import annotations
 

@@ -1,0 +1,37 @@
+# Test tiers. Every test file and every pytest marker belongs to one. A tier says what runs it and
+# what it needs, so a test with no tier is a failure and not a silent omission. Globs: ** crosses directories.
+
+[tier.unit]
+description = "Pure Python tests: no database, Docker, network or model files (hooks at push, CI)"
+runs = ".venv/bin/python -m pytest tests/unit"
+needs = []
+paths = ["tests/__init__.py", "tests/conftest.py", "tests/unit/**"]
+markers = []
+
+[tier.db]
+description = "Schema, migrations, query plans, the pipeline, worker, API and Open WebUI tool on PostgreSQL"
+runs = "TEST_DB_NAME=<name> .venv/bin/python -m pytest -m db tests/db (CI=1 makes a missing database fail)"
+needs = ["PostgreSQL 17 with pgvector at DB_HOST:DB_PORT (docker compose up -d db)"]
+paths = ["tests/db/**"]
+markers = ["db"]
+
+[tier.models]
+description = "The real ONNX models on a drawn picture; skipped when models/ is empty"
+runs = "bash scripts/download_models.sh && .venv/bin/python -m pytest -m models"
+needs = ["models/ from scripts/download_models.sh (about 200 MB)"]
+paths = ["tests/test_models.py"]
+markers = ["models"]
+
+[tier.parity]
+description = "The ledger of deleted or renamed tests, read by scripts/guards/check_parity_ledger.py"
+runs = "pre-commit (check-parity-ledger)"
+needs = []
+paths = ["tests/parity/**"]
+markers = []
+
+[tier.frontend-unit]
+description = "Frontend unit tests and the design-rule scan, without a browser or a backend"
+runs = "npm test (in frontend/)"
+needs = []
+paths = ["frontend/src/**/*.test.ts"]
+markers = []

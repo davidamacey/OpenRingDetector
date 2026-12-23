@@ -1,0 +1,10 @@
+# Prose is one paragraph per line, so there is no line-length rule. Tighten as the docs allow.
+config:
+  default: true
+  MD013: false
+  MD033: false
+  MD041: false
+  MD024:
+    siblings_only: true
+  # Delimiter rows are written |---|---|, which the compact table style rejects.
+  MD060: false

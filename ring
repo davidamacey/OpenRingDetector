@@ -5,17 +5,21 @@ cd "$(dirname "$(readlink -f "$0")")"
 
 setting() { # the value in .env, or the default given
   local line
-  line=$(grep -E "^$1=" .env 2>/dev/null | tail -1 || true)
+  line=$(grep -E "^$1=" .env 2> /dev/null | tail -1 || true)
   echo "${line#*=}" | sed -e 's/^"//' -e 's/"$//' | grep . || echo "$2"
 }
 
 need_env() {
-  [ -f .env ] || { echo "No .env yet. Run: ./ring setup" >&2; exit 1; }
+  [ -f .env ] || {
+    echo "No .env yet. Run: ./ring setup" >&2; exit 1
+  }
 }
 
 case "${1:-help}" in
   setup)
-    [ -f .env ] || { cp .env.example .env && echo "Made .env from .env.example: fill it in, then run ./ring setup again."; exit 0; }
+    [ -f .env ] || {
+      cp .env.example .env && echo "Made .env from .env.example: fill it in, then run ./ring setup again."; exit 0
+    }
     mkdir -p "$(setting ARCHIVE_DIR ./archive)" "$(setting TOKENS_DIR ./tokens)" "$(setting MODELS_DIR ./models)"
     bash scripts/download_models.sh
     docker compose build
@@ -38,9 +42,12 @@ case "${1:-help}" in
     docker compose build && docker compose up -d
     ;;
   status) docker compose ps ;;
-  logs) shift; docker compose logs -f --tail 100 "${@:-worker}" ;;
+  logs)
+    shift
+    docker compose logs -f --tail 100 "${@:-worker}"
+    ;;
   help | *)
-    cat <<'EOF'
+    cat << 'EOF'
 Usage: ./ring <command>
 
   setup     make .env, folders and models, build the images

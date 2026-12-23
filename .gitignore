@@ -10,7 +10,7 @@ build/
 .eggs/
 
 # Virtual environments
-.venv/
+.venv
 .ringenv/
 venv/
 env/
@@ -77,7 +77,8 @@ Thumbs.db
 .claude/worktrees/
 test_output/
 archive/
-node_modules/
+node_modules
 .svelte-kit/
 frontend/build/
 test-results/
+.tmp/

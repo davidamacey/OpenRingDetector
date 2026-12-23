@@ -1,0 +1,2 @@
+# key<TAB>value<TAB>reason. May only shrink: fix, then run the guard with --tighten.
+frontend/src/lib/api/types.ts	2536	adopted: existed when the guard landed; fix and run --tighten

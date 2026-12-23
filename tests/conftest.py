@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
 
 import psycopg
 import pytest
@@ -58,7 +57,7 @@ def _database() -> None:
 
 
 @pytest.fixture
-def database(_database: None) -> Iterator[None]:
+def database(_database: None) -> None:
     """An empty, migrated database with the starter watches."""
     from sqlalchemy import text
 
@@ -70,4 +69,3 @@ def database(_database: None) -> Iterator[None]:
     with get_engine().begin() as conn:
         conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
     add_starter_watches()
-    yield
