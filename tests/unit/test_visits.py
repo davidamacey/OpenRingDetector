@@ -31,6 +31,11 @@ def test_driving_off_after_a_departure_is_not_a_new_visit() -> None:
     assert decide(None, later, RULES, last_departure=T0).action == "arrive"
 
 
+def test_a_late_clip_from_before_the_departure_is_not_an_arrival() -> None:
+    late = Look(at(-2), True, at_end=True)
+    assert decide(None, late, RULES, last_departure=T0).action == "none"
+
+
 def test_seen_leaving_ends_the_visit_at_that_moment() -> None:
     d = decide(visit(), Look(at(90), True, at_end=False), RULES)
     assert (d.action, d.departed_at, d.reason) == ("depart", at(90), "seen_leaving")

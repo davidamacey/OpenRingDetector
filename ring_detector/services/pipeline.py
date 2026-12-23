@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -104,6 +105,7 @@ class Pipeline:
         fired = self._watches(db, event, analysis, text)
         event.important = event.important or fired or event.category in IMPORTANT
         event.status, event.error = "done", None
+        event.attempts, event.next_try_at = 0, datetime.now(UTC)  # now they count descriptions
         can_describe = bool(desc.providers(self._settings))
         event.describe_status = "pending" if can_describe else "none"
 
@@ -189,6 +191,8 @@ class Pipeline:
                 self._tell_arrival(db, subject, visit, event)
         elif visit and decision.action == "extend":
             visit.last_seen_at, visit.parked, visit.misses = look.at, decision.parked, 0
+            if look.at_end:  # only a camera that sees it parked can miss it
+                visit.camera_id = camera_id
         elif visit and decision.action == "depart":
             self.depart(db, visit, decision.departed_at or look.at, decision.reason, event, look.at)
         elif visit:
@@ -207,11 +211,14 @@ class Pipeline:
         subject = visit.subject
         visit.departed_at, visit.departure_reason = at, reason
         visit.departure_event_id = event.id if event else None
-        visit.payment_due = subject.pay_on_departure
-        visit.amount = subject.pay_amount if subject.pay_on_departure else None
+        if visit.paid_at is None:
+            visit.payment_due = subject.pay_on_departure and not self._billed(db, visit)
+        owed = visit.payment_due and visit.paid_at is None
+        if owed and visit.amount is None:
+            visit.amount = subject.pay_amount
         visit.reminded_at = datetime.now(UTC)
         db.flush()
-        if not subject.notify_departure and not visit.payment_due:
+        if not subject.notify_departure and not owed:
             return
         guess = {"timeout": "probably left", "gone": "has left"}.get(reason, "left")
         if noticed and noticed - at > timedelta(minutes=5):
@@ -221,7 +228,7 @@ class Pipeline:
             )
         else:
             body = f"Here {span(at - visit.arrived_at)}, until {self._clock(at)}."
-        if visit.payment_due:
+        if owed:
             body += f" Time to pay{self._amount(visit)}."
         self._queue(
             db,
@@ -229,12 +236,19 @@ class Pipeline:
             title=f"{subject.name} {guess}",
             body=body,
             priority="high",
-            tags="moneybag" if visit.payment_due else "wave",
+            tags="moneybag" if owed else "wave",
             link=self._link("visits"),
-            action_label="Pay" if subject.pay_url and visit.payment_due else "",
-            action_url=subject.pay_url if visit.payment_due else "",
+            action_label="Pay" if subject.pay_url and owed else "",
+            action_url=subject.pay_url if owed else "",
             event=event,
         )
+
+    def _billed(self, db: Session, visit: Visit) -> bool:
+        """Going out for supplies, or a car lost from view for a while, is still one day's work."""
+        day = visit.arrived_at.astimezone(self._settings.tz).replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+        return people.has_payment(db, visit, day, day + timedelta(days=1))
 
     def _tell_arrival(
         self, db: Session, subject: Subject, visit: Visit, event: Event | None
@@ -252,12 +266,16 @@ class Pipeline:
             event=event,
         )
 
-    def sweep(self, db: Session, now: datetime) -> None:
-        """Visits nobody saw end, and payments still open."""
+    def sweep(self, db: Session, now: datetime, *, complete: bool = True) -> None:
+        """Visits nobody saw end, and payments still open.
+
+        While clips are missing (`complete` is false) one of them may show the car, so a visit ends
+        only after a day without a sighting."""
         limits = rules(self._settings)
+        patient = replace(limits, timeout=max(limits.timeout, timedelta(hours=24)))
         for visit in people.open_visits(db):
             state = OpenVisit(visit.arrived_at, visit.last_seen_at, visit.parked, visit.misses)
-            if timed_out(state, now, limits):
+            if timed_out(state, now, limits if complete else patient):
                 self.depart(db, visit, visit.last_seen_at, "timeout", None)
         every = timedelta(hours=self._settings.payment_reminder_hours)
         for visit in people.visits(db, unpaid=True, limit=50):
@@ -293,6 +311,8 @@ class Pipeline:
         fired = False
         for watch in alerts.watches(db, enabled_only=True):
             if watch.kind == "scene":
+                if self._stale(event.occurred_at):
+                    continue  # it says what the place looks like now
                 score = scene_score(frames, watch_texts(watch, text))
                 was_on = watch.scene_on
                 # Leaving needs a clear drop, so a borderline scene does not flap.
@@ -319,12 +339,17 @@ class Pipeline:
         title: str,
         body: str,
         priority: str | None = None,
+        always: bool = False,
     ) -> bool:
         last = watch.last_fired_at
-        if last and abs(event.occurred_at - last) < timedelta(minutes=watch.cooldown_minutes):
+        if (
+            not always
+            and last
+            and abs(event.occurred_at - last) < timedelta(minutes=watch.cooldown_minutes)
+        ):
             return False
         watch.last_fired_at = event.occurred_at
-        event.alerts = [*(event.alerts or []), watch.name]
+        event.alerts = list(dict.fromkeys([*(event.alerts or []), watch.name]))
         if not self._stale(event.occurred_at):
             self._queue(
                 db,
@@ -379,7 +404,21 @@ class Pipeline:
                     "Accident or damage" if sure else "Please check this clip",
                     text.incident_reason or text.summary,
                     None if sure else "high",
+                    always=sure,  # a "possible" just before must not silence it
                 )
+
+    def trouble(self, db: Session, title: str, body: str) -> None:
+        """Once a day while it lasts: nobody looks at the System page of a quiet house."""
+        day = datetime.now(self._settings.tz)
+        self._queue(
+            db,
+            f"trouble:{title}:{day:%Y%m%d}",
+            title=title,
+            body=body,
+            priority="high",
+            tags="warning",
+            link=self._link("system"),
+        )
 
     # --- Digest ---
 

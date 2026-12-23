@@ -14,6 +14,10 @@ from ring_detector.config import Settings
 
 NTFY_PRIORITY = {"default": "3", "high": "4", "urgent": "5"}
 
+# Attachments are off (ntfy's own default), too large or over quota: the words still go.
+# https://github.com/binwiederhier/ntfy/blob/main/server/errors.go
+NO_PICTURE = {400, 413, 429}
+
 
 class SendError(Exception):
     """The channel refused or could not be reached."""
@@ -52,7 +56,7 @@ def send(settings: Settings, channel: str, message: Message) -> None:
             _email(settings, message)
         else:
             raise SendError(f"unknown channel {channel}")
-    except (httpx.HTTPError, smtplib.SMTPException, OSError) as err:
+    except (httpx.HTTPError, httpx.InvalidURL, smtplib.SMTPException, OSError) as err:
         raise SendError(f"{type(err).__name__}: {err}") from err
 
 
@@ -65,16 +69,22 @@ def _ntfy(settings: Settings, m: Message) -> None:
         headers["Click"] = m.link
         actions.append(f"view, Open, {m.link}")
     if m.action_url:
-        actions.append(f"view, {m.action_label.replace(',', ' ')}, {m.action_url}")
+        # Commas and semicolons separate actions, and ntfy refuses the whole message over one.
+        url = m.action_url.replace(",", "%2C").replace(";", "%3B")
+        actions.append(f"view, {m.action_label.replace(',', ' ')}, {url}")
     if actions:
         headers["Actions"] = _header("; ".join(actions))
     if settings.ntfy_token:
         headers["Authorization"] = f"Bearer {settings.ntfy_token.get_secret_value()}"
-    content = m.body.encode()
     if m.picture:
-        headers |= {"Message": _header(m.body), "Filename": "camera.jpg"}
-        content = m.picture
-    httpx.put(settings.ntfy_url, content=content, headers=headers, timeout=20).raise_for_status()
+        pictured = headers | {"Message": _header(m.body), "Filename": "camera.jpg"}
+        sent = httpx.put(settings.ntfy_url, content=m.picture, headers=pictured, timeout=20)
+        if sent.status_code not in NO_PICTURE:
+            sent.raise_for_status()
+            return
+    httpx.put(
+        settings.ntfy_url, content=m.body.encode(), headers=headers, timeout=20
+    ).raise_for_status()
 
 
 def _email(settings: Settings, m: Message) -> None:

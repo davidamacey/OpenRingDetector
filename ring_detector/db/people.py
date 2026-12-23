@@ -170,6 +170,18 @@ def open_visits(db: Session) -> list[Visit]:
     )
 
 
+def has_payment(db: Session, visit: Visit, since: datetime, until: datetime) -> bool:
+    """Does another visit of the same subject that began in this time carry the payment?"""
+    other = select(Visit.id).where(
+        Visit.subject_id == visit.subject_id,
+        Visit.id != visit.id,
+        Visit.payment_due,
+        Visit.arrived_at >= since,
+        Visit.arrived_at < until,
+    )
+    return db.scalar(other.limit(1)) is not None
+
+
 def last_departure(db: Session, subject_id: int) -> datetime | None:
     return db.scalar(select(func.max(Visit.departed_at)).where(Visit.subject_id == subject_id))
 
