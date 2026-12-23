@@ -111,13 +111,19 @@ ntfy.
 
 ### 5. Sign in to Ring
 
+Open `PUBLIC_URL` in a browser, enter the `API_TOKEN` if you set one, and go to **Setup**. Under
+**Ring account**, enter your Ring email, your password and the code Ring sends you (two-factor
+sign-in). The page then shows your cameras.
+
+Over plain HTTP, others on your network could read the password. The page warns you. Use HTTPS or
+the server's own browser at `localhost`, or sign in from a terminal instead:
+
 ```bash
 docker compose run --rm worker auth
 ```
 
-It asks for your Ring email, your password and the code Ring sends you (two-factor sign-in). The
-password is not stored. A token is saved in `tokens/`. Keep that folder private. The worker connects
-within a minute. On first connection it also reads recent history, up to 48 hours back.
+The password goes to Ring and is not stored. A token is saved in `tokens/`. Keep that folder
+private. The worker connects within about ten seconds. On first connection it also reads recent history, up to 48 hours back.
 
 To watch only some cameras, set `RING_CAMERA_NAME` to their names as shown in the Ring app,
 separated by commas.
@@ -283,7 +289,9 @@ graphics memory. The other models stay on the processor, so a whole clip gains l
 - Or put a reverse proxy with HTTPS in front of the web app (port 9554) and ntfy (port 9552). Set
   `PUBLIC_URL` and `NTFY_BASE_URL` to the `https://` addresses. If the proxy runs on the same
   computer, `BIND_ADDR` can stay `127.0.0.1`.
-- Always set `API_TOKEN`. Do not forward the plain HTTP ports from your router.
+- Always set `API_TOKEN`. Without it, anyone who can reach the app can use it. They could also sign in
+  to a Ring account of their own while none is connected; a sign-in that works cannot be replaced
+  without the token. Do not forward the plain HTTP ports from your router.
 
 `READ_TOKEN` is a second token that can only read. It is meant for Open WebUI.
 
@@ -338,7 +346,8 @@ Start with the **Setup** page, then `docker compose logs -f worker`.
 |---|---|
 | "Permission denied" in the logs | `archive/` or `tokens/` belong to another user. See step 1. |
 | Setup says models are missing | `bash scripts/download_models.sh`, then `docker compose up -d`. |
-| "Not signed in to Ring" | `docker compose run --rm worker auth`. |
+| "Not signed in to Ring", or Ring no longer accepts the sign-in | Sign in on **Setup**, or run `docker compose run --rm worker auth`. |
+| "The tokens folder has to belong to the user" | See step 1. After an update, run `docker compose up -d` so that the API gets the folder. |
 | Events show "no recording" | Check that the camera has a Ring subscription with recording. A failed clip has a **Try again** button. |
 | Events arrive minutes late | Push is down and history is used. Setup shows it. |
 | No alerts | Press **Send a test** on **Alerts**. The error is shown there. |

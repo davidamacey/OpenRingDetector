@@ -18,6 +18,7 @@ A rewrite. See "Upgrade from version 2" in the README.
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool.
 - Sign-in token and read-only token.
+- Ring sign-in on the Setup page; the worker connects by itself.
 - One `ringd` command: `migrate`, `worker`, `api`, `auth`, `import`, `healthcheck`, `openapi`.
 - New web app in the style of OpenProcessor's Cropwright, OpenAudio and OpenSpeakers.
 
