@@ -1,13 +1,19 @@
-"""The suite cannot drop the live database."""
+"""The suite cannot reach the live database, or be steered by the developer's shell."""
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
 from typing import Any
 
 import psycopg
 import pytest
 
 from tests import conftest
+
+ROOT = Path(__file__).parents[2]
 
 
 class Server:
@@ -69,3 +75,31 @@ def test_a_database_for_tests_is_made_again(
         f"DROP DATABASE IF EXISTS {test_db} WITH (FORCE)",
         f"CREATE DATABASE {test_db}",
     ]
+
+
+def test_settings_in_the_shell_do_not_reach_the_tests() -> None:
+    script = (
+        "import tests.conftest as c\n"
+        "c.pytest_configure()\n"
+        "from ring_detector.config import Settings\n"
+        "s = Settings()\n"
+        "print((s.ring_camera_name, s.max_frames, s.face_recognition, s.db_port, s.db_name))"
+    )
+    shell = {
+        "RING_CAMERA_NAME": "Porch",
+        "MAX_FRAMES": "99",
+        "face_recognition": "true",  # the settings read a name in any case
+        "db_name": "ring",
+        "DB_PORT": "1234",  # how the database tests find their server
+    }
+    env = {k: v for k, v in os.environ.items() if k not in ("DB_NAME", "REAL_DB_NAME")}
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        env={**env, **shell, "TEST_DB_NAME": "ring_pytest"},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+    assert result.stdout.strip() == "('', 12, False, 1234, 'ring_pytest')"
