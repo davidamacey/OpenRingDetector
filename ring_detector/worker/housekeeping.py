@@ -10,9 +10,10 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from ring_detector.db import actions, people
 from ring_detector.db import events as ev
-from ring_detector.db import people
 from ring_detector.db.session import session_scope
+from ring_detector.services import health, house, summarize
 from ring_detector.services.visits import Look
 from ring_detector.vision import onnx
 from ring_detector.worker.ring_link import RingLink
@@ -54,6 +55,18 @@ class Housekeeping(RingLink):
                     look = Look(at, here, here)
                     self._pipeline.look(db, visit.subject, visit.camera_id, look, None)
 
+    async def _check_house(self) -> bool:
+        """Reads the booking calendar, then applies the stay rules."""
+        await asyncio.to_thread(self._look_after_house)
+        return False
+
+    def _look_after_house(self) -> None:
+        found = house.read_calendar(self._settings)
+        with session_scope() as db:
+            if found is not None:
+                house.save_bookings(db, found)
+            house.refresh(db, self._settings, self._now(), self._pipeline.stay_ended)
+
     async def _upkeep(self) -> bool:
         await asyncio.to_thread(self._tidy)
         return False
@@ -62,9 +75,14 @@ class Housekeeping(RingLink):
         with session_scope() as db:
             waiting = self._behind or ev.pending_count(db) > 0
             self._pipeline.sweep(db, self._now(), complete=not waiting)
+            summarize.prepare(db, self._settings, self._now())
+            self._pipeline.stay_reports(db, self._now())
             local = self._now().astimezone(self._settings.tz)
             if self._settings.digest_hour is not None and local.hour == self._settings.digest_hour:
                 self._pipeline.digest(db, self._now())
+            actions.prune(db, self._now())
+            read = self._connected.is_set() and not self._behind
+            health.look_around(db, self._pipeline, self._settings, self._now(), ring_is_read=read)
         with session_scope() as db:
             freed = self._retain(db)
         if freed:

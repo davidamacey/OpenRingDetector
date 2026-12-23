@@ -14,10 +14,33 @@ export interface paths {
         /** Session */
         get: operations["session"];
         put?: never;
-        /** Sign In */
+        /**
+         * Sign In
+         * @description Takes API_TOKEN or a person's own token.
+         */
         post: operations["sign_in"];
         /** Sign Out */
         delete: operations["sign_out"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Act
+         * @description Marks a visit paid, or snoozes an alert for an hour, once per token.
+         */
+        post: operations["act"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -35,6 +58,46 @@ export interface paths {
          * @description Who is there now, what needs paying, what today brought and what mattered lately.
          */
         get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/house": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set House
+         * @description Says who has the house. A state holds until a booking begins or ends.
+         */
+        put: operations["set_house"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/stays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Stays
+         * @description The end-of-stay reports, the last ended first.
+         */
+        get: operations["list_stays"];
         put?: never;
         post?: never;
         delete?: never;
@@ -90,6 +153,26 @@ export interface paths {
         };
         /** List Visits */
         get: operations["list_visits"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/visits.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Visits
+         * @description The pay log: the newest 5000 visits that match, newest first.
+         */
+        get: operations["export_visits"];
         put?: never;
         post?: never;
         delete?: never;
@@ -227,6 +310,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Queue
+         * @description Matches the monitor is not sure of, to answer with "teach". Newest clip first. A page can
+         *     be empty and still have a cursor.
+         */
+        get: operations["review_queue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/examples/{uuid}/crop": {
         parameters: {
             query?: never;
@@ -316,6 +420,26 @@ export interface paths {
          * @description Analyses an event that failed once more.
          */
         post: operations["retry_event"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Describe Older
+         * @description Describes the clips of the last days that have no description.
+         */
+        post: operations["describe_older"];
         delete?: never;
         options?: never;
         head?: never;
@@ -467,6 +591,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Summaries
+         * @description The days of the span that were told, newest first.
+         */
+        get: operations["list_summaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/activity/days": {
         parameters: {
             query?: never;
@@ -479,6 +623,63 @@ export interface paths {
          * @description Every day of the span, oldest first, with its clips by category and the visits begun.
          */
         get: operations["activity_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wildlife": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wildlife Log
+         * @description Wild animals by month, each with the pictures of its best clips.
+         */
+        get: operations["wildlife_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/snow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Snow Report
+         * @description Whether there is snow on the ground, and the morning pictures of it.
+         */
+        get: operations["snow_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/snow/{uuid}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Snow Picture */
+        get: operations["snow_picture"];
         put?: never;
         post?: never;
         delete?: never;
@@ -686,6 +887,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cameras/{uuid}/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Zones
+         * @description The camera's ignore and parking areas, and the newest picture to draw them on.
+         */
+        get: operations["get_zones"];
+        /**
+         * Set Zones
+         * @description Replaces the camera's areas. Clips analysed from now on follow them.
+         */
+        put: operations["set_zones"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subjects/{uuid}/examples/box": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Teach Box
+         * @description The box on this picture is around the subject, a vehicle, whether it was detected or not.
+         */
+        post: operations["teach_box"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
+        get: operations["list_users"];
+        put?: never;
+        /**
+         * Add User
+         * @description The answer holds their token. It is not kept and cannot be shown again.
+         */
+        post: operations["add_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{uuid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit User */
+        put: operations["edit_user"];
+        post?: never;
+        /** Delete User */
+        delete: operations["delete_user"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/{uuid}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New User Token
+         * @description A new token for this person. The old one, and their sessions, stop working.
+         */
+        post: operations["new_user_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -707,6 +1011,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActionOut */
+        ActionOut: {
+            /**
+             * Done
+             * @enum {string}
+             */
+            done: "paid" | "snooze";
+        };
         /**
          * BacklogOut
          * @description Old events read from Ring's history (`ringd history`), from the first that still waits.
@@ -731,6 +1043,20 @@ export interface components {
              * @description For the waiting ones, at the recent pace of old clips; null when none waits or the worker has not measured one
              */
             seconds_left: number | null;
+        };
+        /** BoxTeachIn */
+        BoxTeachIn: {
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * T S
+             * @description Seconds in, of a stored picture
+             */
+            t_s: number;
+            box: components["schemas"]["DrawnBox"];
         };
         /** CameraOut */
         CameraOut: {
@@ -774,6 +1100,13 @@ export interface components {
              * @description The event it is from; null: the last live snapshot
              */
             event: string | null;
+        };
+        /** CameraZones */
+        CameraZones: {
+            /** Zones */
+            zones: components["schemas"]["ZoneOut"][];
+            /** @description The newest picture, to draw on */
+            picture: components["schemas"]["CameraPicture"] | null;
         };
         /** CheckOut */
         CheckOut: {
@@ -854,6 +1187,22 @@ export interface components {
              */
             visits: number;
         };
+        /** DescribeOlder */
+        DescribeOlder: {
+            /**
+             * Days
+             * @description How far back to look for clips
+             */
+            days: number;
+        };
+        /** DescribeQueued */
+        DescribeQueued: {
+            /**
+             * Queued
+             * @description Clips now waiting for a description
+             */
+            queued: number;
+        };
         /** DetectionOut */
         DetectionOut: {
             /**
@@ -883,6 +1232,20 @@ export interface components {
             subject_score: number | null;
             /** Teachable */
             teachable: ("vehicle" | "person") | null;
+        };
+        /**
+         * DrawnBox
+         * @description A rectangle on a picture, as fractions of it.
+         */
+        DrawnBox: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** W */
+            w: number;
+            /** H */
+            h: number;
         };
         /** EventDetail */
         EventDetail: {
@@ -1118,6 +1481,43 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HouseEdit */
+        HouseEdit: {
+            /**
+             * State
+             * @description auto: back to the calendar and the parked-car rule
+             */
+            state: ("empty" | "guests" | "owner") | "auto";
+        };
+        /**
+         * HouseOut
+         * @description Who has the house.
+         */
+        HouseOut: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "empty" | "guests" | "owner";
+            /**
+             * Source
+             * @description Set by hand, an unknown car parked over an hour, the calendar, or nothing
+             * @enum {string}
+             */
+            source: "manual" | "car" | "ical" | "none";
+            /** Since */
+            since: string | null;
+            /**
+             * Until
+             * @description The booking's check-out
+             */
+            until: string | null;
+            /**
+             * Calendar
+             * @description A booking calendar is set up (ICAL_URL)
+             */
+            calendar: boolean;
         };
         /** KnownLately */
         KnownLately: {
@@ -1374,6 +1774,11 @@ export interface components {
             created_at: string;
             /** Channel */
             channel: string;
+            /**
+             * Person
+             * @description Whose alert; empty for the house channel
+             */
+            person: string;
             /** Title */
             title: string;
             /** Body */
@@ -1393,6 +1798,7 @@ export interface components {
          * @description What is going on at the house now.
          */
         Overview: {
+            house: components["schemas"]["HouseOut"];
             /** Cameras */
             cameras: components["schemas"]["OverviewCamera"][];
             /** Here Now */
@@ -1417,6 +1823,8 @@ export interface components {
             scenes: string[];
             /** Last Event At */
             last_event_at: string | null;
+            /** @description The newest finished day, told */
+            summary: components["schemas"]["SummaryOut"] | null;
         };
         /** OverviewCamera */
         OverviewCamera: {
@@ -1509,7 +1917,7 @@ export interface components {
             plates: string[];
             /**
              * Written By
-             * @description Where the description was written, and by what
+             * @description Where the description was written
              */
             written_by: string | null;
             /**
@@ -1538,6 +1946,42 @@ export interface components {
              * @description Null when no provider has that model now
              */
             provider: ("local" | "claude" | "openai") | null;
+        };
+        /** ReviewItem */
+        ReviewItem: {
+            /**
+             * Uuid
+             * Format: uuid
+             * @description The crop's detection; teach it to the subject to answer
+             */
+            uuid: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+        };
+        /** ReviewPage */
+        ReviewPage: {
+            /** Items */
+            items: components["schemas"]["ReviewItem"][];
+            /**
+             * Next
+             * @description Ask with this cursor for older questions
+             */
+            next: string | null;
         };
         /** RingSignInIn */
         RingSignInIn: {
@@ -1582,6 +2026,16 @@ export interface components {
             required: boolean;
             /** Signed In */
             signed_in: boolean;
+            /**
+             * Role
+             * @description Of whoever is signed in
+             */
+            role: ("owner" | "viewer") | null;
+            /**
+             * Name
+             * @description Of a person added on Setup, else empty
+             */
+            name: string;
         };
         /** SettingOut */
         SettingOut: {
@@ -1605,6 +2059,49 @@ export interface components {
             /** Similarity */
             similarity: number;
             event: components["schemas"]["EventOut"];
+        };
+        /** SnowPictureOut */
+        SnowPictureOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Camera */
+            camera: string;
+        };
+        /** SnowReport */
+        SnowReport: {
+            /**
+             * On
+             * @description The snow alert saw snow at its last look
+             */
+            on: boolean;
+            /**
+             * Line
+             * @description One sentence that says so
+             */
+            line: string;
+            /**
+             * Items
+             * @description One picture a morning, newest first
+             */
+            items: components["schemas"]["SnowPictureOut"][];
+            /**
+             * Next
+             * @description Pass as `before` for older mornings
+             */
+            next: string | null;
         };
         /** StageOut */
         StageOut: {
@@ -1633,6 +2130,72 @@ export interface components {
             title: string;
             /** Ms */
             ms: number;
+        };
+        /**
+         * StayReportOut
+         * @description A stay of guests or the owner that is over.
+         */
+        StayReportOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             * @description The stay
+             */
+            uuid: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "guests" | "owner";
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /**
+             * Facts
+             * @description Dates, who came, wildlife and incidents, written by code; empty until written
+             */
+            facts: string;
+            /**
+             * Text
+             * @description Two sentences by the model; null without one
+             */
+            text: string | null;
+            /**
+             * Written By
+             * @description The model
+             */
+            written_by: string | null;
+            /**
+             * Status
+             * @description `pending`: the text is still to come
+             * @enum {string}
+             */
+            status: "pending" | "done";
+            /**
+             * Turnover
+             * @description The first visit after the stay of each one paid per visit
+             */
+            turnover: components["schemas"]["VisitOut"][];
+        };
+        /** StayReportPage */
+        StayReportPage: {
+            /**
+             * Items
+             * @description The last ended first
+             */
+            items: components["schemas"]["StayReportOut"][];
+            /**
+             * Next
+             * @description Ask with this cursor for older stays
+             */
+            next: string | null;
         };
         /** SubjectDetail */
         SubjectDetail: {
@@ -1799,6 +2362,49 @@ export interface components {
              */
             per_month: components["schemas"]["MonthTotal"][];
         };
+        /**
+         * SummaryOut
+         * @description A day at the house, told.
+         */
+        SummaryOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Starts At
+             * Format: date-time
+             * @description Midnight at the house
+             */
+            starts_at: string;
+            /**
+             * Facts
+             * @description Counts, visits and alerts, written by code
+             */
+            facts: string;
+            /**
+             * Text
+             * @description A few sentences by the model; null without one
+             */
+            text: string | null;
+            /**
+             * Written By
+             * @description The model
+             */
+            written_by: string | null;
+            /**
+             * Status
+             * @description `pending`: the text is still to come
+             * @enum {string}
+             */
+            status: "pending" | "done";
+        };
         /** SystemOut */
         SystemOut: {
             /** Version */
@@ -1829,6 +2435,22 @@ export interface components {
             keep_important_days: number;
             /** Describer */
             describer: string;
+            /**
+             * Describer State
+             * @description `waiting`: the model is not answering, and clips wait for it
+             * @enum {string}
+             */
+            describer_state: "off" | "ok" | "waiting";
+            /**
+             * Describe Waiting
+             * @description Clips that wait for a description
+             */
+            describe_waiting: number;
+            /**
+             * Undescribed
+             * @description Clips of the last 14 days without a description that can still get one
+             */
+            undescribed: number;
             /** Timezone */
             timezone: string;
             /** Public Url */
@@ -1917,6 +2539,63 @@ export interface components {
              * @description Clips of the last 30 days with something that looks alike
              */
             times_seen: number;
+        };
+        /** UserEdit */
+        UserEdit: {
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @default viewer
+             * @enum {string}
+             */
+            role: "owner" | "viewer";
+            /**
+             * Kinds
+             * @default []
+             */
+            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest" | "stay")[];
+            /**
+             * Ntfy Topic
+             * @description Their own topic on the ntfy server
+             * @default
+             */
+            ntfy_topic: string;
+            /**
+             * Email
+             * @default
+             */
+            email: string;
+        };
+        /** UserMadeOut */
+        UserMadeOut: {
+            user: components["schemas"]["UserOut"];
+            /**
+             * Token
+             * @description Their personal token, shown this once
+             */
+            token: string;
+        };
+        /** UserOut */
+        UserOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /** Name */
+            name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "viewer";
+            /** Kinds */
+            kinds: ("arrival" | "departure" | "payment" | "ding" | "incident" | "object" | "scene" | "trouble" | "digest" | "stay")[];
+            /** Ntfy Topic */
+            ntfy_topic: string;
+            /** Email */
+            email: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -2026,6 +2705,11 @@ export interface components {
              * @description The first 80 characters of the notes
              */
             notes_preview: string;
+            /**
+             * Summary
+             * @description What happened in the visit, by the model
+             */
+            summary: string | null;
             /** Notes */
             notes: string;
             /**
@@ -2129,6 +2813,11 @@ export interface components {
              * @description The first 80 characters of the notes
              */
             notes_preview: string;
+            /**
+             * Summary
+             * @description What happened in the visit, by the model
+             */
+            summary: string | null;
         };
         /** VisitPage */
         VisitPage: {
@@ -2285,6 +2974,114 @@ export interface components {
             /** Visits */
             visits: number;
         };
+        /** WildlifeMonth */
+        WildlifeMonth: {
+            /**
+             * Month
+             * @description YYYY-MM at the house
+             */
+            month: string;
+            /**
+             * Species
+             * @description Bears, then deer, then by clips
+             */
+            species: components["schemas"]["WildlifeSpecies"][];
+        };
+        /** WildlifePage */
+        WildlifePage: {
+            /**
+             * Items
+             * @description Newest first
+             */
+            items: components["schemas"]["WildlifeMonth"][];
+            /**
+             * Next
+             * @description Pass as `cursor` for older months
+             */
+            next: string | null;
+        };
+        /** WildlifeShot */
+        WildlifeShot: {
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Score */
+            score: number;
+            /**
+             * Frame
+             * @description The best frame still stored; else use the poster
+             */
+            frame: string | null;
+            /** Has Clip */
+            has_clip: boolean;
+            /** Has Poster */
+            has_poster: boolean;
+        };
+        /** WildlifeSpecies */
+        WildlifeSpecies: {
+            /** Label */
+            label: string;
+            /**
+             * Clips
+             * @description Clips of this month with this animal
+             */
+            clips: number;
+            /**
+             * Best
+             * @description The best first; these clips are kept for good
+             */
+            best: components["schemas"]["WildlifeShot"][];
+        };
+        /** ZoneEdit */
+        ZoneEdit: {
+            /**
+             * Kind
+             * @description `ignore`: what stands there is dropped. `parking`: if a camera has any, only vehicles standing in one count for visits
+             * @enum {string}
+             */
+            kind: "ignore" | "parking";
+            /**
+             * Points
+             * @description The area's corners in order, [x, y] each
+             */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** ZoneOut */
+        ZoneOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ignore" | "parking";
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** ZonesEdit */
+        ZonesEdit: {
+            /**
+             * Zones
+             * @description All of the camera's areas
+             */
+            zones: components["schemas"]["ZoneEdit"][];
+        };
     };
     responses: never;
     parameters: never;
@@ -2365,6 +3162,57 @@ export interface operations {
             };
         };
     };
+    act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "text/plain": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionOut"];
+                };
+            };
+            /** @description Not a valid token, or an expired one */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The visit or alert is gone */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Already used */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     overview: {
         parameters: {
             query?: never;
@@ -2383,6 +3231,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Overview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_house: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HouseEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HouseOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_stays: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StayReportPage"];
                 };
             };
             /** @description Validation Error */
@@ -2521,6 +3438,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VisitPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_visits: {
+        parameters: {
+            query?: {
+                subject?: string | null;
+                from?: string | null;
+                /** @description Arrived before this */
+                to?: string | null;
+                unpaid?: boolean;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": unknown;
                 };
             };
             /** @description Validation Error */
@@ -2942,6 +3896,40 @@ export interface operations {
             };
         };
     };
+    review_queue: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     example_crop: {
         parameters: {
             query?: never;
@@ -3140,6 +4128,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    describe_older: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DescribeOlder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DescribeQueued"];
+                };
+            };
+            /** @description No vision model is set up */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
                 };
             };
             /** @description Validation Error */
@@ -3426,6 +4458,41 @@ export interface operations {
             };
         };
     };
+    list_summaries: {
+        parameters: {
+            query: {
+                from: string;
+                /** @description Included */
+                to: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     activity_days: {
         parameters: {
             query: {
@@ -3448,6 +4515,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DayCount"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    wildlife_log: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                /** @description Months in a page */
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WildlifePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snow_report: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnowReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snow_picture: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
                 };
             };
             /** @description Validation Error */
@@ -3931,6 +5100,280 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PipelineOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_zones: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraZones"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_zones: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZonesEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraZones"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    teach_box: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoxTeachIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeachOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_users: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_user: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMadeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_user: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_user: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_user_token: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserMadeOut"];
                 };
             };
             /** @description Validation Error */

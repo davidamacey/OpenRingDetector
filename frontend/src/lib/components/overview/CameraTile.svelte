@@ -8,6 +8,7 @@
   import { ago } from '#lib/format.js';
   import {
     lastMotion,
+    pictureLine,
     requestedAt,
     type Overview,
     type OverviewCamera,
@@ -119,7 +120,7 @@
     {#if busy}
       <div class="shimmer pointer-events-none absolute inset-0" aria-hidden="true"></div>
       <span
-        class="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-black/60 text-fg-1"
+        class="absolute top-2 right-2 grid size-7 place-items-center rounded-full bg-scrim/60 text-on-scrim"
         aria-hidden="true"
       >
         <Icon name="loader-circle" size={16} class="animate-spin" />
@@ -128,7 +129,7 @@
     {#if shot.phase === 'arrived'}
       {#key picture?.at}
         <div
-          class="pointer-events-none absolute inset-0 animate-[shutter_150ms_ease-out_forwards] bg-white opacity-0"
+          class="pointer-events-none absolute inset-0 animate-[shutter_150ms_ease-out_forwards] bg-on-scrim opacity-0"
           aria-hidden="true"
         ></div>
       {/key}
@@ -158,11 +159,8 @@
         <span class="text-warn-text">{shot.error}</span>
       {:else if !picture}
         The camera has not sent a picture yet.
-      {:else if picture.event}
-        Last clip, {house.clock.when(picture.at)}
-        {#if old}<span class="chip chip-warn ml-1">Old</span>{/if}
       {:else}
-        Live picture {house.clock.when(picture.at)} ({ago(picture.at)})
+        {pictureLine(picture, house.clock.when(picture.at))}
         {#if old}<span class="chip chip-warn ml-1">Old</span>{/if}
       {/if}
     </p>

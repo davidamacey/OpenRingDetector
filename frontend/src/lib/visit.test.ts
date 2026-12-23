@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Visit } from './api/client';
 import { Clock } from './format';
-import { NotesDraft, partOf, stayWindow, timesLine, visitState, weekGroups } from './visit';
+import {
+  departureClip,
+  NotesDraft,
+  partOf,
+  stayWindow,
+  timesLine,
+  visitState,
+  weekGroups,
+} from './visit';
 
 const clock = new Clock('UTC');
 const now = new Date('2026-12-22T18:00:00Z');
@@ -26,6 +34,17 @@ const visit = (over: Partial<Visit>) =>
     departure_event: 'd',
     ...over,
   }) as Visit;
+
+describe('the picture of the departure', () => {
+  it('is the clip the visit was seen leaving in', () => {
+    expect(departureClip(visit({}))).toBe('d');
+  });
+
+  it('is none when the leaving was not seen', () => {
+    expect(departureClip(visit({ departure_reason: 'gone' }))).toBeNull();
+    expect(departureClip(visit({ departed_at: null, departure_reason: null }))).toBeNull();
+  });
+});
 
 describe('the state of a visit', () => {
   it('is there now while it has not ended', () => {

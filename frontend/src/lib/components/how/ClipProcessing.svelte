@@ -3,11 +3,11 @@
   import type { Processing } from '#lib/api/client.js';
   import { duration } from '#lib/format.js';
   import { analysisMs, clipBars } from '#lib/how.js';
+  import { likelihood } from '#lib/known.js';
   import Icon from '../ui/Icon.svelte';
   import TimeBars from './TimeBars.svelte';
 
   let { processing: p }: { processing: Processing } = $props();
-  const pct = (score: number) => `${Math.round(score * 100)}%`;
 </script>
 
 <details class="surface group">
@@ -49,7 +49,7 @@
             <tr>
               <th class="pb-1 font-normal">What</th>
               <th class="pb-1 font-normal">Boxes</th>
-              <th class="pb-1 text-right font-normal">Highest confidence</th>
+              <th class="pb-1 text-right font-normal">At best</th>
             </tr>
           </thead>
           <tbody>
@@ -60,9 +60,7 @@
                   {f.boxes}
                   {f.boxes === 1 ? 'box' : 'boxes'}
                 </td>
-                <td class="py-1 text-right tabular-nums" title="The detector's highest confidence">
-                  {pct(f.best_score)}
-                </td>
+                <td class="py-1 text-right text-fg-2">{likelihood(f.best_score)}</td>
               </tr>
             {/each}
           </tbody>

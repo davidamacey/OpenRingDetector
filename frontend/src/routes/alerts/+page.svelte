@@ -41,7 +41,7 @@
   function explain(w: Watch): string {
     if (w.kind === 'incident')
       return system.data?.describer
-        ? `A vision model reads every clip (${system.data.describer})`
+        ? 'A vision model reads every clip'
         : 'Off until a vision model is set up';
     if (w.kind === 'ding') return 'Someone presses the button';
     const what = w.prompt ? w.prompt.replace(/^a photo of /, '') : w.label;
@@ -166,10 +166,10 @@
             <span
               class="relative h-6 w-10 rounded-full border border-line-strong transition-colors {w.enabled
                 ? 'bg-accent-fill'
-                : 'bg-surface-3'}"
+                : 'bg-track-off'}"
             >
               <span
-                class="absolute top-0.5 size-4.5 rounded-full bg-white transition-[left] {w.enabled
+                class="absolute top-0.5 size-4.5 rounded-full bg-knob transition-[left] {w.enabled
                   ? 'left-4.5'
                   : 'left-0.5'}"
               ></span>
@@ -227,6 +227,7 @@
           <div class="min-w-0 flex-1">
             <p class="text-body font-medium">{n.title}</p>
             <p class="text-meta text-fg-2">{n.body}</p>
+            {#if n.person}<p class="text-meta text-fg-3">For {n.person}</p>{/if}
             {#if n.error}<p class="text-meta text-danger-text break-words">{n.error}</p>{/if}
           </div>
           <div

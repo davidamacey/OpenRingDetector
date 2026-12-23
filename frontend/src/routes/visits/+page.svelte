@@ -1,17 +1,21 @@
 <script lang="ts">
+  import { page } from '$app/state';
   import { api, unwrap, type Visit } from '#lib/api/client.js';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
+  import StayList from '#lib/components/visit/StayList.svelte';
   import VisitRow from '#lib/components/visit/VisitRow.svelte';
   import { Pager } from '#lib/pager.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
   import { weekGroups } from '#lib/visit.js';
 
-  let filter = $state('');
+  // The report's alert opens the stays.
+  let filter = $derived(page.url.searchParams.get('show') === 'stays' ? 'stays' : '');
 
   const list = new Pager<Visit>(
     (cursor, limit) =>
@@ -25,8 +29,7 @@
   const items = $derived(list.items);
   const weeks = $derived(items ? weekGroups(items, house.clock) : []);
   $effect(() => {
-    void filter;
-    void list.load();
+    if (filter !== 'stays') void list.load();
   });
 </script>
 
@@ -43,17 +46,25 @@
         options={[
           { value: '', label: 'All' },
           { value: 'unpaid', label: 'To pay' },
+          { value: 'stays', label: 'Stays' },
         ]}
         value={filter}
         onchange={(value) => (filter = value)}
       />
+      {#if items?.length && filter !== 'stays'}
+        <a class="btn" href="/api/visits.csv{filter ? '?unpaid=true' : ''}" download>
+          <Icon name="download" size={14} /> Download CSV
+        </a>
+      {/if}
     {/snippet}
   </PageHeader>
 
-  {#if list.error}<div class="mb-4">
+  {#if list.error && filter !== 'stays'}<div class="mb-4">
       <ErrorState message={list.error} onretry={list.retry} />
     </div>{/if}
-  {#if !items}
+  {#if filter === 'stays'}
+    <StayList />
+  {:else if !items}
     {#if !list.error}<Skeleton shape="rows" />{/if}
   {:else if !items.length}
     <EmptyState

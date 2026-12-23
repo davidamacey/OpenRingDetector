@@ -18,6 +18,7 @@ const sidebars: SidebarsConfig = {
       items: [
         'guides/alerts',
         'guides/known-visitors',
+        'guides/house-state',
         'guides/descriptions',
         'guides/open-webui',
         'guides/faces',

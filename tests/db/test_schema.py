@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from alembic.config import Config
@@ -12,8 +13,19 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import activity, alerts, llm, people, summaries
+from ring_detector.db import (
+    actions,
+    activity,
+    alerts,
+    llm,
+    people,
+    stays,
+    summaries,
+    wildlife,
+    zones,
+)
 from ring_detector.db import events as ev
+from ring_detector.db import snow as db_snow
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Detection, Event, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
@@ -150,7 +162,7 @@ def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") ->
     seen: list[tuple[str, object]] = []
 
     def note(_c: object, _cur: object, sql: str, args: object, *_: object) -> None:
-        if sql.lstrip().upper().startswith(("SELECT", "UPDATE")):
+        if sql.lstrip().upper().startswith(("SELECT", "UPDATE", "DELETE")):
             seen.append((sql, args))
 
     engine = get_engine()
@@ -160,7 +172,17 @@ def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") ->
             run(db)
     finally:
         event.remove(engine, "before_cursor_execute", note)
-    tables = ("events", "frames", "visits", "summaries", "notifications")
+    tables = (
+        "events",
+        "frames",
+        "visits",
+        "summaries",
+        "notifications",
+        "action_tokens",
+        "stays",
+        "snow_pictures",
+        "zones",
+    )
     sql, args = next(
         s for s in seen if (match in s[0] if match else any(t in s[0] for t in tables))
     )
@@ -235,7 +257,17 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         lambda db: people.unnamed(db, "vehicle", NOW - timedelta(days=30), 200),
         "ix_events_occurred_at_id",
     ),
+    "clips to review": (
+        lambda db: people.vehicle_clips(db, NOW - timedelta(days=30), None, 101),
+        "ix_events_occurred_at_id",
+    ),
+    "vehicles of the clips to review": (
+        lambda db: people.clip_vehicles(db, [1, 2]),
+        "ix_detections_event_id",
+    ),
     "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),
+    "pictures of a clip": (lambda db: ev.stored_frames(db, 1), "ix_frames_event_id"),
+    "areas of a camera": (lambda db: zones.of_camera(db, 1), "ix_zones_camera_id_id"),
     "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),
     "clips of a subject": (
         lambda db: people.sightings(db, 1, NOW),
@@ -297,9 +329,53 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         lambda db: activity.visits_by_day(db, "America/New_York", NOW - timedelta(days=9), NOW),
         "ix_visits_arrived_at_id",
     ),
+    "house state": (lambda db: stays.at(db, NOW), "ix_stays_starts_at_id"),
+    "rows of a stay": (lambda db: stays.upto(db, NOW, 50), "ix_stays_starts_at_id"),
+    "rows after a stay": (lambda db: stays.since(db, NOW, 2), "ix_stays_starts_at_id"),
+    "paid visits of a time": (
+        lambda db: stays.paid_visits(db, NOW - timedelta(days=9), NOW, 500),
+        "ix_visits_arrived_at_id|ix_visits_subject_id_arrived_at",
+    ),
+    "stay reports": (lambda db: summaries.stay_reports(db, None, 11), "ix_summaries_stays"),
+    "stay reports after one": (
+        lambda db: summaries.stay_reports(db, uuid4(), 11),
+        "ix_summaries_stays",
+    ),
+    "unsent stay reports": (lambda db: summaries.unsent_stays(db, 20), "ix_summaries_unsent"),
+    "ends of stays": (
+        lambda db: summaries.stay_ends(db, NOW - timedelta(days=30), NOW),
+        "ix_summaries_stays",
+    ),
+    "wildlife of a time": (
+        lambda db: wildlife.labels_between(db, NOW - timedelta(days=3), NOW, 500),
+        "ix_events_wildlife",
+    ),
+    "open stay": (lambda db: stays.open_stay(db), "uq_stays_open"),
+    "recent clips for cars": (
+        lambda db: stays.car_looks(db, NOW - timedelta(days=7), 500),
+        "ix_events_occurred_at_id",
+    ),
+    "visits after one": (lambda db: people.visits(db, after=uuid4()), "ix_visits_arrived_at_id"),
     "alerts by key": (
         lambda db: alerts.by_keys(db, ["a", "b"], NOW),
         "uq_notifications_dedupe_key",
+    ),
+    "used buttons past their time": (
+        lambda db: actions.prune(db, NOW),
+        "ix_action_tokens_expires_at",
+    ),
+    "visits begun in a clip": (
+        lambda db: people.visits_begun_in(db, Event(id=1, occurred_at=NOW)),
+        "visits_.*subject",
+    ),
+    "wildlife log": (
+        lambda db: wildlife.best(db, "America/New_York", NOW - timedelta(days=180), NOW, 3),
+        "ix_events_wildlife",
+    ),
+    "newest wildlife": (lambda db: wildlife.newest_before(db, NOW), "ix_events_wildlife"),
+    "snow pictures": (
+        lambda db: db_snow.pictures(db, date(2026, 3, 1), 31),
+        "uq_snow_pictures_day",
     ),
     "similar pictures": (
         lambda db: db.execute(

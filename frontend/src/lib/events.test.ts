@@ -55,7 +55,7 @@ describe('a run of clips with nothing new', () => {
   });
 
   it('says how many and between which times', () => {
-    expect(quietRun(6, '8:12 AM', '2:40 PM')).toBe('6 clips with nothing new, 8:12 AM to 2:40 PM');
+    expect(quietRun(5, '10:02 AM', '11:40 AM')).toBe('5 quiet clips, 10:02 AM to 11:40 AM');
   });
 });
 

@@ -23,13 +23,14 @@ from ring_detector.worker.events import Events
 from ring_detector.worker.housekeeping import Housekeeping
 from ring_detector.worker.outbox import MAX_DESCRIPTIONS, Outbox
 from ring_detector.worker.ring_link import FIRST_LOOK_BACK
+from ring_detector.worker.snow import Snow
 
 __all__ = ["FIRST_LOOK_BACK", "MAX_DESCRIPTIONS", "Look", "Worker"]
 
 log = logging.getLogger(__name__)
 
 
-class Worker(Housekeeping, Events, Outbox):
+class Worker(Housekeeping, Events, Outbox, Snow):
     def __init__(self, settings: Settings) -> None:
         super().__init__(settings, Analyzer(settings))
         self._wakes = {"events": self._new_event, "ring": self._new_sign_in, "backfill": self._room}
@@ -57,7 +58,9 @@ class Worker(Housekeeping, Events, Outbox):
                 ("notifications", self._next_notification, 3),
                 ("snapshots", self._requested_snapshots, 3),
                 ("visits", self._check_visits, self._settings.snapshot_check_minutes * 60),
+                ("house", self._check_house, 300),
                 ("upkeep", self._upkeep, 300),
+                ("snow", self._morning_snow, 600),
                 ("heartbeat", self._heartbeat, 20),
             ):
                 group.create_task(self._repeat(name, step, every), name=name)

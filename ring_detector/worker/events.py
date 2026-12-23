@@ -11,10 +11,11 @@ from pathlib import PurePosixPath
 from ring_doorbell import RingError
 
 from ring_detector.db import events as ev
-from ring_detector.db import people
+from ring_detector.db import people, zones
 from ring_detector.db.models import Event
 from ring_detector.db.session import session_scope
 from ring_detector.ring_client import READY, RingRecording
+from ring_detector.services import health
 from ring_detector.services.analysis import Analysis, Known
 from ring_detector.vision.frames import ClipError
 from ring_detector.worker.backfill import HOLD, Backfill
@@ -117,6 +118,7 @@ class Events(Backfill):
                         await asyncio.to_thread(self._decode_ahead, event, target)
                     await asyncio.to_thread(self._clip_saved, event, path, size)
                     return True
+                await asyncio.to_thread(self._download_failed, event)
                 wait = timedelta(minutes=self._settings.clip_wait_minutes)
                 why = "Ring did not serve the clip (404)"
             elif found.status:
@@ -127,6 +129,7 @@ class Events(Backfill):
             # That says nothing about the clip, so it waits, longer after each error.
             why = f"Ring: {err}" if isinstance(err, RingError) else str(err)
             why = why if why.strip(": ") else "not connected to Ring"
+            await asyncio.to_thread(self._download_failed, event)
             if self._now() - event.created_at > KEEP_FETCHING:
                 raise ClipError(f"no recording: {why}") from err
             again = RETRY_CLIP * 2 ** min(event.attempts, RETRY_MAX_DOUBLINGS)
@@ -205,6 +208,13 @@ class Events(Backfill):
                 row.attempts = 0  # from here they count analyses
                 row.next_try_at = self._now()  # an old one is analysed by the events loop
                 row.error = None
+            health.clip_fetched(db, self._pipeline)
+
+    def _download_failed(self, event: Event) -> None:
+        if not self._connected.is_set():
+            return  # without a connection, that is its own alert
+        with session_scope() as db:
+            health.clip_failed(db, self._pipeline, event.uuid)
 
     def _retry_later(
         self, event: Event, why: str, after: timedelta, *, trouble: bool = False
@@ -227,12 +237,12 @@ class Events(Backfill):
     def _analyze(self, event: Event) -> None:
         started = self._now()
         with session_scope() as db:
-            known = people.load_known(db)
+            known, areas = people.load_known(db), zones.load(db, event.camera_id)
         frames = self._decoded.pop(event.id, None)
         if frames is None:
             frames = self._analyzer.decode(self._archive.path(event.clip_path or ""))
         with self._models:
-            analysis = self._analyzer.clip(frames, known)
+            analysis = self._analyzer.clip(frames, known, areas)
         self._record(event, analysis)
         tried, read = analysis.plates_tried, analysis.plates_read
         self._save("timings", self._lately.clip(analysis.stages_ms, tried, read))
@@ -244,9 +254,9 @@ class Events(Backfill):
 
     def _analyze_picture(self, event: Event, path: str) -> None:
         with session_scope() as db:
-            known = people.load_known(db)
+            known, areas = people.load_known(db), zones.load(db, event.camera_id)
         with self._models:
-            analysis = self._analyzer.snapshot(self._archive.path(path), known)
+            analysis = self._analyzer.snapshot(self._archive.path(path), known, areas)
         self._record(event, analysis)
         self._archive.remove(path)  # a live snapshot has no frame of its own yet
 

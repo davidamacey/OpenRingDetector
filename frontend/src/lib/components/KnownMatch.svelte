@@ -50,12 +50,7 @@
       <p class="chip chip-success mb-1"><Icon name="check" size={12} /> Known</p>
       <h2 class="text-title font-semibold">{statement(detection, subject)}</h2>
       {#if detection.subject_score !== null}
-        <p
-          class="text-meta text-fg-2"
-          title="{Math.round(detection.subject_score * 100)}% alike its examples"
-        >
-          {likelihood(detection.subject_score)}
-        </p>
+        <p class="text-meta text-fg-2">{likelihood(detection.subject_score)}</p>
       {/if}
     </div>
     {#if onclose}

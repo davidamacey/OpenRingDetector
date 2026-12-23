@@ -12,38 +12,53 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 
 from ring_detector import __version__
 from ring_detector.api import present, schemas
-from ring_detector.api.auth import COOKIE, session_value, signed_in
+from ring_detector.api.auth import COOKIE, OWNER, Caller, Finder, from_cookie, sign_in_with
 from ring_detector.api.deps import Config, Db, SignInLimit, Text, found
+from ring_detector.config import Settings
 from ring_detector.db import alerts
 from ring_detector.db import events as ev
 from ring_detector.services import describers, notify, ring_sign_in, status, watches
+from ring_detector.services.days import now
 
 log = logging.getLogger(__name__)
 router = APIRouter()
 open_router = APIRouter(tags=["session"])
 
 
-@open_router.get("/session")
-def session(request: Request, settings: Config) -> schemas.SessionOut:
+def _session(settings: Settings, caller: Caller | None) -> schemas.SessionOut:
     return schemas.SessionOut(
-        required=settings.api_token is not None, signed_in=signed_in(request, settings)
+        required=settings.api_token is not None,
+        signed_in=caller is not None,
+        role=caller.role if caller else None,
+        name=caller.name if caller else "",
     )
+
+
+@open_router.get("/session")
+def session(request: Request, settings: Config, find: Finder) -> schemas.SessionOut:
+    return _session(settings, from_cookie(request, settings, find))
 
 
 @open_router.post("/session")
 def sign_in(
-    given: schemas.SessionIn, request: Request, response: Response, settings: Config
+    given: schemas.SessionIn,
+    request: Request,
+    response: Response,
+    settings: Config,
+    find: Finder,
 ) -> schemas.SessionOut:
+    """Takes API_TOKEN or a person's own token."""
     if settings.api_token is None:
-        return schemas.SessionOut(required=False, signed_in=True)
-    wanted = session_value(settings.api_token.get_secret_value())
-    if session_value(given.token.strip()) != wanted:
+        return _session(settings, OWNER)
+    taken = sign_in_with(given.token.strip(), settings.api_token.get_secret_value(), find)
+    if taken is None:
         raise HTTPException(401, "That is not the token")
+    caller, cookie = taken
     secure = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
     response.set_cookie(
-        COOKIE, wanted, max_age=90 * 86400, httponly=True, samesite="lax", secure=secure
+        COOKIE, cookie, max_age=90 * 86400, httponly=True, samesite="lax", secure=secure
     )
-    return schemas.SessionOut(required=True, signed_in=True)
+    return _session(settings, caller)
 
 
 @open_router.delete("/session", status_code=204)
@@ -143,6 +158,9 @@ def system(db: Db, settings: Config) -> schemas.SystemOut:
         keep_routine_days=settings.keep_routine_days,
         keep_important_days=settings.keep_important_days,
         describer=" then ".join(c.model for c in describers.ready(db, settings)),
+        describer_state=status.describer_state(db, settings),
+        describe_waiting=ev.describe_waiting(db),
+        undescribed=ev.undescribed(db, now() - status.DESCRIBE_BACK),
         timezone=settings.timezone,
         public_url=settings.public_url,
     )

@@ -17,7 +17,9 @@
   <form class="surface w-full max-w-sm p-6" onsubmit={submit}>
     <img src="/favicon.svg" alt="" class="mb-4 size-12 rounded-card" />
     <h1 class="text-h1 font-semibold">OpenRingDetector</h1>
-    <p class="mb-4 text-body text-fg-2">Enter the API_TOKEN from the .env file of the server.</p>
+    <p class="mb-4 text-body text-fg-2">
+      Enter your own token, or the API_TOKEN from the .env file of the server.
+    </p>
     <label class="label" for="token">Token</label>
     <input
       id="token"

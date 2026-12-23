@@ -33,6 +33,45 @@ COMERS = {"person", "bicycle", "motorcycle", *VEHICLES, *ANIMALS}
 INTEREST = {"bear": 5.0, "person": 2.0, **dict.fromkeys(VEHICLES, 1.0)}
 PLATE_CROPS = 3  # the largest vehicle crops of a clip that a plate is looked for on
 
+Point = tuple[float, float]  # fractions of the picture, 0 to 1, from its top left
+Polygon = tuple[Point, ...]
+
+
+@dataclass(frozen=True)
+class Zones:
+    """The areas the owner drew on one camera's picture."""
+
+    ignore: tuple[Polygon, ...] = ()  # what stands here is dropped
+    parking: tuple[Polygon, ...] = ()  # if any: only a vehicle standing in one counts for visits
+
+
+NO_ZONES = Zones()
+
+
+def inside(point: Point, polygon: Polygon) -> bool:
+    """The edge is inside: a box cut off by the picture's border stands on it.
+
+    https://docs.opencv.org/4.x/d3/dc0/group__imgproc__shape.html
+    """
+    return cv2.pointPolygonTest(np.array(polygon, np.float32), point, False) >= 0
+
+
+def bottom_centre(box: Box, width: int, height: int) -> Point:
+    """Where the thing in the box stands."""
+    return (box.x1 + box.x2) / 2 / width, box.y2 / height
+
+
+def ignored(box: Box, width: int, height: int, zones: Zones) -> bool:
+    stands = bottom_centre(box, width, height)
+    return any(inside(stands, area) for area in zones.ignore)
+
+
+def counts_for_visits(box: Box, width: int, height: int, zones: Zones) -> bool:
+    if box.label not in VEHICLES or not zones.parking:
+        return True
+    stands = bottom_centre(box, width, height)
+    return any(inside(stands, area) for area in zones.parking)
+
 
 @dataclass
 class Found:
@@ -45,6 +84,7 @@ class Found:
     plate: str | None = None
     subject_id: int | None = None
     subject_score: float | None = None
+    counts: bool = True  # for visits: false for a vehicle outside every parking area
 
     def share_of(self, image: Image) -> float:
         b = self.box
@@ -111,9 +151,15 @@ class Analysis:
     def subject_ids(self) -> set[int]:
         return {f.subject_id for s in self.frames for f in s.found if f.subject_id is not None}
 
+    def visiting_ids(self) -> set[int]:
+        """Those seen where a visit can be: a car passing outside the parking areas is not."""
+        return {f.subject_id for s in self.frames for f in s.found if f.subject_id and f.counts}
+
     def at_end(self, subject_id: int) -> bool:
         """Still there in one of the last two frames (one of them may be blurred or blocked)."""
-        return any(f.subject_id == subject_id for s in self.frames[-2:] for f in s.found)
+        return any(
+            f.subject_id == subject_id and f.counts for s in self.frames[-2:] for f in s.found
+        )
 
 
 @dataclass
@@ -157,24 +203,24 @@ class Analyzer:
         frames.decode_ms = watch.ms["decode"]
         return frames
 
-    def clip(self, frames: ClipFrames, known: Known) -> Analysis:
-        return self._analyze(frames, known)
+    def clip(self, frames: ClipFrames, known: Known, zones: Zones = NO_ZONES) -> Analysis:
+        return self._analyze(frames, known, zones)
 
-    def snapshot(self, path: Path, known: Known) -> Analysis:
+    def snapshot(self, path: Path, known: Known, zones: Zones = NO_ZONES) -> Analysis:
         watch = Stopwatch()
         with watch.stage("decode"):
             image = cv2.imread(str(path))
         if image is None:
             raise ClipError(f"cannot read {path.name}")
-        return self._analyze(ClipFrames(0.0, [(0.0, image)], watch.ms["decode"]), known)
+        return self._analyze(ClipFrames(0.0, [(0.0, image)], watch.ms["decode"]), known, zones)
 
-    def _analyze(self, clip: ClipFrames, known: Known) -> Analysis:
+    def _analyze(self, clip: ClipFrames, known: Known, zones: Zones) -> Analysis:
         watch = Stopwatch()
         watch.ms["decode"] = clip.decode_ms
         with watch.stage("detect"):
-            boxes = [self._detector.detect(image) for _, image in clip.frames]
+            boxes = [self._detect(image, zones) for _, image in clip.frames]
         with watch.stage("embed"):
-            frames = self._embed(clip, boxes)
+            frames = self._embed(clip, boxes, zones)
         if self._settings.face_recognition:
             with watch.stage("faces"):
                 self._embed_faces(frames)
@@ -186,7 +232,12 @@ class Analyzer:
             self._recognize(frames, known)
         return Analysis(clip.duration_s, frames, watch.ms, tried)
 
-    def _embed(self, clip: ClipFrames, boxes: list[list[Box]]) -> list[Seen]:
+    def _detect(self, image: Image, zones: Zones) -> list[Box]:
+        height, width = image.shape[:2]
+        found = self._detector.detect(image)
+        return [b for b in found if not ignored(b, width, height, zones)]
+
+    def _embed(self, clip: ClipFrames, boxes: list[list[Box]], zones: Zones) -> list[Seen]:
         # One batch: whole frames first, then every crop.
         pictures = [image for _, image in clip.frames]
         crops = [b.crop(i) for i, bs in zip(pictures, boxes, strict=True) for b in bs]
@@ -199,6 +250,7 @@ class Analyzer:
                 found = self._name(box, box.crop(image), vectors[at])
                 at += 1
                 if found:
+                    found.counts = counts_for_visits(box, image.shape[1], image.shape[0], zones)
                     seen.found.append(found)
             frames.append(seen)
         return frames

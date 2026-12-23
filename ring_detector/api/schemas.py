@@ -17,6 +17,9 @@ from pydantic import (
     StringConstraints,
 )
 
+from ring_detector.services.routing import KINDS, AlertKind
+from ring_detector.services.users import Role
+
 Category = Literal["incident", "wildlife", "known", "person", "vehicle", "animal", "quiet"]
 # The stored values of text columns; Pydantic checks them when it builds a response.
 EventKind = Literal["motion", "ding"]
@@ -155,7 +158,7 @@ class ProcessingOut(Out):
     faces: int = Field(description="Person boxes in which a face was found")
     plates_tried: int | None = Field(description="Vehicle boxes searched for a plate")
     plates: list[str]
-    written_by: str | None = Field(description="Where the description was written, and by what")
+    written_by: str | None = Field(description="Where the description was written")
     thresholds_then: bool = Field(
         description="True: the thresholds when the clip was analysed; false: today's"
     )
@@ -177,6 +180,26 @@ class EventDetail(EventOut):
 
 class EventEdit(BaseModel):
     starred: bool
+
+
+class DescribeOlder(BaseModel):
+    days: Annotated[int, Field(ge=1, le=365, description="How far back to look for clips")]
+
+
+class DescribeQueued(BaseModel):
+    queued: int = Field(description="Clips now waiting for a description")
+
+
+class SummaryOut(Out):
+    """A day at the house, told."""
+
+    uuid: UUID
+    day: date
+    starts_at: datetime = Field(description="Midnight at the house")
+    facts: str = Field(description="Counts, visits and alerts, written by code")
+    text: str | None = Field(description="A few sentences by the model; null without one")
+    written_by: str | None = Field(description="The model")
+    status: Literal["pending", "done"] = Field(description="`pending`: the text is still to come")
 
 
 class SimilarOut(BaseModel):
@@ -267,6 +290,19 @@ class TeachOut(BaseModel):
     matches: int = Field(description="Recent detections that are now this subject")
 
 
+class ReviewItem(Out):
+    uuid: UUID = Field(description="The crop's detection; teach it to the subject to answer")
+    subject_uuid: UUID
+    subject: str
+    event: UUID
+    at: datetime
+
+
+class ReviewPage(Out):
+    items: list[ReviewItem]
+    next: UUID | None = Field(description="Ask with this cursor for older questions")
+
+
 class VisitOut(Out):
     uuid: UUID
     subject: str
@@ -288,6 +324,7 @@ class VisitOut(Out):
     arrival_event: UUID | None
     departure_event: UUID | None
     notes_preview: str = Field(description="The first 80 characters of the notes")
+    summary: str | None = Field(description="What happened in the visit, by the model")
 
 
 class VisitClip(BaseModel):
@@ -323,6 +360,29 @@ class VisitEdit(BaseModel):
     amount: Annotated[Decimal, Field(ge=0, le=100_000, decimal_places=2)] | None = None
     departed: Literal[True] | None = Field(None, description="End an open visit now")
     notes: Notes | None = None
+
+
+class StayReportOut(BaseModel):
+    """A stay of guests or the owner that is over."""
+
+    uuid: UUID = Field(description="The stay")
+    state: Literal["guests", "owner"]
+    starts_at: datetime
+    ends_at: datetime
+    facts: str = Field(
+        description="Dates, who came, wildlife and incidents, written by code; empty until written"
+    )
+    text: str | None = Field(description="Two sentences by the model; null without one")
+    written_by: str | None = Field(description="The model")
+    status: Literal["pending", "done"] = Field(description="`pending`: the text is still to come")
+    turnover: list[VisitOut] = Field(
+        description="The first visit after the stay of each one paid per visit"
+    )
+
+
+class StayReportPage(BaseModel):
+    items: list[StayReportOut] = Field(description="The last ended first")
+    next: UUID | None = Field(description="Ask with this cursor for older stays")
 
 
 class DayActivity(BaseModel):
@@ -383,10 +443,15 @@ class WatchTryHit(BaseModel):
     event: EventOut
 
 
+class ActionOut(BaseModel):
+    done: Literal["paid", "snooze"]
+
+
 class NotificationOut(Out):
     uuid: UUID
     created_at: datetime
     channel: str
+    person: str = Field(description="Whose alert; empty for the house channel")
     title: str
     body: str
     status: Literal["pending", "sent", "failed"]
@@ -401,6 +466,56 @@ class CameraPicture(BaseModel):
 
 class OverviewCamera(CameraOut):
     picture: CameraPicture | None = Field(description="The newest picture there is of this camera")
+
+
+# A place in a picture, as fractions of it from its top left.
+Fraction = Annotated[float, Field(ge=0, le=1)]
+ZoneKind = Literal["ignore", "parking"]
+Corners = Annotated[list[tuple[Fraction, Fraction]], Field(min_length=3, max_length=20)]
+
+
+class ZoneEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: ZoneKind = Field(
+        description="`ignore`: what stands there is dropped. `parking`: if a camera has any, only"
+        " vehicles standing in one count for visits"
+    )
+    points: Corners = Field(description="The area's corners in order, [x, y] each")
+
+
+class ZoneOut(Out):
+    uuid: UUID
+    kind: ZoneKind
+    points: list[tuple[float, float]]
+
+
+class CameraZones(BaseModel):
+    zones: list[ZoneOut]
+    picture: CameraPicture | None = Field(description="The newest picture, to draw on")
+
+
+class ZonesEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    zones: Annotated[list[ZoneEdit], Field(max_length=12)] = Field(
+        description="All of the camera's areas"
+    )
+
+
+class DrawnBox(BaseModel):
+    """A rectangle on a picture, as fractions of it."""
+
+    x: Fraction
+    y: Fraction
+    w: Annotated[float, Field(gt=0, le=1)]
+    h: Annotated[float, Field(gt=0, le=1)]
+
+
+class BoxTeachIn(BaseModel):
+    event: UUID
+    t_s: Annotated[float, Field(ge=0)] = Field(description="Seconds in, of a stored picture")
+    box: DrawnBox
 
 
 class KnownLately(BaseModel):
@@ -418,9 +533,31 @@ class Today(BaseModel):
     visits: list[VisitSpan] = Field(description="Visits going on at some point of today")
 
 
+HouseStateName = Literal["empty", "guests", "owner"]
+
+
+class HouseOut(BaseModel):
+    """Who has the house."""
+
+    state: HouseStateName
+    source: Literal["manual", "car", "ical", "none"] = Field(
+        description="Set by hand, an unknown car parked over an hour, the calendar, or nothing"
+    )
+    since: datetime | None
+    until: datetime | None = Field(description="The booking's check-out")
+    calendar: bool = Field(description="A booking calendar is set up (ICAL_URL)")
+
+
+class HouseEdit(BaseModel):
+    state: HouseStateName | Literal["auto"] = Field(
+        description="auto: back to the calendar and the parked-car rule"
+    )
+
+
 class Overview(BaseModel):
     """What is going on at the house now."""
 
+    house: HouseOut
     cameras: list[OverviewCamera]
     here_now: list[VisitOut]
     to_pay: list[VisitOut]
@@ -429,6 +566,7 @@ class Overview(BaseModel):
     notable: list[EventOut] = Field(description="Important events of the last 7 days, newest first")
     scenes: list[str] = Field(description="Scene watches that are true now, such as snow")
     last_event_at: datetime | None
+    summary: SummaryOut | None = Field(description="The newest finished day, told")
 
 
 class CheckOut(BaseModel):
@@ -464,6 +602,13 @@ class SystemOut(BaseModel):
     keep_routine_days: int
     keep_important_days: int
     describer: str
+    describer_state: Literal["off", "ok", "waiting"] = Field(
+        description="`waiting`: the model is not answering, and clips wait for it"
+    )
+    describe_waiting: int = Field(description="Clips that wait for a description")
+    undescribed: int = Field(
+        description="Clips of the last 14 days without a description that can still get one"
+    )
     timezone: str
     public_url: str
 
@@ -498,6 +643,40 @@ class SessionIn(BaseModel):
 class SessionOut(BaseModel):
     required: bool
     signed_in: bool
+    role: Role | None = Field(description="Of whoever is signed in")
+    name: str = Field(description="Of a person added on Setup, else empty")
+
+
+Topic = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[-_A-Za-z0-9]{0,64}$")]
+# One plain address, so it can name no second recipient.
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, max_length=254, pattern=r"^$|^[^@\s,;<>]+@[^@\s,;<>]+$"
+    ),
+]
+
+
+class UserEdit(BaseModel):
+    name: Name
+    role: Role = "viewer"
+    kinds: Annotated[list[AlertKind], Field(max_length=len(KINDS))] = []
+    ntfy_topic: Topic = Field("", description="Their own topic on the ntfy server")
+    email: Email = ""
+
+
+class UserOut(Out):
+    uuid: UUID
+    name: str
+    role: Role
+    kinds: list[AlertKind]
+    ntfy_topic: str
+    email: str
+
+
+class UserMadeOut(BaseModel):
+    user: UserOut
+    token: str = Field(description="Their personal token, shown this once")
 
 
 class Sent(BaseModel):
@@ -626,3 +805,42 @@ class LlmTestOut(BaseModel):
     latency_ms: int
     summary: str | None = Field(description="What it said of the test picture")
     error: str | None = Field(description="What went wrong, in plain words")
+
+
+class WildlifeShot(Out):
+    event: UUID
+    at: datetime
+    score: float
+    frame: UUID | None = Field(description="The best frame still stored; else use the poster")
+    has_clip: bool
+    has_poster: bool
+
+
+class WildlifeSpecies(Out):
+    label: str
+    clips: int = Field(description="Clips of this month with this animal")
+    best: list[WildlifeShot] = Field(description="The best first; these clips are kept for good")
+
+
+class WildlifeMonth(Out):
+    month: str = Field(description="YYYY-MM at the house")
+    species: list[WildlifeSpecies] = Field(description="Bears, then deer, then by clips")
+
+
+class WildlifePage(BaseModel):
+    items: list[WildlifeMonth] = Field(description="Newest first")
+    next: str | None = Field(description="Pass as `cursor` for older months")
+
+
+class SnowPictureOut(Out):
+    uuid: UUID
+    day: date
+    at: datetime
+    camera: str
+
+
+class SnowReport(BaseModel):
+    on: bool = Field(description="The snow alert saw snow at its last look")
+    line: str = Field(description="One sentence that says so")
+    items: list[SnowPictureOut] = Field(description="One picture a morning, newest first")
+    next: date | None = Field(description="Pass as `before` for older mornings")

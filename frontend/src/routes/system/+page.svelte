@@ -1,16 +1,20 @@
 <script lang="ts">
   import AboutDialog from '#lib/components/shell/AboutDialog.svelte';
   import CopyBlock from '#lib/components/CopyBlock.svelte';
+  import DescribeOlder from '#lib/components/system/DescribeOlder.svelte';
   import DescriberSettings from '#lib/components/system/DescriberSettings.svelte';
+  import ZoneSettings from '#lib/components/system/ZoneSettings.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
   import Icon from '#lib/components/ui/Icon.svelte';
   import type { IconName } from '#lib/components/ui/iconRegistry.js';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
+  import PeopleSettings from '#lib/components/system/PeopleSettings.svelte';
   import RingSignIn from '#lib/components/RingSignIn.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import { bytes } from '#lib/format.js';
   import { system } from '#lib/stores/house.svelte.js';
+  import { session } from '#lib/stores/session.svelte.js';
 
   let about = $state(false);
   let ringTitle = $state<HTMLElement>();
@@ -90,6 +94,9 @@
                 <pre
                   class="mt-2 rounded-control border border-line bg-surface-0 p-2 text-meta break-words whitespace-pre-wrap select-all">{check.help}</pre>
               {/if}
+              {#if check.key === 'descriptions' && s.describer && s.undescribed}
+                <DescribeOlder clips={s.undescribed} />
+              {/if}
             </div>
           </div>
         {/each}
@@ -97,6 +104,7 @@
 
       <div class="grid content-start gap-4">
         <DescriberSettings />
+        {#if session.role === 'owner'}<PeopleSettings />{/if}
         <section class="surface p-4" aria-labelledby="storage">
           <h2 id="storage" class="mb-2 text-title font-semibold">Storage</h2>
           <progress
@@ -135,6 +143,7 @@
         </section>
       </div>
     </div>
+    <div class="mt-4"><ZoneSettings /></div>
   {/if}
 </PageShell>
 

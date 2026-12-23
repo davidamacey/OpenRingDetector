@@ -18,9 +18,10 @@ tokens, ntfy topic, addresses and camera pictures.
 
 ## What the app assumes
 
-OpenRingDetector is for one household on a trusted network. It has no user accounts: `API_TOKEN` is
-the one sign-in, and without it everyone who can reach the app can use it. Do not expose the plain
-HTTP ports to the internet. [The security model](docs-site/docs/operations/security.md) says who can do what and which
+OpenRingDetector is for one household on a trusted network. `API_TOKEN` is the owner's sign-in, and
+people added on Setup have their own token with an owner or viewer role. Without `API_TOKEN` everyone
+who can reach the app can use it, whatever the roles. Do not expose the plain HTTP ports to the
+internet. [The security model](docs-site/docs/operations/security.md) says who can do what and which
 settings change that.
 
 ## Scope

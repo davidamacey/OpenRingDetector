@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Collection
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -13,13 +13,21 @@ import numpy as np
 from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings
-from ring_detector.db import alerts, people
+from ring_detector.db import alerts, people, summaries, users
 from ring_detector.db import events as ev
-from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
+from ring_detector.db.models import Detection, Event, Frame, Stay, Subject, Visit, Watch
 from ring_detector.services import describe as desc
-from ring_detector.services import describers, notify, past_visits
+from ring_detector.services import (
+    describers,
+    past_visits,
+    routing,
+    stay_report,
+    summarize,
+    wildlife,
+    wording,
+)
 from ring_detector.services.analysis import WILD, Analysis
-from ring_detector.services.days import now
+from ring_detector.services.days import clock_time, now
 from ring_detector.services.storage import Archive
 from ring_detector.services.timing import rounded
 from ring_detector.services.visits import Decision, Look, OpenVisit, Rules, decide, timed_out
@@ -29,6 +37,8 @@ from ring_detector.vision.frames import contact_sheet, encode_jpeg
 log = logging.getLogger(__name__)
 
 IMPORTANT = {"incident", "wildlife", "known"}
+REPLACEABLE = timedelta(minutes=30)  # an older alert has been read
+LATE_INCIDENT = timedelta(hours=48)  # an accident found this late is still told
 FRAME_WIDTH = 1280
 SCENE_CONTRAST = [
     "a photo of a porch and a driveway",
@@ -107,6 +117,7 @@ class Pipeline:
         )
         can_describe = worth and bool(describers.ready(db, self._settings))
         event.describe_status = "pending" if can_describe else "none"
+        summaries.reopen(db, event.occurred_at)
 
     def _store(self, db: Session, event: Event, analysis: Analysis) -> None:
         event.duration_s = analysis.duration_s
@@ -162,6 +173,7 @@ class Pipeline:
                         plate=f.plate,
                         subject_id=f.subject_id,
                         subject_score=f.subject_score,
+                        counts_for_visits=f.counts,
                     )
                 )
         db.flush()
@@ -176,7 +188,7 @@ class Pipeline:
                 db, Rules.of(self._settings), analysis.subject_ids(), event.occurred_at
             )
             return
-        seen = analysis.subject_ids()
+        seen = analysis.visiting_ids()
         open_here = {v.subject_id for v in people.open_visits(db) if v.camera_id == event.camera_id}
         for subject in people.subjects(db):
             if subject.id in seen or subject.id in open_here:
@@ -237,8 +249,12 @@ class Pipeline:
             visit.amount = subject.pay_amount
         visit.reminded_at = now()
         db.flush()
+        summarize.add_visit(db, visit)
+        summaries.reopen(db, visit.arrived_at)  # its day now knows when it ended
         if not subject.notify_departure and not owed:
             return
+        about = ["departure"] if subject.notify_departure else []
+        about += ["payment"] if owed else []
         guess = {"timeout": "probably left", "gone": "has left"}.get(reason, "left")
         if noticed and noticed - at > timedelta(minutes=5):
             body = (
@@ -252,13 +268,15 @@ class Pipeline:
         self._queue(
             db,
             f"visit:{visit.uuid}:departed",
-            title=f"{subject.name} {guess}",
+            kinds=about,
+            title=f"{subject.name} {guess} {visit.camera.name}",
             body=body,
             priority="high",
             tags="moneybag" if owed else "wave",
             link=self._link("visits"),
             action_label="Pay" if subject.pay_url and owed else "",
             action_url=subject.pay_url if owed else "",
+            buttons=[f"paid:{visit.uuid}"] if owed else [],
             event=event,
         )
 
@@ -277,8 +295,9 @@ class Pipeline:
         self._queue(
             db,
             f"visit:{visit.uuid}:arrived",
-            title=f"{subject.name} arrived",
-            body=f"{visit.camera.name}, {self._clock(visit.arrived_at)}",
+            kinds=["arrival"],
+            title=f"{subject.name} arrived at {visit.camera.name}",
+            body=self._said(event.labels if event else {}, visit.arrived_at),
             priority="high",
             tags="white_check_mark",
             link=self._event_link(event),
@@ -307,6 +326,7 @@ class Pipeline:
             self._queue(
                 db,
                 f"visit:{visit.uuid}:remind:{now:%Y%m%d%H}",
+                kinds=["payment"],
                 title=f"Not paid yet: {subject.name}",
                 body=f"Visit on {day:%a %-d %b}{self._amount(visit, ', ')}. "
                 "Mark it paid to stop this.",
@@ -315,6 +335,26 @@ class Pipeline:
                 link=self._link("visits"),
                 action_label="Pay" if subject.pay_url else "",
                 action_url=subject.pay_url,
+                buttons=[f"paid:{visit.uuid}"],
+            )
+
+    def stay_ended(self, db: Session, stay: Stay) -> None:
+        """Someone left and the house wants turning over. Its report is sent by `stay_reports`."""
+        log.info("A stay is over: %s since %s", stay.state, stay.starts_at)
+        stay_report.begin(db, stay)
+
+    def stay_reports(self, db: Session, now: datetime) -> None:
+        """One alert per stay, once its turnover clean is done or has been waited for."""
+        told = bool(describers.ready(db, self._settings))
+        for notice in stay_report.due(db, self._settings, now, told):
+            self._queue(
+                db,
+                notice.key,
+                kinds=["stay"],
+                title=notice.title,
+                body=notice.body,
+                tags="house",
+                link=self._link("visits?show=stays"),
             )
 
     # --- Watches ---
@@ -347,7 +387,7 @@ class Pipeline:
             else:
                 continue  # incidents come from the description, the doorbell from the push
             if hit:
-                fired |= self.fire(db, watch, event, watch.name, self._what(event))
+                fired |= self.fire(db, watch, event, watch.name, self.what(event))
         return fired
 
     def fire(
@@ -359,6 +399,7 @@ class Pipeline:
         body: str,
         priority: str | None = None,
         always: bool = False,
+        within: timedelta = ev.STALE,
     ) -> bool:
         last = watch.last_fired_at
         if (
@@ -369,25 +410,28 @@ class Pipeline:
             return False
         watch.last_fired_at = max(last or event.occurred_at, event.occurred_at)
         event.alerts = list(dict.fromkeys([*(event.alerts or []), watch.name]))
-        if not self._stale(event.occurred_at):
+        snoozed = not always and watch.snoozed_until and now() < watch.snoozed_until
+        if not snoozed and now() - event.occurred_at <= within:
             self._queue(
                 db,
                 f"event:{event.uuid}:watch:{watch.uuid}",
-                title=title,
+                kinds=[watch.kind],
+                title=f"{title} at {event.camera.name}",
                 body=body,
                 priority=priority or watch.priority,
                 tags=TAGS.get(watch.label, "warning" if watch.priority == "urgent" else "camera"),
                 link=self._event_link(event),
                 event=event,
                 only=watch.channels,
+                buttons=[] if always else [f"snooze:{watch.uuid}"],
             )
         return True
 
     def ding(self, db: Session, event: Event) -> None:
         for watch in alerts.watches(db, enabled_only=True):
             if watch.kind == "ding":
-                where = f"{event.camera.name}, {self._clock(event.occurred_at)}"
-                self.fire(db, watch, event, "Doorbell", where)
+                rang = f"Someone rang at {self._clock(event.occurred_at)}."
+                self.fire(db, watch, event, "Doorbell", rang)
 
     # --- Descriptions ---
 
@@ -418,12 +462,19 @@ class Pipeline:
             stages = {**done.get("stages_ms", {}), "describe": round(took_ms, 1)}
             event.processing = {**done, "stages_ms": stages}
         event.incident, event.describe_status = text.incident, "done"
+        summaries.reopen(db, event.occurred_at)
+        if event.summary:
+            self._replace_alerts(db, event, event.summary)  # before an incident adds its own
         if text.incident == "none":
             if event.category == "incident":
                 known = bool(ev.subject_names(db, [event.id]))
                 event.category = categorize(event.labels, known, False, None)
             return
         event.category, event.important = "incident", True
+        reason = text.incident_reason or text.summary
+        if self._stale(event.occurred_at):
+            day = event.occurred_at.astimezone(self._settings.tz)
+            reason = f"{day:%a %-d %b}, {self._clock(event.occurred_at)}: {reason}"
         for watch in alerts.watches(db, enabled_only=True):
             if watch.kind == "incident":
                 sure = text.incident == "likely"
@@ -432,17 +483,74 @@ class Pipeline:
                     watch,
                     event,
                     "Accident or damage" if sure else "Please check this clip",
-                    text.incident_reason or text.summary,
+                    reason,
                     None if sure else "high",
                     always=sure,  # a "possible" just before must not silence it
+                    within=LATE_INCIDENT,
                 )
+
+    def _replace_alerts(self, db: Session, event: Event, summary: str) -> None:
+        """The description takes the place of the alerts just sent about the clip, quietly.
+
+        ntfy only: a second email would help nobody."""
+        names = set(event.alerts or [])
+        sent = [f"event:{event.uuid}:watch:{w.uuid}" for w in alerts.watches(db) if w.name in names]
+        sent += [f"visit:{v.uuid}:arrived" for v in people.visits_begun_in(db, event)]
+        # Each person's copy too: their key ends in their own recipient key.
+        ends = [r.key for r in self._recipients(db, routing.KINDS, ["ntfy"])]
+        keys = [f"{key}:{end}" for key in sent for end in ends]
+        updates = []
+        for row in alerts.by_keys(db, keys, now() - REPLACEABLE) if keys else []:
+            if row.status == "failed":
+                continue
+            if row.status == "pending":
+                row.body = summary
+                if not row.attempts:
+                    continue  # it has not left yet
+            updates.append(
+                {
+                    "channel": row.channel,
+                    "user_id": row.user_id,
+                    "dedupe_key": f"{row.dedupe_key}:described",
+                    "event_id": event.id,
+                    "title": row.title,
+                    "body": summary,
+                    "priority": "low",
+                    "tags": row.tags,
+                    "link": row.link,
+                    "action_label": row.action_label,
+                    "action_url": row.action_url,
+                    "buttons": row.buttons,
+                    "replaces": row.uuid,
+                }
+            )
+        alerts.enqueue(db, updates)
+
+    # --- Trouble ---
+
+    def health(self, db: Session, key: str, problem: tuple[str, str] | None) -> None:
+        """A problem (title and body) is told when it starts, and forgotten when it is over."""
+        name = f"health:{key}"
+        state = alerts.get_state(db, name)
+        since = state.value.get("since") if state else None
+        if problem is None:
+            if since:
+                alerts.set_state(db, name, {})
+        elif not since:
+            since = now().isoformat()
+            alerts.set_state(db, name, {"since": since})
+            self._alarm(db, f"{name}:{since}", *problem)
 
     def trouble(self, db: Session, title: str, body: str) -> None:
         """Once a day while it lasts: nobody looks at the System page of a quiet house."""
         day = now().astimezone(self._settings.tz)
+        self._alarm(db, f"trouble:{title}:{day:%Y%m%d}", title, body)
+
+    def _alarm(self, db: Session, key: str, title: str, body: str) -> None:
         self._queue(
             db,
-            f"trouble:{title}:{day:%Y%m%d}",
+            key,
+            kinds=["trouble"],
             title=title,
             body=body,
             priority="high",
@@ -453,26 +561,17 @@ class Pipeline:
     # --- Digest ---
 
     def digest(self, db: Session, now: datetime) -> None:
+        """The daily brief: yesterday told, today so far and what is owed."""
+        told = bool(describers.ready(db, self._settings))
+        body = summarize.digest(db, self._settings, now, told)
+        if body is None:
+            return  # the next upkeep tries again
         day = now.astimezone(self._settings.tz)
-        counts = ev.counts_since(db, now - timedelta(hours=24))
-        total = sum(counts.values())
-        named = {
-            "known": "known visitors",
-            "wildlife": "wildlife",
-            "incident": "to check",
-            "person": "people",
-            "vehicle": "vehicles",
-        }
-        parts = [f"{counts[k]} {label}" for k, label in named.items() if counts.get(k)]
-        detail = ": " + ", ".join(parts) if parts else ""
-        body = f"{total} clip{'' if total == 1 else 's'} in 24 hours{detail}."
-        unpaid = people.visits(db, unpaid=True, limit=20)
-        if unpaid:
-            body += f" {len(unpaid)} visit{'' if len(unpaid) == 1 else 's'} to pay."
         self._queue(
             db,
             f"digest:{day:%Y%m%d}",
-            title="Today at the house",
+            kinds=["digest"],
+            title="Yesterday at the house",
             body=body,
             tags="house",
             link=self._link(""),
@@ -485,30 +584,38 @@ class Pipeline:
         db: Session,
         key: str,
         *,
+        kinds: Collection[str],
         event: Event | None = None,
-        only: Iterable[str] | None = None,
+        only: Collection[str] | None = None,
         **message: Any,
     ) -> None:
-        wanted = notify.channels(self._settings)
         rows = [
             {
-                "channel": c,
-                "dedupe_key": f"{key}:{c}",
+                "channel": r.channel,
+                "user_id": r.user_id,
+                "dedupe_key": f"{key}:{r.key}",
                 "event_id": event.id if event else None,
                 **message,
             }
-            for c in wanted
-            if only is None or c in only
+            for r in self._recipients(db, kinds, only)
         ]
         if not rows:
             log.warning("No notification channel for: %s", message.get("title"))
         alerts.enqueue(db, rows)
 
-    def _what(self, event: Event) -> str:
-        return f"{event.camera.name}, {self._clock(event.occurred_at)}"
+    def _recipients(
+        self, db: Session, kinds: Collection[str], only: Collection[str] | None
+    ) -> list[routing.Recipient]:
+        return routing.recipients(self._settings, users.everyone(db), kinds, only)
+
+    def what(self, event: Event) -> str:
+        return self._said(event.labels, event.occurred_at)
+
+    def _said(self, labels: dict[str, int], at: datetime) -> str:
+        return ", ".join(filter(None, [wording.seen(labels), self._clock(at)]))
 
     def _clock(self, at: datetime) -> str:
-        return at.astimezone(self._settings.tz).strftime("%-I:%M %p")
+        return clock_time(at, self._settings.tz)
 
     def _stale(self, at: datetime) -> bool:
         return now() - at > ev.STALE
@@ -537,12 +644,16 @@ def forget_footage(archive: Archive, event: Event) -> int:
 
 
 def apply_retention(db: Session, settings: Settings, archive: Archive, now: datetime) -> int:
-    """Old footage goes first; then, over the size limit, the oldest routine footage."""
+    """Old footage goes first; then, over the size limit, the oldest routine footage.
+
+    Each month's best wildlife clips stay. They are important, so the size limit leaves them."""
+    important = now - timedelta(days=settings.keep_important_days)
     old = ev.expired(
         db,
         now - timedelta(days=settings.keep_routine_days),
-        now - timedelta(days=settings.keep_important_days),
+        important,
         200,
+        keep=wildlife.kept(db, settings.timezone, important),
     )
     gone = [e.id for e in old]
     freed = sum(forget_footage(archive, e) for e in old)

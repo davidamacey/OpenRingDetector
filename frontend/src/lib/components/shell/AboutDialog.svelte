@@ -2,8 +2,21 @@
   import { system } from '#lib/stores/house.svelte.js';
   import Modal from '../Modal.svelte';
   import Icon from '../ui/Icon.svelte';
+  import Segmented from '../ui/Segmented.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
+
+  const THEMES: { value: ThemeChoice; label: string }[] = [
+    { value: 'system', label: 'System' },
+    { value: 'light', label: 'Light' },
+    { value: 'dark', label: 'Dark' },
+  ];
+  let theme = $state(window.theme.read());
+
+  function choose(value: string) {
+    theme = value as ThemeChoice;
+    window.theme.choose(theme);
+  }
 
   const CREDITS = [
     ['Ring access', 'python-ring-doorbell'],
@@ -19,6 +32,9 @@
     Watches Ring cameras for the people, vehicles, animals and weather you care about. Clips are
     analysed on your own machine. Version {system.data?.version ?? ''}, AGPL-3.0.
   </p>
+  <div class="mt-3">
+    <Segmented label="Theme" showLabel options={THEMES} value={theme} onchange={choose} />
+  </div>
   <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-meta">
     {#each CREDITS as [what, who] (what)}
       <dt class="text-fg-3">{what}</dt>

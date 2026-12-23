@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, media, unwrap } from '#lib/api/client.js';
   import DetectionPanel from '#lib/components/DetectionPanel.svelte';
+  import DrawBoxPanel from '#lib/components/DrawBoxPanel.svelte';
   import ClipProcessing from '#lib/components/how/ClipProcessing.svelte';
   import KnownMatch from '#lib/components/KnownMatch.svelte';
   import Thumb from '#lib/components/Thumb.svelte';
@@ -27,6 +28,7 @@
   import { house } from '#lib/stores/clock.svelte.js';
   import { system } from '#lib/stores/house.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
+  import { describingHeld, pollSeconds } from '#lib/summaries.js';
   import { partOf } from '#lib/visit.js';
 
   const uuid = $derived(page.params.uuid ?? '');
@@ -35,9 +37,9 @@
     return new Resource(() => unwrap(api.GET('/api/events/{uuid}', { params: { path } })));
   });
   const e = $derived(event.data);
-  const waiting = $derived(e?.status === 'pending' || e?.describe_status === 'pending');
+  const every = $derived(pollSeconds(e, system.data?.describer_state));
   $effect(() => {
-    if (waiting) return event.poll(4);
+    if (every) return event.poll(every);
     void event.load();
   });
 
@@ -130,6 +132,30 @@
 
 <svelte:window {onkeydown} />
 
+{#snippet keeping()}
+  {#if e}
+    <button
+      type="button"
+      class="btn"
+      aria-pressed={e.starred}
+      title="A starred clip is never deleted"
+      onclick={() =>
+        act(
+          unwrap(api.PATCH('/api/events/{uuid}', { params, body: { starred: !e.starred } })),
+          e.starred ? 'No longer kept for good' : 'Kept for good'
+        )}
+    >
+      <Icon name="star" size={14} />
+      {e.starred ? 'Kept' : 'Keep'}
+    </button>
+    {#if e.has_clip}
+      <a class="btn" href={media.clip(e.uuid)} download="ring-{e.occurred_at.slice(0, 19)}.mp4">
+        <Icon name="download" size={14} /> Download
+      </a>
+    {/if}
+  {/if}
+{/snippet}
+
 <PageShell title={e ? headline(e) : 'Event'} wide>
   <a
     href={backLink.href}
@@ -190,30 +216,12 @@
         </a>
       </div>
       <span class="chip {kind.chip}"><Icon name={kind.icon} size={12} /> {kind.label}</span>
-      <button
-        type="button"
-        class="btn"
-        aria-pressed={e.starred}
-        title="A starred clip is never deleted"
-        onclick={() =>
-          act(
-            unwrap(api.PATCH('/api/events/{uuid}', { params, body: { starred: !e.starred } })),
-            e.starred ? 'No longer kept for good' : 'Kept for good'
-          )}
-      >
-        <Icon name="star" size={14} />
-        {e.starred ? 'Kept' : 'Keep'}
-      </button>
-      {#if e.has_clip}
-        <a class="btn" href={media.clip(e.uuid)} download="ring-{e.occurred_at.slice(0, 19)}.mp4">
-          <Icon name="download" size={14} /> Download
-        </a>
-      {/if}
+      <div class="flex gap-2 max-md:hidden">{@render keeping()}</div>
     </header>
 
     <div class="split-grid">
       <div class="min-w-0">
-        <div class="surface overflow-hidden bg-black">
+        <div class="surface overflow-hidden bg-scrim">
           {#if playing && e.has_clip}
             <!-- Starts because the viewer pressed Play. -->
             <!-- svelte-ignore a11y_media_has_caption, a11y_autoplay -->
@@ -253,19 +261,19 @@
                       type="button"
                       aria-label={boxLabel(d)}
                       aria-pressed={selected === d.uuid}
-                      class="group absolute cursor-pointer rounded-chip border-2 shadow-[0_0_0_1px_rgb(0_0_0/0.5)] before:absolute before:-inset-1 pointer-coarse:before:-inset-2 {selected ===
+                      class="group absolute cursor-pointer rounded-chip border-2 ring-1 ring-scrim/50 before:absolute before:-inset-1 pointer-coarse:before:-inset-2 {selected ===
                       d.uuid
                         ? 'z-20 border-accent bg-accent-soft'
                         : d.subject
                           ? 'border-success hover:bg-success-soft'
-                          : 'border-white/80 hover:border-accent hover:bg-accent-soft'}"
+                          : 'border-on-scrim/80 hover:border-accent hover:bg-accent-soft'}"
                       style="left:{d.x * 100}%;top:{d.y * 100}%;width:{d.w * 100}%;height:{d.h *
                         100}%"
                       onclick={() => (selected = selected === d.uuid ? undefined : d.uuid)}
                     >
                       <span
                         aria-hidden="true"
-                        class="pointer-events-none absolute left-0 z-10 rounded-chip bg-black/75 px-1 text-caption whitespace-nowrap {d.y >
+                        class="pointer-events-none absolute left-0 z-10 rounded-chip bg-scrim/75 px-1 text-caption whitespace-nowrap text-on-scrim {d.y >
                         0.06
                           ? 'bottom-full mb-0.5'
                           : 'top-0'} {d.subject || selected === d.uuid
@@ -368,7 +376,7 @@
                         class="aspect-video w-32 object-cover"
                       />
                       <span
-                        class="absolute right-1 bottom-1 rounded-chip bg-black/70 px-1 text-caption tabular-nums"
+                        class="absolute right-1 bottom-1 rounded-chip bg-scrim/70 px-1 text-caption text-on-scrim tabular-nums"
                       >
                         {Math.round(f.t_s)} s
                       </span>
@@ -379,6 +387,8 @@
             </ul>
           {/if}
         {/if}
+        <!-- On a phone, under the picture and in thumb reach. -->
+        <div class="mt-3 flex gap-2 md:hidden">{@render keeping()}</div>
       </div>
 
       <aside class="grid content-start gap-4 sm:max-lg:grid-cols-2">
@@ -450,6 +460,14 @@
           </section>
         {/if}
 
+        {#if !detection && !playing && frame?.available}
+          {#key frame.uuid}
+            <div class="sm:max-lg:col-span-2">
+              <DrawBoxPanel event={e.uuid} {frame} onchange={() => void event.load()} />
+            </div>
+          {/key}
+        {/if}
+
         <section class="surface p-4" aria-labelledby="what">
           <h2 id="what" class="mb-2 text-title font-semibold">What happened</h2>
           {#if e.incident && e.incident !== 'none'}
@@ -462,7 +480,11 @@
             <p class="text-body">{e.summary}</p>
             <p class="mt-1 text-meta text-fg-3">Written by {writtenBy(e.described_by)}</p>
           {:else if e.describe_status === 'pending'}
-            <p class="text-body text-fg-2">Being described now.</p>
+            <p class="text-body text-fg-2">
+              {describingHeld(e, system.data?.describer_state)
+                ? 'Waiting for the model.'
+                : 'Being described now.'}
+            </p>
           {:else if e.describe_status === 'failed'}
             <p class="text-body text-warn-text">The vision model did not answer.</p>
           {:else}

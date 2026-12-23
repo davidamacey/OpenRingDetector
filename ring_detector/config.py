@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     visit_timeout_hours: float = 6.0
     payment_reminder_hours: float = 24.0
 
+    # House state: a booking calendar's iCal link. It holds a secret of its own.
+    ical_url: SecretStr | None = None
+
     # Notifications
     ntfy_url: str = ""
     ntfy_token: SecretStr | None = None
@@ -82,6 +85,13 @@ class Settings(BaseSettings):
     email_from: str = ""
     email_to: str = ""
     digest_hour: int | None = None
+    # How long the end-of-stay report waits for the turnover clean.
+    stay_report_hours: int = Field(default=24, ge=0, le=168)
+    # Health alerts; 0 turns one off.
+    quiet_alert_days: Annotated[int, Field(ge=0)] = 7
+    low_battery_percent: Annotated[int, Field(ge=0, le=100)] = 20
+    # While the snow alert sees snow, one picture is kept each morning from this hour.
+    snow_picture_hour: Annotated[int, Field(ge=0, le=23)] = 8  # light enough in winter
 
     # Descriptions. Empty llm_provider asks every one set up: local, claude, openai
     llm_provider: str = ""

@@ -1,4 +1,4 @@
-"""What the routes share: a session, the archive and the text model."""
+"""What the routes share: a session, the archive and the CLIP models."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from ring_detector.config import Settings, get_settings
 from ring_detector.db.session import session_scope
 from ring_detector.services.ring_sign_in import Limit
 from ring_detector.services.storage import Archive
-from ring_detector.vision.clip import TextEncoder
+from ring_detector.vision.clip import ImageEncoder, TextEncoder
 
 
 def _session() -> Iterator[Session]:
@@ -40,6 +40,16 @@ def text_encoder() -> Callable[[], TextEncoder]:
 
 
 @lru_cache
+def get_image_encoder() -> ImageEncoder:
+    """Loaded the first time a drawn box is taught."""
+    return ImageEncoder(get_settings())
+
+
+def image_encoder() -> Callable[[], ImageEncoder]:
+    return get_image_encoder
+
+
+@lru_cache
 def get_sign_in_limit() -> Limit:
     return Limit()
 
@@ -50,6 +60,7 @@ Config = Annotated[Settings, Depends(get_settings)]
 Files = Annotated[Archive, Depends(get_archive)]
 SignInLimit = Annotated[Limit, Depends(get_sign_in_limit)]
 Text = Annotated[Callable[[], TextEncoder], Depends(text_encoder)]
+Pictures = Annotated[Callable[[], ImageEncoder], Depends(image_encoder)]
 
 
 def need_offsets(*times: datetime | None) -> None:

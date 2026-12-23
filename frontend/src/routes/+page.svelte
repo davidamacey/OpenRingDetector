@@ -1,7 +1,10 @@
 <script lang="ts">
   import { api, unwrap } from '#lib/api/client.js';
+  import DaySummary from '#lib/components/DaySummary.svelte';
   import EventCard from '#lib/components/EventCard.svelte';
   import CameraTile from '#lib/components/overview/CameraTile.svelte';
+  import HouseState from '#lib/components/overview/HouseState.svelte';
+  import LastStay from '#lib/components/overview/LastStay.svelte';
   import TodayCard from '#lib/components/overview/TodayCard.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -9,6 +12,7 @@
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
   import VisitActions from '#lib/components/VisitActions.svelte';
+  import { dayHref } from '#lib/events.js';
   import { money, span } from '#lib/format.js';
   import { loadKnownLately, loadToday } from '#lib/overviewData.js';
   import { Resource } from '#lib/resource.svelte.js';
@@ -86,6 +90,25 @@
 
       <!-- One column beside the camera on a wide screen; its cards join the grid below that. -->
       <div class="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-4">
+        {#if view.summary}
+          <!-- First on a phone, where the morning alert opens this page. -->
+          <section
+            class="surface order-1 grid gap-2 p-4 md:order-first md:col-span-2 lg:order-none"
+            aria-labelledby="told"
+          >
+            <h2 id="told" class="text-title font-semibold">
+              {house.clock.day(view.summary.starts_at)}
+            </h2>
+            <DaySummary summary={view.summary} />
+            <a
+              href={dayHref(view.summary.day)}
+              class="flex w-fit items-center gap-0.5 text-body text-accent-text hover:underline max-md:min-h-11 pointer-coarse:min-h-11"
+            >
+              See the clips <Icon name="chevron-right" size={14} />
+            </a>
+          </section>
+        {/if}
+
         <section
           class="surface order-1 p-4 md:order-none {view.here_now.length
             ? 'border-success-line'
@@ -93,6 +116,7 @@
           aria-labelledby="here"
         >
           <h2 id="here" class="mb-2 text-title font-semibold">At the house now</h2>
+          <HouseState house={view.house} onchange={overview.load} />
           {#each view.here_now as visit (visit.uuid)}
             <div class="flex flex-wrap items-center gap-2 border-b border-line py-2">
               <span class="size-2 rounded-full bg-success" aria-hidden="true"></span>
@@ -112,6 +136,8 @@
               Nobody you named is here. A visit starts when one of them arrives.
             </p>
           {/each}
+
+          <LastStay />
 
           <h3 class="mt-3 mb-1 text-meta font-medium text-fg-2">Known lately</h3>
           {#if lately.data?.length}

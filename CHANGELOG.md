@@ -6,6 +6,48 @@ versions below 3.0.0, the date is when the version first appeared in `pyproject.
 
 ## [Unreleased]
 
+### Added
+
+- A daily brief: each day and each visit told, facts by code and a few sentences by the vision model
+  from the clips' descriptions. `DIGEST_HOUR` now sends yesterday's (`GET /api/summaries`), shown on
+  Overview, Timeline and Visits and read by the Open WebUI tool.
+- A button on Setup that describes the clips of the last 14 days, and a Setup line that says when the
+  vision model is not answering. A clip is given up after 3 bad answers, and an accident found within
+  48 hours is still told.
+- Alert titles that say who or what and where, text that says what was seen, and the description
+  replacing the alert once it is written.
+- "Mark paid" and "Snooze 1 h" buttons in ntfy alerts: signed, expiring and good for one use
+  (`/api/actions`, migration 0110).
+- Health alerts: no events for `QUIET_ALERT_DAYS`, a low camera battery, and clips that do not
+  download.
+- People with an owner or viewer role and their own token, managed on Setup. Each chooses which kinds of
+  alert they get, on their own ntfy topic or by email (`/api/users`, migration 0113).
+- House state: Empty, Guests or Owner, set on the Overview (`PUT /api/house`), by an unknown car parked
+  for over an hour, or by a booking calendar (`ICAL_URL`); the Open WebUI tool says it (migration 0111).
+- Pay log: arrival and departure pictures on the Visits page, and a CSV download (`/api/visits.csv`).
+- A review queue on Known: "Is this the housekeeper?" for the vehicle matches the monitor is not sure
+  of, answered on the page (`GET /api/review`).
+- Ignore and parking areas drawn on each camera's picture on Setup. What stands in an ignore area is
+  dropped before matching and alerts; once a camera has a parking area, only a vehicle parked in one
+  starts or keeps a visit or makes the house Guests (`/api/cameras/{uuid}/zones`, migration 0114).
+- Name a vehicle from a box drawn on a clip, also one that detection missed
+  (`POST /api/subjects/{uuid}/examples/box`).
+- A Wildlife and snow page under Activity: wild animals by month with their best pictures, whose
+  clips are kept for good, and one picture each morning while snow is on the ground
+  (`/api/wildlife`, `/api/snow`, `SNOW_PICTURE_HOUR`, migration 0112).
+- A light theme that follows the device, and a System, Light or Dark choice in the About dialog.
+- An end-of-stay report for each stay of guests or the owner: dates, who came, wildlife, incidents and
+  the turnover clean with whether it is paid. It is one alert of its own kind (`STAY_REPORT_HOURS`),
+  listed under Visits, Stays (`GET /api/stays`, migration 0115).
+- Open WebUI tool 2.0: `who_is_there`, `pay_log`, `read_stays`, `wildlife_log` and `snow_report`.
+
+### Changed
+
+- Matches read "sure", "likely" or "maybe" instead of a percentage, and outside the settings a
+  description says where its model runs, not the model's name.
+- The timeline calls a folded run "quiet clips", new clip cards fade in, and a camera picture taken
+  from a clip says how old it is. On a phone the keep and download buttons sit under the picture.
+
 ## [3.0.0] - 2026-12-23
 
 Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md).

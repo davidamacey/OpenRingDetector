@@ -1,6 +1,7 @@
 <!-- One unnamed thing in a picture: what it is, naming it, and where else it was seen. -->
 <script lang="ts">
   import { api, media, unwrap, type Detection, type Similar } from '#lib/api/client.js';
+  import { likelihood } from '#lib/known.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
   import { teach } from '#lib/teach.js';
@@ -56,10 +57,10 @@
       class="h-24 max-w-40 min-w-16 rounded-control bg-surface-2 object-contain"
     />
     <div class="min-w-0 flex-1">
-      <h2 class="text-title font-semibold" title="{Math.round(detection.score * 100)}% sure">
-        {what}
-      </h2>
-      {#if detection.teachable}<p class="text-meta text-fg-2">Not named yet</p>{/if}
+      <h2 class="text-title font-semibold">{what}</h2>
+      <p class="text-meta text-fg-2">
+        {likelihood(detection.score)}{detection.teachable ? ', not named yet' : ''}
+      </p>
       {#if detection.plate}
         <p class="text-meta text-fg-2">Plate <span class="font-mono">{detection.plate}</span></p>
       {/if}
@@ -108,10 +109,10 @@
   />
 {/if}
 {#if similar}
-  <Modal title="Seen before" side onclose={() => (similar = undefined)}>
+  <Modal title="Seen before, most alike first" side onclose={() => (similar = undefined)}>
     <div class="grid gap-3">
       {#each similar as hit (hit.detection_uuid)}
-        <EventCard event={hit.event} withDay note="{Math.round(hit.similarity * 100)}% alike" />
+        <EventCard event={hit.event} withDay />
       {:else}
         <EmptyState icon="scan-search" title="Nothing like it in the other clips" />
       {/each}

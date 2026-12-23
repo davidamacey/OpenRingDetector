@@ -11,6 +11,7 @@ Self-hosted monitoring for Ring cameras: Ring records the clips, this app analys
 - **Known visitors.** Name the housekeeper's car (or a person) once. You are told when they arrive and leave, and a pay log shows which visits are still to pay.
 - **Wildlife, snow and more.** A bear, snow on the ground, the doorbell, or anything you describe in words.
 - **Video timeline.** Search every clip, and see each day or week at a glance on the Activity page.
+- **Daily brief.** Each morning, yesterday on your phone: what was seen, who came and what to pay; with a vision model, in a few sentences.
 - **Accidents and descriptions (optional).** A vision model of your choice: your own server, Claude or OpenAI. With Claude or OpenAI, [pictures of the clip leave your home](docs-site/docs/guides/descriptions.md#what-leaves-your-home).
 - **Open WebUI tool (optional).** Ask "did the housekeeper come this week?".
 

@@ -20,8 +20,10 @@ from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, text_encoder
 from ring_detector.config import Settings, get_settings
 from ring_detector.db import events as ev
-from ring_detector.db.models import Event, Subject, Visit
+from ring_detector.db.models import Event, Stay, Subject, Visit
 from ring_detector.db.session import session_scope
+from ring_detector.services import house, summarize
+from ring_detector.services.pipeline import Pipeline
 from ring_detector.services.storage import Archive
 from tests.db.conftest import Words, clip, thing, vehicle
 
@@ -74,6 +76,13 @@ def day(happen: Happen) -> dict[str, str]:
         return {"bear": str(bear.uuid)}
 
 
+def test_status_says_who_has_the_house(tool: Any, day: dict[str, str], config: Settings) -> None:
+    with session_scope() as db:
+        house.set_by_hand(db, config, "guests", datetime.now(UTC), lambda *_: None)
+    text = asyncio.run(tool.house_status())
+    assert "Guests are at the house (set by hand, since " in text
+
+
 def test_status(tool: Any, day: dict[str, str]) -> None:
     said: list[dict[str, Any]] = []
 
@@ -82,6 +91,7 @@ def test_status(tool: Any, day: dict[str, str]) -> None:
 
     text = asyncio.run(tool.house_status(__event_emitter__=emit))
     assert "There now: nobody known" in text
+    assert "The house is empty." in text
     assert "Not paid yet: Housekeeper" in text
     assert f"http://ring.test/events/{day['bear']}" in text
     assert "[Click]" not in text
@@ -294,3 +304,31 @@ def test_an_event_without_a_link_is_not_cited(
     answers(tool, monkeypatch, lambda page: page["items"][0].update(url=""))
     text, sent = cited(tool.find_events)
     assert len(sent) == text.count("[Open]") - 1
+
+
+def test_who_is_there_and_the_pay_log(tool: Any, day: dict[str, str]) -> None:
+    text = asyncio.run(tool.who_is_there())
+    assert text.startswith("Not as far as the camera knows. The house is empty.")
+    assert "Last motion: " in text
+    assert "\n" not in text
+    owed = asyncio.run(tool.pay_log())
+    assert "Still to pay: $150.00 for 1 visit." in owed
+    assert "Housekeeper" in owed
+    assert "Known: Housekeeper" in asyncio.run(tool.pay_log("plumber"))
+
+
+def test_the_logs_of_stays_wildlife_and_snow(
+    tool: Any, day: dict[str, str], config: Settings, pipeline: Pipeline
+) -> None:
+    assert "No stay has ended yet." in asyncio.run(tool.read_stays())
+    with session_scope() as db:
+        start = datetime.now(UTC) - timedelta(days=2)
+        stay = Stay(state="guests", source="ical", starts_at=start, ends_at=datetime.now(UTC))
+        db.add(stay)
+        db.flush()
+        pipeline.stay_ended(db, stay)
+    with session_scope() as db:
+        summarize.prepare(db, config, datetime.now(UTC))
+    assert "Guests from " in asyncio.run(tool.read_stays())
+    assert "bear in 1 clip" in asyncio.run(tool.wildlife_log())
+    assert "snow" in asyncio.run(tool.snow_report()).lower()

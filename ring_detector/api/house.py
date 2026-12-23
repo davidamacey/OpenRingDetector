@@ -4,21 +4,24 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator
+from dataclasses import asdict
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db, Files, found, need_offsets
-from ring_detector.db import activity, alerts, people
+from ring_detector.config import Settings
+from ring_detector.db import activity, alerts, people, summaries
 from ring_detector.db import events as ev
-from ring_detector.db.models import Subject
-from ring_detector.services import subjects, teach, visit_edits
+from ring_detector.db.models import Stay, Subject
+from ring_detector.services import house, paylog, stay_report, subjects, teach, visit_edits
 from ring_detector.services.days import day_bounds, day_start, now, week_start
+from ring_detector.services.pipeline import Pipeline
 
 router = APIRouter()
 
@@ -36,7 +39,10 @@ def overview(db: Db, settings: Config) -> schemas.Overview:
     today = at.astimezone(settings.tz).date()
     since, until = day_bounds(today, settings.tz)
     week = day_start(week_start(today), settings.tz)
+    told = summaries.latest_day(db)
     return schemas.Overview(
+        summary=present.summary(told) if told else None,
+        house=_house(db, settings),
         cameras=[present.overview_camera(c, pictures.get(c.id)) for c in ev.cameras(db)],
         here_now=[present.visit(v) for v in people.open_visits(db)],
         to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],
@@ -58,6 +64,34 @@ def overview(db: Db, settings: Config) -> schemas.Overview:
         ],
         last_event_at=latest[0].occurred_at if latest else None,
     )
+
+
+@router.put("/house", tags=["house"])
+def set_house(edit: schemas.HouseEdit, db: Db, settings: Config, files: Files) -> schemas.HouseOut:
+    """Says who has the house. A state holds until a booking begins or ends."""
+    ended = Pipeline(settings, files).stay_ended
+    house.set_by_hand(db, settings, edit.state, now(), ended)
+    return _house(db, settings)
+
+
+@router.get("/stays", tags=["house"])
+def list_stays(
+    db: Db, cursor: UUID | None = None, limit: Annotated[int, Query(ge=1, le=50)] = 10
+) -> schemas.StayReportPage:
+    """The end-of-stay reports, the last ended first."""
+    rows = summaries.stay_reports(db, cursor, limit + 1)
+    more = len(rows) > limit
+    rows = rows[:limit]
+    cleans = stay_report.turnovers(db, rows)
+    return schemas.StayReportPage(
+        items=[present.stay_report(r, cleans[r.id]) for r in rows],
+        next=cast("Stay", rows[-1].stay).uuid if more else None,
+    )
+
+
+def _house(db: Session, settings: Settings) -> schemas.HouseOut:
+    state = house.house_state(db, now())
+    return schemas.HouseOut(**asdict(state), calendar=settings.ical_url is not None)
 
 
 # --- Cameras ---
@@ -119,6 +153,29 @@ def list_visits(
     rows = rows[:limit]
     return schemas.VisitPage(
         items=[present.visit(v) for v in rows], next=rows[-1].uuid if more else None
+    )
+
+
+@router.get(
+    "/visits.csv",
+    tags=["visits"],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def export_visits(
+    settings: Config,
+    subject: UUID | None = None,
+    since: Annotated[datetime | None, Query(alias="from")] = None,
+    until: Annotated[datetime | None, Query(alias="to", description="Arrived before this")] = None,
+    unpaid: bool = False,
+) -> StreamingResponse:
+    """The pay log: the newest 5000 visits that match, newest first."""
+    need_offsets(since, until)
+    lines = paylog.export(settings.tz, subject=subject, since=since, until=until, unpaid=unpaid)
+    return StreamingResponse(
+        lines,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="pay-log.csv"'},
     )
 
 
@@ -235,6 +292,18 @@ def teach_subject(
     except teach.CannotTeach as err:
         raise HTTPException(409, str(err)) from err
     return schemas.TeachOut(matches=n)
+
+
+@router.get("/review", tags=["subjects"])
+def review_queue(
+    db: Db,
+    settings: Config,
+    cursor: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 5,
+) -> schemas.ReviewPage:
+    """Matches the monitor is not sure of, to answer with "teach". Newest clip first. A page can
+    be empty and still have a cursor."""
+    return schemas.ReviewPage.model_validate(teach.review(db, settings, cursor, limit))
 
 
 @router.get("/examples/{uuid}/crop", tags=["subjects"], response_class=Response, responses=JPEG)

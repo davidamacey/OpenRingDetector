@@ -30,6 +30,11 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 EMBED_DIM = 512
 COLOR_DIM = 48
 
+# The wild animals `vision.clip` names (pets and birds are not wildlife). The wildlife index holds
+# the events with one of them; queries use the same text, or the planner cannot match the index.
+WILD_LABELS = ("bear", "bobcat", "coyote", "deer", "fox", "raccoon", "skunk", "turkey")
+HAS_WILDLIFE = f"events.labels ?| ARRAY[{', '.join(repr(label) for label in WILD_LABELS)}]"
+
 
 class Base(DeclarativeBase):
     metadata = MetaData(
@@ -113,6 +118,13 @@ class Event(Row):
         Index("ix_events_footage", "occurred_at", postgresql_where=text("clip_path IS NOT NULL")),
         # The newest descriptions, and who wrote them.
         Index("ix_events_described", "id", postgresql_where=text("described_by IS NOT NULL")),
+        # The wildlife log and the clips it keeps.
+        Index(
+            "ix_events_wildlife",
+            text("occurred_at DESC"),
+            text("id DESC"),
+            postgresql_where=text(HAS_WILDLIFE),
+        ),
     )
 
     camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id"))
@@ -227,8 +239,26 @@ class Detection(Row):
     plate: Mapped[str | None]
     subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id", ondelete="SET NULL"))
     subject_score: Mapped[float | None]
+    # False: a vehicle that stood outside every parking area drawn when the clip was analysed.
+    counts_for_visits: Mapped[bool] = mapped_column(server_default="true")
 
     subject: Mapped[Subject | None] = relationship()
+
+
+class Zone(Row):
+    """An area the owner drew on a camera's picture."""
+
+    __tablename__ = "zones"
+    # zones.of_camera: WHERE camera_id = ? ORDER BY id.
+    __table_args__ = (
+        CheckConstraint("kind IN ('ignore', 'parking')", name="kind"),
+        Index("ix_zones_camera_id_id", "camera_id", "id"),
+    )
+
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"))
+    kind: Mapped[str]  # ignore | parking
+    # [[x, y], ...], fractions of the picture from its top left.
+    points: Mapped[list[list[float]]] = mapped_column(JSONB)
 
 
 class SubjectExample(Row):
@@ -297,17 +327,33 @@ class Visit(Row):
 
 
 class Summary(Row):
-    """A day at the house, or one visit, told in a few sentences."""
+    """A day at the house, one visit, or one stay, told in a few sentences."""
 
     __tablename__ = "summaries"
     __table_args__ = (
-        CheckConstraint("num_nonnulls(day, visit_id) = 1", name="day_or_visit"),
+        CheckConstraint("num_nonnulls(day, visit_id, stay_id) = 1", name="one_subject"),
         Index("ix_summaries_queue", "ends_at", postgresql_where=text("status = 'pending'")),
+        # The stay reports, and those still to be sent.
+        Index(
+            "ix_summaries_stays",
+            text("ends_at DESC"),
+            text("id DESC"),
+            postgresql_where=text("stay_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_summaries_unsent",
+            "ends_at",
+            "id",
+            postgresql_where=text("stay_id IS NOT NULL AND sent_at IS NULL"),
+        ),
     )
 
     day: Mapped[date | None] = mapped_column(unique=True)  # at the house
     visit_id: Mapped[int | None] = mapped_column(
         ForeignKey("visits.id", ondelete="CASCADE"), unique=True
+    )
+    stay_id: Mapped[int | None] = mapped_column(
+        ForeignKey("stays.id", ondelete="CASCADE"), unique=True
     )
     starts_at: Mapped[datetime]
     ends_at: Mapped[datetime] = mapped_column(index=True)  # not included
@@ -317,8 +363,10 @@ class Summary(Row):
     written_at: Mapped[datetime | None]
     status: Mapped[str] = mapped_column(server_default="pending")  # pending | done
     attempts: Mapped[int] = mapped_column(server_default="0")  # bad answers so far
+    sent_at: Mapped[datetime | None]  # a stay report: when its alert was queued
 
     visit: Mapped[Visit | None] = relationship(viewonly=True)
+    stay: Mapped[Stay | None] = relationship(viewonly=True)
 
 
 class Watch(Row):
@@ -338,6 +386,23 @@ class Watch(Row):
     enabled: Mapped[bool] = mapped_column(server_default="true")
     scene_on: Mapped[bool] = mapped_column(server_default="false")
     last_fired_at: Mapped[datetime | None]
+    snoozed_until: Mapped[datetime | None]  # its alerts are not sent until then
+
+
+class User(Row):
+    """A named person of the house: what they may do and which alerts they get."""
+
+    __tablename__ = "users"
+    __table_args__ = (CheckConstraint("role IN ('owner', 'viewer')", name="role"),)
+
+    name: Mapped[str] = mapped_column(unique=True)
+    role: Mapped[str] = mapped_column(server_default="viewer")  # owner | viewer
+    # scrypt of their token; the token itself is not kept.
+    token_salt: Mapped[bytes]
+    token_hash: Mapped[bytes]
+    kinds: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    ntfy_topic: Mapped[str] = mapped_column(server_default="")
+    email: Mapped[str] = mapped_column(server_default="")
 
 
 class Notification(Row):
@@ -347,7 +412,12 @@ class Notification(Row):
     __table_args__ = (
         UniqueConstraint("dedupe_key"),
         Index("ix_notifications_queue", "next_try_at", postgresql_where=text("status = 'pending'")),
+        # Removing a person removes their rows.
+        Index("ix_notifications_user_id", "user_id", postgresql_where=text("user_id IS NOT NULL")),
     )
+
+    # Whom it is for; null is the house channel of .env.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
 
     channel: Mapped[str]
     title: Mapped[str]
@@ -365,6 +435,64 @@ class Notification(Row):
     sent_at: Mapped[datetime | None]
     error: Mapped[str | None]
     replaces: Mapped[uuidlib.UUID | None]  # the notification this one updates
+    # What can be done from the alert, "paid:<visit uuid>"; signed only as it is sent.
+    buttons: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+
+    user: Mapped[User | None] = relationship()
+
+    @property
+    def person(self) -> str:
+        """Whose alert it is; empty for the house channel."""
+        return self.user.name if self.user else ""
+
+
+class ActionToken(Row):
+    """An alert's button that was used; its `uuid` is the id in the signed token."""
+
+    __tablename__ = "action_tokens"
+    __table_args__ = (Index("ix_action_tokens_expires_at", "expires_at"),)
+
+    expires_at: Mapped[datetime]
+
+
+class Stay(Row):
+    """A stretch of time in which the house was empty, or had guests or the owner. One row ends
+    where the next begins."""
+
+    __tablename__ = "stays"
+    __table_args__ = (
+        # One open row, enforced here and not in code.
+        Index(
+            "uq_stays_open",
+            "ends_at",
+            unique=True,
+            postgresql_where=text("ends_at IS NULL"),
+            postgresql_nulls_not_distinct=True,
+        ),
+        Index("ix_stays_starts_at_id", text("starts_at DESC"), text("id DESC")),
+        CheckConstraint("state IN ('empty', 'guests', 'owner')", name="state"),
+        CheckConstraint("source IN ('manual', 'car', 'ical', 'none')", name="source"),
+    )
+
+    state: Mapped[str]
+    source: Mapped[str]
+    ref: Mapped[str] = mapped_column(server_default="")  # which booking, or which car
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime | None]
+    expected_end: Mapped[datetime | None]  # a booking's check-out
+
+
+class SnowPicture(Row):
+    """The morning's picture while snow was on the ground. Retention leaves it."""
+
+    __tablename__ = "snow_pictures"
+
+    day: Mapped[date] = mapped_column(unique=True)  # at the house
+    taken_at: Mapped[datetime]
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id"))
+    path: Mapped[str]
+
+    camera: Mapped[Camera] = relationship()
 
 
 class WorkerState(Base):

@@ -8,6 +8,7 @@
   import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/state';
   import { api, unwrap, type CabinEvent, type Category } from '#lib/api/client.js';
+  import DaySummary from '#lib/components/DaySummary.svelte';
   import EventCard from '#lib/components/EventCard.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -20,6 +21,7 @@
   import { Pager } from '#lib/pager.svelte.js';
   import { Resource } from '#lib/resource.svelte.js';
   import { house } from '#lib/stores/clock.svelte.js';
+  import { loadSummaries } from '#lib/summaries.js';
 
   // The address holds the filters, so a view can be bookmarked, shared and gone back to.
   const params = $derived(page.url.searchParams);
@@ -108,6 +110,16 @@
       groups.at(-1)!.items.push(e);
     }
     return groups;
+  });
+
+  // Each day's summary, unless a filter shows only some of its clips. A string, so the server is
+  // asked again only when the loaded days change.
+  const toldDays = $derived(
+    words || category || starred || subject ? '' : days.map((d) => d.key).join()
+  );
+  const told = new Resource(() => loadSummaries(toldDays ? toldDays.split(',') : []));
+  $effect(() => {
+    if (toldDays) void told.load();
   });
 </script>
 
@@ -201,6 +213,7 @@
     </div>
   {:else}
     {#each days as group (group.key)}
+      {const summary = $derived(toldDays ? told.data?.get(group.key) : undefined)}
       <section class="mb-6 {list.busy ? 'opacity-60' : ''}" aria-labelledby="day-{group.key}">
         <div
           class="sticky top-0 z-10 -mx-1 mb-2 flex items-center justify-between gap-3 bg-surface-0/95 px-1 py-2"
@@ -213,6 +226,9 @@
             Open the day <Icon name="chevron-right" size={14} />
           </a>
         </div>
+        {#if summary}
+          <div class="mb-3 grid max-w-3xl gap-1"><DaySummary {summary} /></div>
+        {/if}
         <div class="card-grid">
           {#each foldQuiet(group.items, isQuiet) as row (row.kind === 'clip' ? row.event.uuid : `q-${row.events[0].uuid}`)}
             {#if row.kind === 'clip'}

@@ -152,17 +152,59 @@ def unnamed(
     return [(detection, event, at) for detection, event, at in rows]
 
 
-def frame_vehicles(db: Session, detection: Detection) -> list[Detection]:
-    """The other vehicles in the same picture."""
+def frame_vehicles(db: Session, frame_id: int) -> list[Detection]:
+    """The vehicles found in one picture."""
     return list(
         db.scalars(
-            select(Detection).where(
-                Detection.frame_id == detection.frame_id,
-                Detection.id != detection.id,
+            select(Detection).where(Detection.frame_id == frame_id, Detection.color.is_not(None))
+        )
+    )
+
+
+def vehicle_clips(
+    db: Session, since: datetime, after: UUID | None, limit: int
+) -> list[tuple[int, UUID, datetime]]:
+    """(key, uuid, time) of the clips with a vehicle in them, newest first, below `after`."""
+    seen = exists().where(Detection.event_id == Event.id, Detection.color.is_not(None))
+    query = select(Event.id, Event.uuid, Event.occurred_at).where(
+        Event.occurred_at >= since, seen.correlate(Event)
+    )
+    if after:
+        last = select(Event.occurred_at, Event.id).where(Event.uuid == after).subquery()
+        query = query.where(
+            tuple_(Event.occurred_at, Event.id)
+            < tuple_(
+                select(last.c.occurred_at).scalar_subquery(), select(last.c.id).scalar_subquery()
+            )
+        )
+    rows = db.execute(query.order_by(Event.occurred_at.desc(), Event.id.desc()).limit(limit))
+    return [(key, uuid, at) for key, uuid, at in rows]
+
+
+def clip_vehicles(db: Session, event_ids: list[int]) -> list[Detection]:
+    """The vehicles of these clips whose picture is still stored, in no order: there are few, and
+    sorting them would cost the index."""
+    return list(
+        db.scalars(
+            select(Detection)
+            .join(Frame, Frame.id == Detection.frame_id)
+            .where(
+                Detection.event_id.in_(event_ids),
                 Detection.color.is_not(None),
+                Frame.path.is_not(None),
             )
         )
     )
+
+
+def answered_clips(db: Session, event_ids: list[int]) -> set[tuple[int, int]]:
+    """(clip, subject) where the owner, or a teach, already said yes or no about a crop."""
+    rows = db.execute(
+        select(Detection.event_id, SubjectExample.subject_id)
+        .join(SubjectExample, SubjectExample.detection_uuid == Detection.uuid)
+        .where(Detection.event_id.in_(event_ids))
+    )
+    return {(event_id, subject_id) for event_id, subject_id in rows}
 
 
 def set_subjects(db: Session, changes: list[dict[str, object]]) -> None:
@@ -226,8 +268,13 @@ def has_payment(db: Session, visit: Visit, since: datetime, until: datetime) -> 
 
 
 def sightings(db: Session, subject_id: int, before: datetime) -> list[Sighting]:
-    """The clips before this time that show the subject, oldest first."""
-    shows = exists().where(Detection.event_id == Event.id, Detection.subject_id == subject_id)
+    """The clips before this time that show the subject, oldest first. A vehicle that was
+    outside every parking area then does not count."""
+    shows = exists().where(
+        Detection.event_id == Event.id,
+        Detection.subject_id == subject_id,
+        Detection.counts_for_visits,
+    )
     rows = db.execute(
         select(Event.occurred_at, Event.id, Event.camera_id)
         .where(Event.occurred_at < before, shows)
@@ -422,6 +469,20 @@ def visits_of_at(db: Session, subject_ids: list[int], at: datetime) -> list[Visi
             )
             .options(joinedload(Visit.subject))
             .order_by(Visit.arrived_at, Visit.id)
+        )
+    )
+
+
+def visits_begun_in(db: Session, event: Event) -> list[Visit]:
+    """The visits whose arrival this clip showed."""
+    shown = select(Detection.subject_id).where(Detection.event_id == event.id)
+    return list(
+        db.scalars(
+            select(Visit).where(
+                Visit.subject_id.in_(shown),
+                Visit.arrived_at == event.occurred_at,
+                Visit.arrival_event_id == event.id,
+            )
         )
     )
 

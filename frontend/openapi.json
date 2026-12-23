@@ -30,6 +30,7 @@
           "session"
         ],
         "summary": "Sign In",
+        "description": "Takes API_TOKEN or a person's own token.",
         "operationId": "sign_in",
         "requestBody": {
           "content": {
@@ -77,6 +78,68 @@
         }
       }
     },
+    "/api/actions": {
+      "post": {
+        "tags": [
+          "actions"
+        ],
+        "summary": "Act",
+        "description": "Marks a visit paid, or snoozes an alert for an hour, once per token.",
+        "operationId": "act",
+        "requestBody": {
+          "content": {
+            "text/plain": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a valid token, or an expired one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The visit or alert is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/overview": {
       "get": {
         "tags": [
@@ -110,6 +173,145 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/house": {
+      "put": {
+        "tags": [
+          "house"
+        ],
+        "summary": "Set House",
+        "description": "Says who has the house. A state holds until a booking begins or ends.",
+        "operationId": "set_house",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stays": {
+      "get": {
+        "tags": [
+          "house"
+        ],
+        "summary": "List Stays",
+        "description": "The end-of-stay reports, the last ended first.",
+        "operationId": "list_stays",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StayReportPage"
                 }
               }
             }
@@ -437,6 +639,115 @@
                   "$ref": "#/components/schemas/VisitPage"
                 }
               }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/visits.csv": {
+      "get": {
+        "tags": [
+          "visits"
+        ],
+        "summary": "Export Visits",
+        "description": "The pay log: the newest 5000 visits that match, newest first.",
+        "operationId": "export_visits",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Arrived before this",
+              "title": "To"
+            },
+            "description": "Arrived before this"
+          },
+          {
+            "name": "unpaid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unpaid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {}
             }
           },
           "422": {
@@ -1199,6 +1510,85 @@
         }
       }
     },
+    "/api/review": {
+      "get": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Review Queue",
+        "description": "Matches the monitor is not sure of, to answer with \"teach\". Newest clip first. A page can\nbe empty and still have a cursor.",
+        "operationId": "review_queue",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 5,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/examples/{uuid}/crop": {
       "get": {
         "tags": [
@@ -1678,6 +2068,76 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EventOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/events/describe": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Describe Older",
+        "description": "Describes the clips of the last days that have no description.",
+        "operationId": "describe_older",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeOlder"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescribeQueued"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No vision model is set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -2230,6 +2690,82 @@
         }
       }
     },
+    "/api/summaries": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "List Summaries",
+        "description": "The days of the span that were told, newest first.",
+        "operationId": "list_summaries",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Included",
+              "title": "To"
+            },
+            "description": "Included"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SummaryOut"
+                  },
+                  "title": "Response List Summaries"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/activity/days": {
       "get": {
         "tags": [
@@ -2291,6 +2827,221 @@
                   "title": "Response Activity Days"
                 }
               }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/wildlife": {
+      "get": {
+        "tags": [
+          "wildlife"
+        ],
+        "summary": "Wildlife Log",
+        "description": "Wild animals by month, each with the pictures of its best clips.",
+        "operationId": "wildlife_log",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^2\\d{3}-(0[1-9]|1[0-2])$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 12,
+              "minimum": 1,
+              "description": "Months in a page",
+              "default": 6,
+              "title": "Limit"
+            },
+            "description": "Months in a page"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WildlifePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/snow": {
+      "get": {
+        "tags": [
+          "wildlife"
+        ],
+        "summary": "Snow Report",
+        "description": "Whether there is snow on the ground, and the morning pictures of it.",
+        "operationId": "snow_report",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Before"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 62,
+              "minimum": 1,
+              "default": 14,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnowReport"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/snow/{uuid}/picture": {
+      "get": {
+        "tags": [
+          "wildlife"
+        ],
+        "summary": "Snow Picture",
+        "operationId": "snow_picture",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "image/jpeg": {}
             }
           },
           "422": {
@@ -3105,6 +3856,494 @@
         }
       }
     },
+    "/api/cameras/{uuid}/zones": {
+      "get": {
+        "tags": [
+          "cameras"
+        ],
+        "summary": "Get Zones",
+        "description": "The camera's ignore and parking areas, and the newest picture to draw them on.",
+        "operationId": "get_zones",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraZones"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "cameras"
+        ],
+        "summary": "Set Zones",
+        "description": "Replaces the camera's areas. Clips analysed from now on follow them.",
+        "operationId": "set_zones",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraZones"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/subjects/{uuid}/examples/box": {
+      "post": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Teach Box",
+        "description": "The box on this picture is around the subject, a vehicle, whether it was detected or not.",
+        "operationId": "teach_box",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoxTeachIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "List Users",
+        "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserOut"
+                  },
+                  "title": "Response List Users"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Add User",
+        "description": "The answer holds their token. It is not kept and cannot be shown again.",
+        "operationId": "add_user",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMadeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{uuid}": {
+      "put": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Edit User",
+        "operationId": "edit_user",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Delete User",
+        "operationId": "delete_user",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{uuid}/token": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "New User Token",
+        "description": "A new token for this person. The old one, and their sessions, stop working.",
+        "operationId": "new_user_token",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserMadeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -3133,6 +4372,23 @@
   },
   "components": {
     "schemas": {
+      "ActionOut": {
+        "properties": {
+          "done": {
+            "type": "string",
+            "enum": [
+              "paid",
+              "snooze"
+            ],
+            "title": "Done"
+          }
+        },
+        "type": "object",
+        "required": [
+          "done"
+        ],
+        "title": "ActionOut"
+      },
       "BacklogOut": {
         "properties": {
           "waiting": {
@@ -3176,6 +4432,31 @@
         ],
         "title": "BacklogOut",
         "description": "Old events read from Ring's history (`ringd history`), from the first that still waits."
+      },
+      "BoxTeachIn": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "t_s": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "T S",
+            "description": "Seconds in, of a stored picture"
+          },
+          "box": {
+            "$ref": "#/components/schemas/DrawnBox"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event",
+          "t_s",
+          "box"
+        ],
+        "title": "BoxTeachIn"
       },
       "CameraOut": {
         "properties": {
@@ -3298,6 +4579,34 @@
           "event"
         ],
         "title": "CameraPicture"
+      },
+      "CameraZones": {
+        "properties": {
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneOut"
+            },
+            "type": "array",
+            "title": "Zones"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraPicture"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest picture, to draw on"
+          }
+        },
+        "type": "object",
+        "required": [
+          "zones",
+          "picture"
+        ],
+        "title": "CameraZones"
       },
       "CheckOut": {
         "properties": {
@@ -3475,6 +4784,36 @@
         ],
         "title": "DayCount"
       },
+      "DescribeOlder": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "description": "How far back to look for clips"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days"
+        ],
+        "title": "DescribeOlder"
+      },
+      "DescribeQueued": {
+        "properties": {
+          "queued": {
+            "type": "integer",
+            "title": "Queued",
+            "description": "Clips now waiting for a description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queued"
+        ],
+        "title": "DescribeQueued"
+      },
       "DetectionOut": {
         "properties": {
           "uuid": {
@@ -3583,6 +4922,43 @@
           "teachable"
         ],
         "title": "DetectionOut"
+      },
+      "DrawnBox": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "w": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "W"
+          },
+          "h": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "H"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "DrawnBox",
+        "description": "A rectangle on a picture, as fractions of it."
       },
       "EventDetail": {
         "properties": {
@@ -4169,6 +5545,97 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HouseEdit": {
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "guests",
+                  "owner"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "auto"
+              }
+            ],
+            "title": "State",
+            "description": "auto: back to the calendar and the parked-car rule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "HouseEdit"
+      },
+      "HouseOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "guests",
+              "owner"
+            ],
+            "title": "State"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "car",
+              "ical",
+              "none"
+            ],
+            "title": "Source",
+            "description": "Set by hand, an unknown car parked over an hour, the calendar, or nothing"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until",
+            "description": "The booking's check-out"
+          },
+          "calendar": {
+            "type": "boolean",
+            "title": "Calendar",
+            "description": "A booking calendar is set up (ICAL_URL)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "source",
+          "since",
+          "until",
+          "calendar"
+        ],
+        "title": "HouseOut",
+        "description": "Who has the house."
+      },
       "KnownLately": {
         "properties": {
           "subject": {
@@ -4725,6 +6192,11 @@
             "type": "string",
             "title": "Channel"
           },
+          "person": {
+            "type": "string",
+            "title": "Person",
+            "description": "Whose alert; empty for the house channel"
+          },
           "title": {
             "type": "string",
             "title": "Title"
@@ -4771,6 +6243,7 @@
           "uuid",
           "created_at",
           "channel",
+          "person",
           "title",
           "body",
           "status",
@@ -4781,6 +6254,9 @@
       },
       "Overview": {
         "properties": {
+          "house": {
+            "$ref": "#/components/schemas/HouseOut"
+          },
           "cameras": {
             "items": {
               "$ref": "#/components/schemas/OverviewCamera"
@@ -4840,10 +6316,22 @@
               }
             ],
             "title": "Last Event At"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SummaryOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest finished day, told"
           }
         },
         "type": "object",
         "required": [
+          "house",
           "cameras",
           "here_now",
           "to_pay",
@@ -4851,7 +6339,8 @@
           "today",
           "notable",
           "scenes",
-          "last_event_at"
+          "last_event_at",
+          "summary"
         ],
         "title": "Overview",
         "description": "What is going on at the house now."
@@ -5099,7 +6588,7 @@
               }
             ],
             "title": "Written By",
-            "description": "Where the description was written, and by what"
+            "description": "Where the description was written"
           },
           "thresholds_then": {
             "type": "boolean",
@@ -5166,6 +6655,74 @@
           "provider"
         ],
         "title": "RecentDescriptionOut"
+      },
+      "ReviewItem": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid",
+            "description": "The crop's detection; teach it to the subject to answer"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "subject_uuid",
+          "subject",
+          "event",
+          "at"
+        ],
+        "title": "ReviewItem"
+      },
+      "ReviewPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Ask with this cursor for older questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "ReviewPage"
       },
       "RingSignInIn": {
         "properties": {
@@ -5270,12 +6827,35 @@
           "signed_in": {
             "type": "boolean",
             "title": "Signed In"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "viewer"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role",
+            "description": "Of whoever is signed in"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Of a person added on Setup, else empty"
           }
         },
         "type": "object",
         "required": [
           "required",
-          "signed_in"
+          "signed_in",
+          "role",
+          "name"
         ],
         "title": "SessionOut"
       },
@@ -5325,6 +6905,80 @@
           "event"
         ],
         "title": "SimilarOut"
+      },
+      "SnowPictureOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "camera": {
+            "type": "string",
+            "title": "Camera"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "day",
+          "at",
+          "camera"
+        ],
+        "title": "SnowPictureOut"
+      },
+      "SnowReport": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "The snow alert saw snow at its last look"
+          },
+          "line": {
+            "type": "string",
+            "title": "Line",
+            "description": "One sentence that says so"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SnowPictureOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "One picture a morning, newest first"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass as `before` for older mornings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on",
+          "line",
+          "items",
+          "next"
+        ],
+        "title": "SnowReport"
       },
       "StageOut": {
         "properties": {
@@ -5412,6 +7066,125 @@
           "ms"
         ],
         "title": "StageTimeOut"
+      },
+      "StayReportOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid",
+            "description": "The stay"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "guests",
+              "owner"
+            ],
+            "title": "State"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "facts": {
+            "type": "string",
+            "title": "Facts",
+            "description": "Dates, who came, wildlife and incidents, written by code; empty until written"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "Two sentences by the model; null without one"
+          },
+          "written_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written By",
+            "description": "The model"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "done"
+            ],
+            "title": "Status",
+            "description": "`pending`: the text is still to come"
+          },
+          "turnover": {
+            "items": {
+              "$ref": "#/components/schemas/VisitOut"
+            },
+            "type": "array",
+            "title": "Turnover",
+            "description": "The first visit after the stay of each one paid per visit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "state",
+          "starts_at",
+          "ends_at",
+          "facts",
+          "text",
+          "written_by",
+          "status",
+          "turnover"
+        ],
+        "title": "StayReportOut",
+        "description": "A stay of guests or the owner that is over."
+      },
+      "StayReportPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StayReportOut"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "The last ended first"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Ask with this cursor for older stays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "StayReportPage"
       },
       "SubjectDetail": {
         "properties": {
@@ -5793,6 +7566,76 @@
         ],
         "title": "SubjectStats"
       },
+      "SummaryOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "title": "Day"
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At",
+            "description": "Midnight at the house"
+          },
+          "facts": {
+            "type": "string",
+            "title": "Facts",
+            "description": "Counts, visits and alerts, written by code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "A few sentences by the model; null without one"
+          },
+          "written_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Written By",
+            "description": "The model"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "done"
+            ],
+            "title": "Status",
+            "description": "`pending`: the text is still to come"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "day",
+          "starts_at",
+          "facts",
+          "text",
+          "written_by",
+          "status"
+        ],
+        "title": "SummaryOut",
+        "description": "A day at the house, told."
+      },
       "SystemOut": {
         "properties": {
           "version": {
@@ -5857,6 +7700,26 @@
             "type": "string",
             "title": "Describer"
           },
+          "describer_state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ok",
+              "waiting"
+            ],
+            "title": "Describer State",
+            "description": "`waiting`: the model is not answering, and clips wait for it"
+          },
+          "describe_waiting": {
+            "type": "integer",
+            "title": "Describe Waiting",
+            "description": "Clips that wait for a description"
+          },
+          "undescribed": {
+            "type": "integer",
+            "title": "Undescribed",
+            "description": "Clips of the last 14 days without a description that can still get one"
+          },
           "timezone": {
             "type": "string",
             "title": "Timezone"
@@ -5879,6 +7742,9 @@
           "keep_routine_days",
           "keep_important_days",
           "describer",
+          "describer_state",
+          "describe_waiting",
+          "undescribed",
           "timezone",
           "public_url"
         ],
@@ -6035,6 +7901,141 @@
           "times_seen"
         ],
         "title": "UnnamedSighting"
+      },
+      "UserEdit": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "viewer"
+            ],
+            "title": "Role",
+            "default": "viewer"
+          },
+          "kinds": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "arrival",
+                "departure",
+                "payment",
+                "ding",
+                "incident",
+                "object",
+                "scene",
+                "trouble",
+                "digest",
+                "stay"
+              ]
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Kinds",
+            "default": []
+          },
+          "ntfy_topic": {
+            "type": "string",
+            "pattern": "^[-_A-Za-z0-9]{0,64}$",
+            "title": "Ntfy Topic",
+            "description": "Their own topic on the ntfy server",
+            "default": ""
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "pattern": "^$|^[^@\\s,;<>]+@[^@\\s,;<>]+$",
+            "title": "Email",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "UserEdit"
+      },
+      "UserMadeOut": {
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserOut"
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "description": "Their personal token, shown this once"
+          }
+        },
+        "type": "object",
+        "required": [
+          "user",
+          "token"
+        ],
+        "title": "UserMadeOut"
+      },
+      "UserOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "viewer"
+            ],
+            "title": "Role"
+          },
+          "kinds": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "arrival",
+                "departure",
+                "payment",
+                "ding",
+                "incident",
+                "object",
+                "scene",
+                "trouble",
+                "digest",
+                "stay"
+              ]
+            },
+            "type": "array",
+            "title": "Kinds"
+          },
+          "ntfy_topic": {
+            "type": "string",
+            "title": "Ntfy Topic"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "name",
+          "role",
+          "kinds",
+          "ntfy_topic",
+          "email"
+        ],
+        "title": "UserOut"
       },
       "ValidationError": {
         "properties": {
@@ -6283,6 +8284,18 @@
             "title": "Notes Preview",
             "description": "The first 80 characters of the notes"
           },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "What happened in the visit, by the model"
+          },
           "notes": {
             "type": "string",
             "title": "Notes"
@@ -6372,6 +8385,7 @@
           "arrival_event",
           "departure_event",
           "notes_preview",
+          "summary",
           "notes",
           "arrival_frame",
           "departure_frame",
@@ -6572,6 +8586,18 @@
             "type": "string",
             "title": "Notes Preview",
             "description": "The first 80 characters of the notes"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "What happened in the visit, by the model"
           }
         },
         "type": "object",
@@ -6593,7 +8619,8 @@
           "from_history",
           "arrival_event",
           "departure_event",
-          "notes_preview"
+          "notes_preview",
+          "summary"
         ],
         "title": "VisitOut"
       },
@@ -6940,6 +8967,240 @@
           "visits"
         ],
         "title": "WeekCount"
+      },
+      "WildlifeMonth": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "title": "Month",
+            "description": "YYYY-MM at the house"
+          },
+          "species": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeSpecies"
+            },
+            "type": "array",
+            "title": "Species",
+            "description": "Bears, then deer, then by clips"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "species"
+        ],
+        "title": "WildlifeMonth"
+      },
+      "WildlifePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeMonth"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Newest first"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass as `cursor` for older months"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "WildlifePage"
+      },
+      "WildlifeShot": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "score": {
+            "type": "number",
+            "title": "Score"
+          },
+          "frame": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame",
+            "description": "The best frame still stored; else use the poster"
+          },
+          "has_clip": {
+            "type": "boolean",
+            "title": "Has Clip"
+          },
+          "has_poster": {
+            "type": "boolean",
+            "title": "Has Poster"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event",
+          "at",
+          "score",
+          "frame",
+          "has_clip",
+          "has_poster"
+        ],
+        "title": "WildlifeShot"
+      },
+      "WildlifeSpecies": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "clips": {
+            "type": "integer",
+            "title": "Clips",
+            "description": "Clips of this month with this animal"
+          },
+          "best": {
+            "items": {
+              "$ref": "#/components/schemas/WildlifeShot"
+            },
+            "type": "array",
+            "title": "Best",
+            "description": "The best first; these clips are kept for good"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "clips",
+          "best"
+        ],
+        "title": "WildlifeSpecies"
+      },
+      "ZoneEdit": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ignore",
+              "parking"
+            ],
+            "title": "Kind",
+            "description": "`ignore`: what stands there is dropped. `parking`: if a camera has any, only vehicles standing in one count for visits"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "maximum": 1.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "number",
+                  "maximum": 1.0,
+                  "minimum": 0.0
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 3,
+            "title": "Points",
+            "description": "The area's corners in order, [x, y] each"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "points"
+        ],
+        "title": "ZoneEdit"
+      },
+      "ZoneOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ignore",
+              "parking"
+            ],
+            "title": "Kind"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "kind",
+          "points"
+        ],
+        "title": "ZoneOut"
+      },
+      "ZonesEdit": {
+        "properties": {
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneEdit"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Zones",
+            "description": "All of the camera's areas"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "zones"
+        ],
+        "title": "ZonesEdit"
       }
     }
   }
