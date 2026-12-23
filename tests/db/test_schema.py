@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from alembic.config import Config
@@ -297,6 +298,7 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         lambda db: activity.visits_by_day(db, "America/New_York", NOW - timedelta(days=9), NOW),
         "ix_visits_arrived_at_id",
     ),
+    "visits after one": (lambda db: people.visits(db, after=uuid4()), "ix_visits_arrived_at_id"),
     "alerts by key": (
         lambda db: alerts.by_keys(db, ["a", "b"], NOW),
         "uq_notifications_dedupe_key",

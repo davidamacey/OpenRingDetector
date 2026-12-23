@@ -2,23 +2,34 @@
 <script lang="ts">
   import { media, type Visit } from '#lib/api/client.js';
   import { house } from '#lib/stores/clock.svelte.js';
-  import { timesLine, visitState } from '#lib/visit.js';
+  import { departureClip, timesLine, visitState } from '#lib/visit.js';
   import Thumb from '../Thumb.svelte';
   import Icon from '../ui/Icon.svelte';
   import VisitActions from '../VisitActions.svelte';
 
   let { visit, onchange }: { visit: Visit; onchange: (visit: Visit) => void } = $props();
   const status = $derived(visitState(visit, house.clock));
+  const left = $derived(departureClip(visit));
 </script>
 
 <li
-  class="relative grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-3 p-3 hover:bg-surface-2/60 sm:grid-cols-[6rem_minmax(0,1fr)_auto_auto]"
+  class="relative grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-3 p-3 hover:bg-surface-2/60 sm:grid-cols-[12rem_minmax(0,1fr)_auto_auto]"
 >
-  <Thumb
-    src={visit.arrival_event ? media.poster(visit.arrival_event, 240) : undefined}
-    icon="film"
-    class="aspect-video rounded-control"
-  />
+  <!-- Arrival, then departure. -->
+  <div class="grid grid-cols-2 gap-1">
+    <Thumb
+      src={visit.arrival_event ? media.poster(visit.arrival_event, 240) : undefined}
+      alt="Arrival"
+      icon="film"
+      class="aspect-video rounded-control"
+    />
+    <Thumb
+      src={left ? media.poster(left, 240) : undefined}
+      alt="Departure"
+      icon={visit.departed_at ? 'video-off' : 'film'}
+      class="aspect-video rounded-control"
+    />
+  </div>
   <div class="min-w-0">
     <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-body font-medium">
       <a

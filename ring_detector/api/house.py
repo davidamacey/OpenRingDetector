@@ -9,7 +9,7 @@ from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from ring_detector.api import present, schemas
@@ -17,7 +17,7 @@ from ring_detector.api.deps import Config, Db, Files, found, need_offsets
 from ring_detector.db import activity, alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
-from ring_detector.services import subjects, teach, visit_edits
+from ring_detector.services import paylog, subjects, teach, visit_edits
 from ring_detector.services.days import day_bounds, day_start, now, week_start
 
 router = APIRouter()
@@ -119,6 +119,29 @@ def list_visits(
     rows = rows[:limit]
     return schemas.VisitPage(
         items=[present.visit(v) for v in rows], next=rows[-1].uuid if more else None
+    )
+
+
+@router.get(
+    "/visits.csv",
+    tags=["visits"],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+def export_visits(
+    settings: Config,
+    subject: UUID | None = None,
+    since: Annotated[datetime | None, Query(alias="from")] = None,
+    until: Annotated[datetime | None, Query(alias="to", description="Arrived before this")] = None,
+    unpaid: bool = False,
+) -> StreamingResponse:
+    """The pay log: the newest 5000 visits that match, newest first."""
+    need_offsets(since, until)
+    lines = paylog.export(settings.tz, subject=subject, since=since, until=until, unpaid=unpaid)
+    return StreamingResponse(
+        lines,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="pay-log.csv"'},
     )
 
 
