@@ -267,6 +267,19 @@ class TeachOut(BaseModel):
     matches: int = Field(description="Recent detections that are now this subject")
 
 
+class ReviewItem(Out):
+    uuid: UUID = Field(description="The crop's detection; teach it to the subject to answer")
+    subject_uuid: UUID
+    subject: str
+    event: UUID
+    at: datetime
+
+
+class ReviewPage(Out):
+    items: list[ReviewItem]
+    next: UUID | None = Field(description="Ask with this cursor for older questions")
+
+
 class VisitOut(Out):
     uuid: UUID
     subject: str

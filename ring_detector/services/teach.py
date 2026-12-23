@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Protocol
 from uuid import UUID
 
 import cv2
@@ -23,6 +25,7 @@ from ring_detector.vision.subjects import COSINE_ONLY_THRESHOLD, features, score
 RESCAN = 4000
 UNNAMED_SINCE = timedelta(days=30)
 UNNAMED_ROWS = 200  # crops read to find who was seen lately
+REVIEW_CLIPS = 100  # clips scored for one page of the review queue
 
 
 class CannotTeach(Exception):
@@ -190,3 +193,108 @@ def unnamed(db: Session, settings: Settings, kind: str) -> list[Unnamed]:
             like.events.add(event)
     # The rows came newest first, and the sort keeps that order among equals.
     return sorted((g for _, g in groups), key=lambda g: -len(g.events))
+
+
+@dataclass
+class Question:
+    """Is this crop the subject? `uuid` is the crop's detection."""
+
+    uuid: UUID
+    subject_uuid: UUID
+    subject: str
+    event: UUID
+    at: datetime
+
+
+@dataclass
+class Queue:
+    items: list[Question]
+    next: UUID | None  # the last clip looked at, when there are older ones
+
+
+class _Crop(Protocol):
+    event_id: int
+    subject_id: int | None
+    subject_score: float | None
+
+
+def uncertain(
+    clips: Sequence[int],
+    crops: Sequence[_Crop],
+    scores: Mapping[int, np.ndarray],
+    answered: set[tuple[int, int]],
+    threshold: float,
+    sure: float,
+    limit: int,
+) -> tuple[list[tuple[int, int]], int | None]:
+    """(subject, crop) to ask about, in the order of `clips`: a clip's best crop for a subject,
+    when it reaches the floor and not "sure". `scores` has one value per crop for each subject.
+
+    The second value is the clip to go on after, when `limit` stopped before the last one.
+    """
+    of_clip: dict[int, list[int]] = {}
+    for i, crop in enumerate(crops):
+        of_clip.setdefault(crop.event_id, []).append(i)
+    picks: list[tuple[int, int]] = []
+    for n, clip in enumerate(clips):
+        mine = of_clip.get(clip, [])
+        for subject, score in scores.items():
+            if not mine or (clip, subject) in answered:
+                continue
+            if any(
+                crops[i].subject_id == subject and (crops[i].subject_score or 0) >= sure
+                for i in mine
+            ):
+                continue
+            best = max(mine, key=lambda i: score[i])
+            other = crops[best].subject_id not in (None, subject)
+            if not threshold <= score[best] < sure or (
+                other and (crops[best].subject_score or 0) >= score[best]
+            ):
+                continue
+            picks.append((subject, best))
+        if len(picks) >= limit and n + 1 < len(clips):
+            return picks, clip
+    return picks, None
+
+
+def review(db: Session, settings: Settings, after: UUID | None, limit: int) -> Queue:
+    """Vehicle matches of the last 30 days between the floor and "sure", newest clip first.
+
+    One question per clip and subject; an answer is an example, so it is not asked again."""
+    matchers = people.load_known(db).vehicles
+    if not matchers:
+        return Queue([], None)
+    clips = people.vehicle_clips(db, now() - UNNAMED_SINCE, after, REVIEW_CLIPS + 1)
+    older = len(clips) > REVIEW_CLIPS
+    clips = clips[:REVIEW_CLIPS]
+    keys = [key for key, _, _ in clips]
+    crops = people.clip_vehicles(db, keys)
+    if not crops:
+        return Queue([], clips[-1][1] if older else None)
+    x = np.stack([features(np.asarray(d.embedding), np.asarray(d.color)) for d in crops])
+    plates = [d.plate for d in crops]
+    scores = {m.subject_id: score_with_plate(m, x, plates) for m in matchers}
+    picks, stopped = uncertain(
+        keys,
+        crops,
+        scores,
+        people.answered_clips(db, keys),
+        settings.vehicle_threshold,
+        settings.vehicle_sure,
+        limit,
+    )
+    seen = {key: (uuid, at) for key, uuid, at in clips}
+    known = {s.id: s for s in people.subjects(db)}
+    items = [
+        Question(
+            crops[i].uuid,
+            known[subject].uuid,
+            known[subject].name,
+            *seen[crops[i].event_id],
+        )
+        for subject, i in picks
+    ]
+    if stopped is not None:
+        return Queue(items, seen[stopped][0])
+    return Queue(items, clips[-1][1] if older else None)
