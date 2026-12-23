@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     history_minutes: int = 5
     clip_wait_minutes: int = 10
     snapshot_check_minutes: int = 15
+    # Old clips (`ringd history`): seconds between their calls to Ring.
+    backfill_gap_s: float = 3.0
 
     # Files
     archive_dir: Path = Path("archive")
