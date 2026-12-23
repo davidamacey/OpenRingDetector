@@ -126,7 +126,9 @@ def rescan(db: Session, settings: Settings, subject: Subject) -> int:
     changes: list[dict[str, object]] = []
     for i, d in enumerate(rows):
         is_subject = best.get(d.frame_id) == i
-        taken = d.subject_id not in (None, subject.id) and (d.subject_score or 0) >= scores[i]
+        taken = d.subject_id not in (None, subject.id) and (d.subject_score or 0) >= min(
+            scores[i], 1.0
+        )
         if is_subject and not taken:
             score = min(float(scores[i]), 1.0)
             changes.append({"id": d.id, "subject_id": subject.id, "subject_score": score})

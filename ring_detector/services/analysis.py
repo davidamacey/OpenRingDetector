@@ -195,6 +195,8 @@ class Analyzer:
         for car in cars:
             if car.subject_id not in sure:
                 car.subject_id = car.subject_score = None
+            else:
+                car.subject_score = min(car.subject_score or 0, 1.0)
 
 
 def assign_vehicle(cars: list[Found], matcher: sub.VehicleMatcher, threshold: float) -> None:
@@ -209,4 +211,4 @@ def assign_vehicle(cars: list[Found], matcher: sub.VehicleMatcher, threshold: fl
     best = int(scores.argmax())
     score = float(scores[best])
     if score >= threshold and score > (cars[best].subject_score or -1.0):
-        cars[best].subject_id, cars[best].subject_score = matcher.subject_id, min(score, 1.0)
+        cars[best].subject_id, cars[best].subject_score = matcher.subject_id, score
