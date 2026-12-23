@@ -15,7 +15,7 @@
 
 <a
   href="/events/{event.uuid}"
-  class="surface flex flex-col overflow-hidden hover:border-line-strong hover:bg-surface-2"
+  class="surface flex animate-[fade-in_200ms_ease-out] flex-col overflow-hidden hover:border-line-strong hover:bg-surface-2"
 >
   <div class="relative aspect-video bg-surface-2">
     <Thumb
