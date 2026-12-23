@@ -2,24 +2,31 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 import onnxruntime as ort
 
 from ring_detector.config import Settings
 
+log = logging.getLogger(__name__)
+
 
 class ModelMissing(Exception):
     """A model file is not on disk, or is not the expected one."""
 
 
-def open_model(settings: Settings, name: str) -> ort.InferenceSession:
+def open_model(settings: Settings, name: str, *, gpu: bool = True) -> ort.InferenceSession:
     path: Path = settings.models_dir / name
     if not path.is_file():
         raise ModelMissing(f"{path} is missing; run scripts/download_models.sh")
     options = ort.SessionOptions()
     options.intra_op_num_threads = settings.onnx_threads
     providers = ["CPUExecutionProvider"]
-    if settings.onnx_device == "cuda":
+    if gpu and settings.onnx_device == "cuda":
+        ort.preload_dlls(directory="")  # the CUDA libraries that pip installed
         providers.insert(0, "CUDAExecutionProvider")
-    return ort.InferenceSession(str(path), options, providers=providers)
+    session = ort.InferenceSession(str(path), options, providers=providers)
+    if session.get_providers()[0] != providers[0]:
+        log.warning("%s runs on the processor: the graphics card could not be used", name)
+    return session
