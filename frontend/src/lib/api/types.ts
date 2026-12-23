@@ -390,6 +390,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/detections/unnamed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Unnamed Sightings
+         * @description Vehicles or people seen lately that nobody has named, the most often seen first.
+         */
+        get: operations["unnamed_sightings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/detections/{uuid}/crop": {
         parameters: {
             query?: never;
@@ -1453,6 +1473,32 @@ export interface components {
              * @description Visits going on at some point of today
              */
             visits: components["schemas"]["VisitSpan"][];
+        };
+        /** UnnamedSighting */
+        UnnamedSighting: {
+            /**
+             * Detection
+             * Format: uuid
+             * @description Its newest crop
+             */
+            detection: string;
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Label */
+            label: string;
+            /**
+             * Times Seen
+             * @description Clips of the last 30 days with something that looks alike
+             */
+            times_seen: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -2814,6 +2860,40 @@ export interface operations {
                 };
                 content: {
                     "image/jpeg": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unnamed_sightings: {
+        parameters: {
+            query?: {
+                kind?: "vehicle" | "person";
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnnamedSighting"][];
                 };
             };
             /** @description Validation Error */

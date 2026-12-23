@@ -1959,6 +1959,86 @@
         }
       }
     },
+    "/api/detections/unnamed": {
+      "get": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Unnamed Sightings",
+        "description": "Vehicles or people seen lately that nobody has named, the most often seen first.",
+        "operationId": "unnamed_sightings",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "vehicle",
+                "person"
+              ],
+              "type": "string",
+              "default": "vehicle",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 50,
+              "minimum": 1,
+              "default": 12,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnnamedSighting"
+                  },
+                  "title": "Response Unnamed Sightings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/detections/{uuid}/crop": {
       "get": {
         "tags": [
@@ -4871,6 +4951,44 @@
           "visits"
         ],
         "title": "Today"
+      },
+      "UnnamedSighting": {
+        "properties": {
+          "detection": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Detection",
+            "description": "Its newest crop"
+          },
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "times_seen": {
+            "type": "integer",
+            "title": "Times Seen",
+            "description": "Clips of the last 30 days with something that looks alike"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detection",
+          "event",
+          "at",
+          "label",
+          "times_seen"
+        ],
+        "title": "UnnamedSighting"
       },
       "ValidationError": {
         "properties": {

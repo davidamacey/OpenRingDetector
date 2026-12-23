@@ -25,7 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, joinedload
 
-from ring_detector.db.models import Detection, Event, Subject, SubjectExample, Visit
+from ring_detector.db.models import Detection, Event, Frame, Subject, SubjectExample, Visit
 from ring_detector.services.analysis import Known, KnownPerson
 from ring_detector.services.visits import Sighting
 from ring_detector.vision.subjects import VehicleMatcher, features
@@ -129,6 +129,27 @@ def recent_faces(db: Session, limit: int) -> list[Detection]:
             .limit(limit)
         )
     )
+
+
+def unnamed(
+    db: Session, kind: str, since: datetime, limit: int
+) -> list[tuple[Detection, UUID, datetime]]:
+    """Vehicles, or faces, that are nobody known and still have their picture, newest first."""
+    seen = Detection.color if kind == "vehicle" else Detection.face
+    rows = db.execute(
+        select(Detection, Event.uuid, Event.occurred_at)
+        .join(Event, Event.id == Detection.event_id)
+        .join(Frame, Frame.id == Detection.frame_id)
+        .where(
+            Event.occurred_at >= since,
+            Detection.subject_id.is_(None),
+            seen.is_not(None),
+            Frame.path.is_not(None),
+        )
+        .order_by(Event.occurred_at.desc(), Event.id.desc())
+        .limit(limit)
+    )
+    return [(detection, event, at) for detection, event, at in rows]
 
 
 def frame_vehicles(db: Session, detection: Detection) -> list[Detection]:

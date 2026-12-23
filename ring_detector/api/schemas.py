@@ -136,6 +136,14 @@ class SimilarOut(BaseModel):
     event: EventOut
 
 
+class UnnamedSighting(BaseModel):
+    detection: UUID = Field(description="Its newest crop")
+    event: UUID
+    at: datetime
+    label: str
+    times_seen: int = Field(description="Clips of the last 30 days with something that looks alike")
+
+
 class SubjectOut(Out):
     uuid: UUID
     name: str

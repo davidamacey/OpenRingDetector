@@ -8,6 +8,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -919,3 +920,55 @@ def test_a_camera_says_when_a_picture_was_asked_for_and_motion_seen(client: Test
     assert asked["snapshot_requested_at"]
     assert datetime.fromisoformat(str(asked["last_motion_at"])) == NOON
     assert shown()["snapshot_requested_at"] == asked["snapshot_requested_at"]
+
+
+def box(db: Session, event: Event, **values: object) -> str:
+    """A detection nobody named in the event's picture."""
+    detection = Detection(
+        event_id=event.id,
+        frame_id=event.poster_frame_id,
+        score=0.9,
+        x=0.1,
+        y=0.1,
+        w=0.4,
+        h=0.4,
+        **values,
+    )
+    db.add(detection)
+    db.flush()
+    return str(detection.uuid)
+
+
+def test_vehicles_and_people_seen_lately_and_not_named(client: TestClient) -> None:
+    now = datetime.now(UTC)
+
+    def truck(db: Session, at: datetime, look: str, **values: object) -> str:
+        return box(
+            db,
+            record(db, at),
+            label="truck",
+            embedding=direction(look),
+            color=np.eye(48)[0],
+            **values,
+        )
+
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        truck(db, now - timedelta(days=3), "blue")
+        once = truck(db, now - timedelta(days=2), "red")
+        newest = truck(db, now - timedelta(days=1), "blue")
+        truck(db, now - timedelta(days=31), "old")
+        truck(db, now, "named", subject_id=her.id)
+        face = box(db, record(db, now), label="person", face=direction("face"))
+        box(db, record(db, now), label="dog", embedding=direction("dog"))
+
+    found = client.get("/api/detections/unnamed").json()
+    assert [(f["detection"], f["times_seen"]) for f in found] == [(newest, 2), (once, 1)]
+    assert found[0]["label"] == "truck"
+    assert client.get(f"/api/events/{found[0]['event']}").status_code == 200
+    assert datetime.fromisoformat(found[0]["at"]) == now - timedelta(days=1)
+    people_found = client.get("/api/detections/unnamed", params={"kind": "person"}).json()
+    assert [f["detection"] for f in people_found] == [face]
+    assert len(client.get("/api/detections/unnamed", params={"limit": 1}).json()) == 1
+    for params in ({"limit": 0}, {"limit": 51}, {"kind": "dog"}):
+        assert client.get("/api/detections/unnamed", params=params).status_code == 422

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import cv2
@@ -14,9 +14,8 @@ from fastapi.responses import FileResponse
 from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db, Files, Text, found, need_offsets
 from ring_detector.db import events as ev
-from ring_detector.services import describe
+from ring_detector.services import describe, teach
 from ring_detector.services.storage import Archive
-from ring_detector.services.teach import cut
 from ring_detector.vision.frames import encode_jpeg
 
 router = APIRouter(tags=["events"])
@@ -114,10 +113,30 @@ def frame(uuid: UUID, db: Db, files: Files, w: Width = None) -> Response:
     return _picture(files, found(ev.get_frame(db, uuid), "frame", uuid).path, w)
 
 
+@router.get("/detections/unnamed")
+def unnamed_sightings(
+    db: Db,
+    settings: Config,
+    kind: Literal["vehicle", "person"] = "vehicle",
+    limit: Annotated[int, Query(ge=1, le=50)] = 12,
+) -> list[schemas.UnnamedSighting]:
+    """Vehicles or people seen lately that nobody has named, the most often seen first."""
+    return [
+        schemas.UnnamedSighting(
+            detection=g.detection.uuid,
+            event=g.event,
+            at=g.at,
+            label=g.detection.label,
+            times_seen=len(g.events),
+        )
+        for g in teach.unnamed(db, settings, kind)[:limit]
+    ]
+
+
 @router.get("/detections/{uuid}/crop", response_class=Response, responses=JPEG)
 def crop(uuid: UUID, db: Db, files: Files) -> Response:
     detection, frame = found(ev.get_detection(db, uuid), "detection", uuid)
-    image = cut(files, detection, frame)
+    image = teach.cut(files, detection, frame)
     if image is None:
         raise HTTPException(404, "The picture is no longer stored")
     return Response(encode_jpeg(image, 85, 480), media_type="image/jpeg", headers=CACHE)

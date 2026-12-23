@@ -217,6 +217,10 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         lambda db: people.visits_by_subject(db, NOW - timedelta(days=7)),
         "ix_visits_arrived_at_id",
     ),
+    "not named lately": (
+        lambda db: people.unnamed(db, "vehicle", NOW - timedelta(days=30), 200),
+        "ix_events_occurred_at_id",
+    ),
     "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),
     "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),
     "clips of a subject": (
