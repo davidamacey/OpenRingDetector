@@ -115,6 +115,7 @@ def next_to_describe(db: Session, now: datetime) -> Event | None:
         .where(Event.describe_status == "pending", Event.next_try_at <= now)
         .order_by(Event.id.desc())
         .limit(1)
+        .with_for_update(skip_locked=True, of=Event)
         .options(selectinload(Event.frames), selectinload(Event.camera))
     )
     if event:

@@ -537,3 +537,17 @@ def test_a_clip_the_vision_model_cannot_read_is_given_up(
         clock.forward(hours=5)
         worker._describe()
     assert _described()[0] == "failed"
+
+
+def test_two_workers_do_not_describe_the_same_clip(
+    worker: Worker, happen: Callable[..., Event]
+) -> None:
+    with session_scope() as db:
+        for minutes in (10, 20):
+            happen(db, minutes, clip([thing("person")])).describe_status = "pending"
+    with session_scope() as first, session_scope() as second:
+        taken = ev.next_to_describe(first, datetime.now(UTC) + timedelta(minutes=1))
+        other = ev.next_to_describe(second, datetime.now(UTC) + timedelta(minutes=1))
+        assert taken
+        assert other
+        assert taken.id != other.id
