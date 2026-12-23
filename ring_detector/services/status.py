@@ -26,6 +26,7 @@ class Check:
     help: str = ""
 
 
+EXAMPLE_TOPIC = "ring_cam"  # what the first versions came with
 RING: dict[str, tuple[State, str]] = {
     "listening": ("ok", "Signed in, receiving events as they happen"),
     "polling": ("ok", "Signed in. Push is down, so events arrive a few minutes late"),
@@ -89,7 +90,15 @@ def _notifications(settings: Settings) -> Check:
             "Alerts to your phone",
             "todo",
             "No channel is set, so nothing can reach you",
-            "Set NTFY_URL or SMTP_HOST and EMAIL_TO in .env",
+            "Set NTFY_TOPIC, or SMTP_HOST and EMAIL_TO, in .env",
+        )
+    if settings.ntfy_url.rstrip("/").endswith("/" + EXAMPLE_TOPIC):
+        return Check(
+            "notifications",
+            "Alerts to your phone",
+            "todo",
+            f"The ntfy topic is {EXAMPLE_TOPIC}, which anyone can guess and then read your alerts",
+            "Set NTFY_TOPIC in .env to a name of your own: openssl rand -hex 8",
         )
     return Check("notifications", "Alerts to your phone", "ok", "By " + " and ".join(found))
 

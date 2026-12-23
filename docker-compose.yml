@@ -15,7 +15,7 @@ x-app: &app
     MODELS_DIR: /data/models
     RING_TOKEN_PATH: /data/tokens/token.cache
     RING_FCM_CREDENTIALS_PATH: /data/tokens/fcm_credentials.json
-    NTFY_URL: ${NTFY_PUBLISH_URL:-http://ntfy/${NTFY_TOPIC:-ring_cam}}
+    NTFY_URL: ${NTFY_PUBLISH_URL:-${NTFY_TOPIC:+http://ntfy/${NTFY_TOPIC}}}
     HOME: /home/ring
   # So that VLM_URL can name a model server on this machine.
   extra_hosts: ["host.docker.internal:host-gateway"]
