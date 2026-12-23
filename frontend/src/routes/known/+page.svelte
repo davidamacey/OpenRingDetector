@@ -2,6 +2,7 @@
   import { api, media, unwrap, type Example, type Subject } from '#lib/api/client.js';
   import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
   import Modal from '#lib/components/Modal.svelte';
+  import SubjectCard from '#lib/components/SubjectCard.svelte';
   import SubjectForm from '#lib/components/SubjectForm.svelte';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
@@ -9,9 +10,7 @@
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Skeleton from '#lib/components/ui/Skeleton.svelte';
-  import { money } from '#lib/format.js';
   import { Resource } from '#lib/resource.svelte.js';
-  import { house } from '#lib/stores/clock.svelte.js';
   import { toast } from '#lib/stores/toast.svelte.js';
 
   const subjects = new Resource(() => unwrap(api.GET('/api/subjects')));
@@ -58,19 +57,23 @@
   }
 </script>
 
+{#snippet choose()}
+  <a class="btn btn-primary" href="/timeline?category=vehicle">
+    <Icon name="plus" size={14} /> Choose from a clip
+  </a>
+{/snippet}
+
 <PageShell title="Known vehicles and people">
   <PageHeader
     title="Known vehicles and people"
     description="To add one, open a clip it is in, select its box and name it. One example is enough to start; correct mistakes the same way."
   >
-    {#snippet actions()}
-      <a class="btn btn-primary" href="/timeline?category=vehicle">
-        <Icon name="plus" size={14} /> Choose from a clip
-      </a>
-    {/snippet}
+    {#snippet actions()}{#if subjects.data?.length}{@render choose()}{/if}{/snippet}
   </PageHeader>
 
-  {#if subjects.error}<ErrorState message={subjects.error} onretry={subjects.load} />{/if}
+  {#if subjects.error}
+    <div class="mb-4"><ErrorState message={subjects.error} onretry={subjects.load} /></div>
+  {/if}
   {#if !subjects.data}
     {#if !subjects.error}<Skeleton shape="cards" />{/if}
   {:else if !subjects.data.length}
@@ -78,59 +81,17 @@
       icon="car"
       title="Nobody yet"
       description="Name the housekeeper's car once and you are told every time it arrives and leaves."
+      action={choose}
     />
   {:else}
     <div class="card-grid">
       {#each subjects.data as subject (subject.uuid)}
-        <article class="surface flex flex-col gap-3 p-4">
-          <div class="flex items-start gap-3">
-            <span class="grid size-10 place-items-center rounded-control bg-surface-3 text-fg-2">
-              <Icon name={subject.kind === 'vehicle' ? 'car' : 'user'} size={20} />
-            </span>
-            <div class="min-w-0 flex-1">
-              <h2 class="text-title font-semibold break-words">{subject.name}</h2>
-              <p class="text-meta text-fg-2">
-                {subject.description || (subject.kind === 'vehicle' ? 'Vehicle' : 'Person')}
-              </p>
-            </div>
-            {#if subject.here_since}<span class="chip chip-success">There now</span>{/if}
-          </div>
-          <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-meta">
-            <dt class="text-fg-3">Last seen</dt>
-            <dd>{subject.last_seen_at ? house.clock.when(subject.last_seen_at) : 'never'}</dd>
-            <dt class="text-fg-3">Alerts</dt>
-            <dd>
-              {[subject.notify_arrival && 'arrival', subject.notify_departure && 'departure']
-                .filter(Boolean)
-                .join(' and ') || 'none'}
-            </dd>
-            {#if subject.pay_on_departure}
-              <dt class="text-fg-3">Pay</dt>
-              <dd>{money(subject.pay_amount) || 'yes'} after each visit</dd>
-            {/if}
-            {#if subject.plate}
-              <dt class="text-fg-3">Plate</dt>
-              <dd class="font-mono">{subject.plate}</dd>
-            {/if}
-          </dl>
-          <div class="mt-auto flex flex-wrap gap-2">
-            <button type="button" class="btn-sm" onclick={() => open(subject)}>
-              <Icon name="images" size={14} />
-              {subject.examples} example{subject.examples === 1 ? '' : 's'}
-            </button>
-            <button type="button" class="btn-sm" onclick={() => (editing = subject)}>
-              <Icon name="pencil" size={14} /> Edit
-            </button>
-            <button
-              type="button"
-              class="btn-sm btn-ghost btn-icon ml-auto"
-              aria-label="Delete {subject.name}"
-              onclick={() => (removing = subject)}
-            >
-              <Icon name="trash-2" size={14} />
-            </button>
-          </div>
-        </article>
+        <SubjectCard
+          {subject}
+          onexamples={() => open(subject)}
+          onedit={() => (editing = subject)}
+          onremove={() => (removing = subject)}
+        />
       {/each}
     </div>
   {/if}
@@ -165,13 +126,14 @@
         <h3 class="mt-3 mb-2 text-body font-medium">
           {positive ? 'This is it' : 'This is not'}
         </h3>
-        <ul class="grid grid-cols-3 gap-2">
+        <ul class="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {#each group as example (example.uuid)}
             <li class="relative">
               {#if example.has_crop}
                 <img
                   src={media.example(example.uuid)}
                   alt=""
+                  loading="lazy"
                   class="aspect-4/3 w-full rounded-control object-cover"
                 />
               {:else}
@@ -179,7 +141,7 @@
               {/if}
               {#if example.automatic}
                 <span class="absolute bottom-1 left-1 rounded-chip bg-black/70 px-1 text-caption">
-                  same picture
+                  Added for you
                 </span>
               {/if}
               <button
@@ -195,6 +157,11 @@
         </ul>
       {/if}
     {/each}
+    {#if examples.some((e) => e.automatic)}
+      <p class="mt-4 text-meta text-fg-2">
+        Added for you: the other vehicles or people in a picture you taught from.
+      </p>
+    {/if}
     <p class="mt-4 text-meta text-fg-2">
       Add an example at night as well: the camera has no colour then, so the car looks different.
     </p>
