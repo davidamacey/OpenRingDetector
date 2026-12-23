@@ -438,6 +438,21 @@ class ZonesEdit(BaseModel):
     )
 
 
+class DrawnBox(BaseModel):
+    """A rectangle on a picture, as fractions of it."""
+
+    x: Fraction
+    y: Fraction
+    w: Annotated[float, Field(gt=0, le=1)]
+    h: Annotated[float, Field(gt=0, le=1)]
+
+
+class BoxTeachIn(BaseModel):
+    event: UUID
+    t_s: Annotated[float, Field(ge=0)] = Field(description="Seconds in, of a stored picture")
+    box: DrawnBox
+
+
 class KnownLately(BaseModel):
     subject: str
     subject_uuid: UUID

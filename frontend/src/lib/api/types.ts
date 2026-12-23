@@ -710,6 +710,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subjects/{uuid}/examples/box": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Teach Box
+         * @description The box on this picture is around the subject, a vehicle, whether it was detected or not.
+         */
+        post: operations["teach_box"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -755,6 +775,20 @@ export interface components {
              * @description For the waiting ones, at the recent pace of old clips; null when none waits or the worker has not measured one
              */
             seconds_left: number | null;
+        };
+        /** BoxTeachIn */
+        BoxTeachIn: {
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * T S
+             * @description Seconds in, of a stored picture
+             */
+            t_s: number;
+            box: components["schemas"]["DrawnBox"];
         };
         /** CameraOut */
         CameraOut: {
@@ -914,6 +948,20 @@ export interface components {
             subject_score: number | null;
             /** Teachable */
             teachable: ("vehicle" | "person") | null;
+        };
+        /**
+         * DrawnBox
+         * @description A rectangle on a picture, as fractions of it.
+         */
+        DrawnBox: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** W */
+            w: number;
+            /** H */
+            h: number;
         };
         /** EventDetail */
         EventDetail: {
@@ -4075,6 +4123,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CameraZones"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    teach_box: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoxTeachIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeachOut"];
                 };
             };
             /** @description Validation Error */

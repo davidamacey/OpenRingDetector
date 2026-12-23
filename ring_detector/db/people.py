@@ -152,15 +152,11 @@ def unnamed(
     return [(detection, event, at) for detection, event, at in rows]
 
 
-def frame_vehicles(db: Session, detection: Detection) -> list[Detection]:
-    """The other vehicles in the same picture."""
+def frame_vehicles(db: Session, frame_id: int) -> list[Detection]:
+    """The vehicles found in one picture."""
     return list(
         db.scalars(
-            select(Detection).where(
-                Detection.frame_id == detection.frame_id,
-                Detection.id != detection.id,
-                Detection.color.is_not(None),
-            )
+            select(Detection).where(Detection.frame_id == frame_id, Detection.color.is_not(None))
         )
     )
 

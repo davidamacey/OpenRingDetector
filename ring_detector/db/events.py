@@ -407,6 +407,12 @@ def get_frame(db: Session, uuid: UUID) -> Frame | None:
     return db.scalar(select(Frame).where(Frame.uuid == uuid))
 
 
+def stored_frames(db: Session, event_id: int) -> list[Frame]:
+    """The clip's frames whose picture is still stored, in time order. A clip has a dozen."""
+    query = select(Frame).where(Frame.event_id == event_id, Frame.path.is_not(None))
+    return list(db.scalars(query.order_by(Frame.t_s)))
+
+
 def get_detection(db: Session, uuid: UUID) -> tuple[Detection, Frame] | None:
     row = db.execute(
         select(Detection, Frame)

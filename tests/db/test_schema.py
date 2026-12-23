@@ -236,6 +236,7 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         "ix_events_occurred_at_id",
     ),
     "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),
+    "pictures of a clip": (lambda db: ev.stored_frames(db, 1), "ix_frames_event_id"),
     "areas of a camera": (lambda db: zones.of_camera(db, 1), "ix_zones_camera_id"),
     "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),
     "clips of a subject": (
