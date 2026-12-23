@@ -15,7 +15,7 @@ from alembic import command
 from ring_detector.db import alerts, people, summaries
 from ring_detector.db import events as ev
 from ring_detector.db.migrate import migrate
-from ring_detector.db.models import Watch
+from ring_detector.db.models import Detection, Watch
 from ring_detector.db.session import get_engine, session_scope
 from tests.conftest import recreate_database
 
@@ -95,8 +95,8 @@ def test_a_v2_database_is_set_aside_with_its_rows(database: None) -> None:
         assert conn.scalar(text("SELECT count(*) FROM detections")) == 0
 
 
-def plan(run: Callable[..., object], *, forced: bool = True) -> str:
-    """The plan of the first query of a table that `run` sends.
+def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") -> str:
+    """The plan of the first query of a table that `run` sends, or of the first that has `match`.
 
     Forced: with sequential scans and sorts discouraged, as the tables here are nearly empty.
     """
@@ -116,7 +116,9 @@ def plan(run: Callable[..., object], *, forced: bool = True) -> str:
     finally:
         event.remove(engine, "before_cursor_execute", note)
     tables = ("events", "frames", "visits", "summaries", "notifications")
-    sql, args = next(s for s in seen if any(t in s[0] for t in tables))
+    sql, args = next(
+        s for s in seen if (match in s[0] if match else any(t in s[0] for t in tables))
+    )
     with engine.connect() as conn:
         if forced:
             conn.exec_driver_sql("SET enable_seqscan = off")
@@ -174,7 +176,26 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
             .order_by(ev.Frame.embedding.cosine_distance(direction("x")))
             .limit(9)
         ).all(),
-        "ix_frames_embedding",
+        "ix_frames_embedding_vchordrq",
+    ),
+}
+
+# Each nearest-neighbour query and the vchordrq index it must use.
+NEAREST: dict[str, tuple[Callable[..., object], str, str]] = {
+    "search by picture, frames": (
+        lambda db: ev.search(db, "x", direction("x"), ev.EventFilter(), 30, 0.5),
+        "frames.embedding <=>",
+        "ix_frames_embedding_vchordrq",
+    ),
+    "search by picture, crops": (
+        lambda db: ev.search(db, "x", direction("x"), ev.EventFilter(), 30, 0.5),
+        "detections.embedding <=>",
+        "ix_detections_embedding_vchordrq",
+    ),
+    "similar crops": (
+        lambda db: ev.similar(db, Detection(event_id=0, embedding=direction("x")), 12),
+        "detections.embedding <=>",
+        "ix_detections_embedding_vchordrq",
     ),
 }
 
@@ -184,6 +205,42 @@ def test_query_uses_its_index(database: None, name: str) -> None:
     run, index = QUERIES[name]
     shown = plan(run)
     assert re.search(index, shown), shown
+
+
+@pytest.mark.parametrize("name", NEAREST)
+def test_nearest_neighbour_query_uses_its_vchordrq_index(database: None, name: str) -> None:
+    run, match, index = NEAREST[name]
+    shown = plan(run, match=match)
+    assert re.search(rf"Index Scan using {index}\b", shown), shown
+
+
+def test_nearest_neighbours_use_vchordrq_at_a_years_size(database: None) -> None:
+    """A year of clips with their frames and crops, planned as the server would."""
+    with get_engine().begin() as conn:
+        conn.execute(text("SELECT setseed(0.42)"))
+        for sql in (
+            "INSERT INTO cameras (name) VALUES ('Porch')",
+            (
+                "INSERT INTO events (camera_id, kind, occurred_at, status)"
+                " SELECT c.id, 'motion', now() - n * interval '30 minutes', 'done'"
+                " FROM cameras c, generate_series(1, 20000) n"
+            ),
+            (
+                "INSERT INTO frames (event_id, t_s, width, height, embedding)"
+                " SELECT id, 0, 640, 360, (SELECT array_agg(random() - 0.5)"
+                " FROM generate_series(1, 512) WHERE id > 0)::vector FROM events"
+            ),
+            (
+                "INSERT INTO detections (event_id, frame_id, label, score, x, y, w, h, embedding)"
+                " SELECT event_id, id, 'car', 0.9, 0.1, 0.1, 0.4, 0.4, embedding FROM frames"
+            ),
+        ):
+            conn.execute(text(sql))
+    with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.execute(text("VACUUM ANALYZE events, frames, detections"))
+    for name, (run, match, index) in NEAREST.items():
+        shown = plan(run, match=match, forced=False)
+        assert re.search(rf"Index Scan using {index}\b", shown), (name, shown)
 
 
 def test_search_of_descriptions_uses_its_index_at_a_years_size(database: None) -> None:
