@@ -1,7 +1,7 @@
 """
 title: Ring Detector
-description: Ask who came to the house, when a regular visitor left, what animals passed and what the camera sees.
-version: 1.0.0
+description: Ask who is at the house, who came and was paid, how the last stay went, what animals passed and what the camera sees.
+version: 2.0.0
 """
 
 # An Open WebUI workspace tool:
@@ -12,6 +12,8 @@ import base64
 import html
 import re
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from functools import partial
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -28,6 +30,7 @@ SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "b
 PLURALS = {"person": "people", "bus": "buses", "fox": "foxes"}
 SAME = {"deer", "wildlife", "known", "quiet"}
 MAX_CITATIONS = 30
+PAY_LINES = 20
 # The frame cannot be measured from the chat, so the page reports its own height.
 PAGE = """<!doctype html>
 <meta charset="utf-8">
@@ -64,6 +67,29 @@ class Tools:
 
     def __init__(self):
         self.valves = self.Valves()
+
+    async def who_is_there(self, __event_emitter__=None) -> str:
+        """
+        Whether anyone is at the house right now, in one line: guests, the owner or nobody, who is
+        there by name, and the last motion. Use it for "is anyone there?".
+        """
+
+        async def work(api):
+            view = await api.json("/api/overview")
+            here = ", ".join(
+                f"{v['subject']} since {api.when(v['arrived_at'])}" for v in view["here_now"]
+            )
+            anyone = here or view["house"]["state"] != "empty"
+            last = view["last_event_at"]
+            said = [
+                "Yes." if anyone else "Not as far as the camera knows.",
+                _house(api, view["house"]),
+                f"Named there now: {here}." if here else "Nobody known by name is there.",
+                f"Last motion: {api.when(last)}." if last else "No motion is stored.",
+            ]
+            return " ".join(said)
+
+        return await self._run("Looking at the house", work, __event_emitter__)
 
     async def house_status(self, __event_emitter__=None) -> str:
         """
@@ -204,22 +230,8 @@ class Tools:
         async def work(api):
             back = min(max(int(days), 1), 365)
             start = datetime.now(UTC) - timedelta(days=back)
-            known = None  # the subjects asked for; None is everybody
-            if who.strip():
-                subjects = await api.json("/api/subjects")
-                matches = [s for s in subjects if who.strip().lower() in s["name"].lower()]
-                if not matches:
-                    names = ", ".join(s["name"] for s in subjects) or "nobody yet"
-                    return f'Nobody called "{_clean(who, 60)}" is known. Known: {names}.'
-                known = [s["uuid"] for s in matches[:5]]
-
-            async def read(params):
-                found = []
-                for subject in known or [None]:
-                    only = {"subject": subject} if subject else {}
-                    page = await api.json("/api/visits", params | only | {"limit": 100})
-                    found += page["items"]
-                return found
+            known = await _who(api, who)
+            read = partial(_visits, api, known)
 
             visits = await read({"from": start.isoformat(), "unpaid": unpaid_only})
             # What is owed or still there counts however long ago it began, as in house_status.
@@ -241,6 +253,91 @@ class Tools:
             return "\n".join(lines)
 
         return await self._run("Reading the visits", work, __event_emitter__)
+
+    async def pay_log(self, who: str = "", days: int = 90, __event_emitter__=None) -> str:
+        """
+        The pay log with totals: what is still to pay, however old, and what was paid. Use it for
+        "how much do I owe?" or "what did I pay the cleaner this month?".
+        :param who: Part of the name, for example "Sam". Empty means everybody.
+        :param days: How many days of paid visits to add up, 1 to 365.
+        """
+
+        async def work(api):
+            back = min(max(int(days), 1), 365)
+            start = datetime.now(UTC) - timedelta(days=back)
+            known = await _who(api, who)
+            owed = await _visits(api, known, {"unpaid": True})
+            paid = await _visits(api, known, {"paid": True, "from": start.isoformat()})
+            span = _count(back, "day")
+            if not owed and not paid:
+                return f"Nothing to pay, and nothing paid in the last {span}."
+            return "\n".join(
+                [
+                    *_total(api, "Still to pay", owed),
+                    *_total(api, f"Paid in the last {span}", paid),
+                ]
+            )
+
+        return await self._run("Reading the pay log", work, __event_emitter__)
+
+    async def read_stays(self, count: int = 3, __event_emitter__=None) -> str:
+        """
+        Who has the house now, and the end-of-stay reports of past stays, newest first: dates, who
+        came, wildlife, incidents, and the turnover clean with whether it is paid.
+        :param count: How many past stays, 1 to 12.
+        """
+
+        async def work(api):
+            house = _house(api, (await api.json("/api/overview"))["house"])
+            limit = min(max(int(count), 1), 12)
+            stays = (await api.json("/api/stays", {"limit": limit}))["items"]
+            if not stays:
+                return f"Now: {house} No stay has ended yet."
+            told = (_stay(api, s) for s in stays)
+            return "\n".join([f"Now: {house}", "Past stays, newest first:", *told])
+
+        return await self._run("Reading the stays", work, __event_emitter__)
+
+    async def wildlife_log(self, months: int = 3, __event_emitter__=None) -> str:
+        """
+        The wild animals seen, month by month, with the best clip of each. Use it for "any bears
+        this year?". Pass an id to show_event to see the picture.
+        :param months: How many months that had animals, 1 to 12.
+        """
+
+        async def work(api):
+            limit = min(max(int(months), 1), 12)
+            found = (await api.json("/api/wildlife", {"limit": limit}))["items"]
+            if not found:
+                return "No wild animal is in the log."
+            lines = []
+            for month in found:
+                name = date.fromisoformat(month["month"] + "-01").strftime("%B %Y")
+                seen = ", ".join(
+                    f"{s['label']} in {_count(s['clips'], 'clip')}" for s in month["species"]
+                )
+                lines.append(f"{name}: {seen}.")
+                lines += [_best(api, s) for s in month["species"] if s["best"]]
+            return "\n".join(lines)
+
+        return await self._run("Reading the wildlife log", work, __event_emitter__)
+
+    async def snow_report(self, __event_emitter__=None):
+        """
+        Whether there is snow on the ground, with the newest morning picture of it.
+        """
+
+        async def work(api):
+            report = await api.json("/api/snow", {"limit": 1})
+            if not report["items"]:
+                return report["line"]
+            newest = report["items"][0]
+            taken = api.when(newest["at"])
+            text = f"{report['line']} Newest snow picture: {newest['camera']}, {taken}."
+            picture = await api.picture(f"/api/snow/{newest['uuid']}/picture")
+            return (_embed(picture, newest["camera"], taken), text) if picture else text
+
+        return await self._run("Looking for snow", work, __event_emitter__)
 
     async def show_camera(self, camera: str = "", __event_emitter__=None):
         """
@@ -377,6 +474,49 @@ def _house(api, house):
     if house["until"]:
         facts.append(f"booked until {api.when(house['until'])}")
     return said + (f" ({', '.join(facts)})" if facts else "") + "."
+
+
+async def _who(api, who):
+    """The subjects with this in their name; None is everybody."""
+    if not who.strip():
+        return None
+    subjects = await api.json("/api/subjects")
+    matches = [s for s in subjects if who.strip().lower() in s["name"].lower()]
+    if not matches:
+        names = ", ".join(s["name"] for s in subjects) or "nobody yet"
+        raise _ToolError(f'Nobody called "{_clean(who, 60)}" is known. Known: {names}.')
+    return [s["uuid"] for s in matches[:5]]
+
+
+async def _visits(api, known, params):
+    found = []
+    for subject in known or [None]:
+        only = {"subject": subject} if subject else {}
+        page = await api.json("/api/visits", params | only | {"limit": 100})
+        found += page["items"]
+    return found
+
+
+def _total(api, title, visits):
+    amount = sum((Decimal(v["amount"]) for v in visits if v["amount"]), Decimal(0))
+    lines = [f"{title}: ${amount:,.2f} for {_count(len(visits), 'visit')}."]
+    lines += [f"- {_visit(api, v)}" for v in visits[:PAY_LINES]]
+    if len(visits) > PAY_LINES:
+        lines.append(f"The other visits are in the app: {api.web.rstrip('/')}/visits")
+    return lines
+
+
+def _stay(api, stay):
+    told = " ".join(_clean(part, 900) for part in (stay["text"], stay["facts"]) if part)
+    turnover = " ".join(_visit(api, v) for v in stay["turnover"])
+    return f"- {told} " + (f"Turnover: {turnover}" if turnover else "No paid visit after it.")
+
+
+def _best(api, species):
+    shot = species["best"][0]
+    url = f"{api.web.rstrip('/')}/events/{shot['event']}"
+    at = api.when(shot["at"])
+    return f"- Best {species['label']}: {at} [Open]({url}) (id {shot['event']})"
 
 
 def _clean(text, limit):
