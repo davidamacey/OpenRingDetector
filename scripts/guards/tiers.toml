@@ -35,3 +35,10 @@ runs = "npm test (in frontend/)"
 needs = []
 paths = ["frontend/src/**/*.test.ts"]
 markers = []
+
+[tier.release]
+description = "The release round and the fresh install it runs, on a pinned commit before a release"
+runs = "scripts/test/round.sh"
+needs = ["Docker, Trivy, npm and network access"]
+paths = ["scripts/test/**"]
+markers = []
