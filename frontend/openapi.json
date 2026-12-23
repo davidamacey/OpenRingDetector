@@ -189,6 +189,66 @@
         }
       }
     },
+    "/api/house": {
+      "put": {
+        "tags": [
+          "house"
+        ],
+        "summary": "Set House",
+        "description": "Says who has the house. A state holds until a booking begins or ends.",
+        "operationId": "set_house",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HouseEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/cameras": {
       "get": {
         "tags": [
@@ -499,6 +559,115 @@
                   "$ref": "#/components/schemas/VisitPage"
                 }
               }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/visits.csv": {
+      "get": {
+        "tags": [
+          "visits"
+        ],
+        "summary": "Export Visits",
+        "description": "The pay log: the newest 5000 visits that match, newest first.",
+        "operationId": "export_visits",
+        "parameters": [
+          {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Subject"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Arrived before this",
+              "title": "To"
+            },
+            "description": "Arrived before this"
+          },
+          {
+            "name": "unpaid",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Unpaid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {}
             }
           },
           "422": {
@@ -4424,6 +4593,97 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "HouseEdit": {
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "empty",
+                  "guests",
+                  "owner"
+                ]
+              },
+              {
+                "type": "string",
+                "const": "auto"
+              }
+            ],
+            "title": "State",
+            "description": "auto: back to the calendar and the parked-car rule"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "HouseEdit"
+      },
+      "HouseOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "guests",
+              "owner"
+            ],
+            "title": "State"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "car",
+              "ical",
+              "none"
+            ],
+            "title": "Source",
+            "description": "Set by hand, an unknown car parked over an hour, the calendar, or nothing"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Until",
+            "description": "The booking's check-out"
+          },
+          "calendar": {
+            "type": "boolean",
+            "title": "Calendar",
+            "description": "A booking calendar is set up (ICAL_URL)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "source",
+          "since",
+          "until",
+          "calendar"
+        ],
+        "title": "HouseOut",
+        "description": "Who has the house."
+      },
       "KnownLately": {
         "properties": {
           "subject": {
@@ -5036,6 +5296,9 @@
       },
       "Overview": {
         "properties": {
+          "house": {
+            "$ref": "#/components/schemas/HouseOut"
+          },
           "cameras": {
             "items": {
               "$ref": "#/components/schemas/OverviewCamera"
@@ -5110,6 +5373,7 @@
         },
         "type": "object",
         "required": [
+          "house",
           "cameras",
           "here_now",
           "to_pay",

@@ -26,6 +26,10 @@ docker compose run --rm worker visits --rebuild
 
 It is safe to run again. Recorded payments are kept.
 
+## Pay log
+
+The **Visits** page shows each visit with its arrival and departure pictures, its length and the day it was paid. **Download CSV** gives the same as a file for a spreadsheet: the newest 5000 visits, or only those still to pay when **To pay** is chosen. The API takes the same filters at `/api/visits.csv`, with `subject`, `from`, `to` and `unpaid`.
+
 ## Help it learn
 
 - **Add a night example.** The camera has no colour at night, so the car looks different. Open a night clip, select the car and press **This is Housekeeper**.

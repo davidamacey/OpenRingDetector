@@ -2,6 +2,7 @@
   import { api, unwrap, type Visit } from '#lib/api/client.js';
   import EmptyState from '#lib/components/ui/EmptyState.svelte';
   import ErrorState from '#lib/components/ui/ErrorState.svelte';
+  import Icon from '#lib/components/ui/Icon.svelte';
   import PageHeader from '#lib/components/ui/PageHeader.svelte';
   import PageShell from '#lib/components/ui/PageShell.svelte';
   import Segmented from '#lib/components/ui/Segmented.svelte';
@@ -47,6 +48,11 @@
         value={filter}
         onchange={(value) => (filter = value)}
       />
+      {#if items?.length}
+        <a class="btn" href="/api/visits.csv{filter ? '?unpaid=true' : ''}" download>
+          <Icon name="download" size={14} /> Download CSV
+        </a>
+      {/if}
     {/snippet}
   </PageHeader>
 

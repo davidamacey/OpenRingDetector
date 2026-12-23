@@ -38,6 +38,10 @@ export function visitState(v: Visit, clock: Clock, now = new Date()): VisitState
   };
 }
 
+/** The clip the visit was seen leaving in; a departure that was not seen has no picture. */
+export const departureClip = (v: Visit) =>
+  v.departure_reason === 'seen_leaving' ? v.departure_event : null;
+
 /** "Tue, Dec 22 · arrived 10:02 AM · left 1:40 PM · 3 h 38 min · Side" */
 export function timesLine(v: Visit, clock: Clock, now = new Date()): string {
   const parts = [clock.date(v.arrived_at, now)];

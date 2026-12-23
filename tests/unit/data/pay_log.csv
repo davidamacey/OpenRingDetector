@@ -1,0 +1,4 @@
+Visitor,Arrived,Left,Minutes,Amount,Status,Paid on,How it ended,Camera,Notes
+Housekeeper,2026-01-10 09:00,2026-01-10 12:30,210,150.00,paid,2026-01-12,seen leaving,Porch,"Left a key, took the bins out"
+Housekeeper,2026-01-03 09:15,2026-01-03 11:00,105,150.00,to pay,,not seen leaving,Porch,"'=HYPERLINK(""http://x.test"")"
+"'@Gardener, Jr.",2026-01-02 14:00,,,,still there,,,Side,

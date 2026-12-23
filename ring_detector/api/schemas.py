@@ -443,9 +443,31 @@ class Today(BaseModel):
     visits: list[VisitSpan] = Field(description="Visits going on at some point of today")
 
 
+HouseStateName = Literal["empty", "guests", "owner"]
+
+
+class HouseOut(BaseModel):
+    """Who has the house."""
+
+    state: HouseStateName
+    source: Literal["manual", "car", "ical", "none"] = Field(
+        description="Set by hand, an unknown car parked over an hour, the calendar, or nothing"
+    )
+    since: datetime | None
+    until: datetime | None = Field(description="The booking's check-out")
+    calendar: bool = Field(description="A booking calendar is set up (ICAL_URL)")
+
+
+class HouseEdit(BaseModel):
+    state: HouseStateName | Literal["auto"] = Field(
+        description="auto: back to the calendar and the parked-car rule"
+    )
+
+
 class Overview(BaseModel):
     """What is going on at the house now."""
 
+    house: HouseOut
     cameras: list[OverviewCamera]
     here_now: list[VisitOut]
     to_pay: list[VisitOut]

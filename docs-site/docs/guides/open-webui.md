@@ -8,7 +8,7 @@ A read-only tool lets a model in Open WebUI answer questions such as "was the ho
 
 | Function | Answers |
 | --- | --- |
-| `house_status` | The newest day told, who is there now, unpaid visits, snow, today's events. |
+| `house_status` | The newest day told, whether the house is empty or has guests or the owner, who is there now, unpaid visits, snow, today's events. |
 | `read_summaries` | What happened on each day, with a link to it. |
 | `find_events` | Clips by words, kind and period; pictures that only look like the words are listed apart. |
 | `show_event` | One clip, with its picture. |

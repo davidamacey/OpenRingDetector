@@ -43,6 +43,9 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
   (`/api/actions`, migration 0110).
 - Health alerts: no events for `QUIET_ALERT_DAYS`, a low camera battery, and clips that do not
   download.
+- House state: Empty, Guests or Owner, set on the Overview (`PUT /api/house`), by an unknown car parked
+  for over an hour, or by a booking calendar (`ICAL_URL`); the Open WebUI tool says it (migration 0111).
+- Pay log: arrival and departure pictures on the Visits page, and a CSV download (`/api/visits.csv`).
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool. Its pictures are shown to the person in the chat.
 - Sign-in token and read-only token.

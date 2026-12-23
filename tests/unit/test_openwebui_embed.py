@@ -114,6 +114,7 @@ OVERVIEW = {
     "last_event_at": None,
     "notable": [],
     "summary": SUMMARY,
+    "house": {"state": "guests", "source": "ical", "since": None, "until": None},
 }
 
 
@@ -124,6 +125,7 @@ def test_the_status_starts_with_the_newest_summary(
     text = asyncio.run(tool.house_status())
     assert text.splitlines()[0].startswith("Mon Jan 05 2026: A van came.")
     assert "evil.test" not in text
+    assert "Guests are at the house (the booking calendar)." in text
     assert "[Pay]" not in text
 
 

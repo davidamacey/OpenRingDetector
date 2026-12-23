@@ -57,6 +57,7 @@ class Worker(Housekeeping, Events, Outbox):
                 ("notifications", self._next_notification, 3),
                 ("snapshots", self._requested_snapshots, 3),
                 ("visits", self._check_visits, self._settings.snapshot_check_minutes * 60),
+                ("house", self._check_house, 300),
                 ("upkeep", self._upkeep, 300),
                 ("heartbeat", self._heartbeat, 20),
             ):

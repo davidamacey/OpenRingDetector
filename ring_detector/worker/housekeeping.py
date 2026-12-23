@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ring_detector.db import actions, people
 from ring_detector.db import events as ev
 from ring_detector.db.session import session_scope
-from ring_detector.services import health, summarize
+from ring_detector.services import health, house, summarize
 from ring_detector.services.visits import Look
 from ring_detector.vision import onnx
 from ring_detector.worker.ring_link import RingLink
@@ -54,6 +54,18 @@ class Housekeeping(RingLink):
                     here = visit.subject_id in seen
                     look = Look(at, here, here)
                     self._pipeline.look(db, visit.subject, visit.camera_id, look, None)
+
+    async def _check_house(self) -> bool:
+        """Reads the booking calendar, then applies the stay rules."""
+        await asyncio.to_thread(self._look_after_house)
+        return False
+
+    def _look_after_house(self) -> None:
+        found = house.read_calendar(self._settings)
+        with session_scope() as db:
+            if found is not None:
+                house.save_bookings(db, found)
+            house.refresh(db, self._settings, self._now(), self._pipeline.stay_ended)
 
     async def _upkeep(self) -> bool:
         await asyncio.to_thread(self._tidy)

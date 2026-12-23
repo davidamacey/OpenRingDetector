@@ -379,6 +379,33 @@ class ActionToken(Row):
     expires_at: Mapped[datetime]
 
 
+class Stay(Row):
+    """A stretch of time in which the house was empty, or had guests or the owner. One row ends
+    where the next begins."""
+
+    __tablename__ = "stays"
+    __table_args__ = (
+        # One open row, enforced here and not in code.
+        Index(
+            "uq_stays_open",
+            "ends_at",
+            unique=True,
+            postgresql_where=text("ends_at IS NULL"),
+            postgresql_nulls_not_distinct=True,
+        ),
+        Index("ix_stays_starts_at_id", text("starts_at DESC"), text("id DESC")),
+        CheckConstraint("state IN ('empty', 'guests', 'owner')", name="state"),
+        CheckConstraint("source IN ('manual', 'car', 'ical', 'none')", name="source"),
+    )
+
+    state: Mapped[str]
+    source: Mapped[str]
+    ref: Mapped[str] = mapped_column(server_default="")  # which booking, or which car
+    starts_at: Mapped[datetime]
+    ends_at: Mapped[datetime | None]
+    expected_end: Mapped[datetime | None]  # a booking's check-out
+
+
 class WorkerState(Base):
     __tablename__ = "worker_state"
 
