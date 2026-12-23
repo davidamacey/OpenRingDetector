@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -15,6 +15,7 @@ from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db, Files, Text, found, need_offsets
 from ring_detector.db import events as ev
 from ring_detector.services import describe, teach
+from ring_detector.services.days import now
 from ring_detector.services.storage import Archive
 from ring_detector.vision.frames import encode_jpeg
 
@@ -77,7 +78,7 @@ def retry_event(uuid: UUID, db: Db) -> schemas.EventOut:
     if event.status != "failed":
         raise HTTPException(409, "Only an event that failed can be tried again")
     event.status, event.error, event.attempts = "pending", None, 0
-    event.next_try_at = datetime.now(UTC)
+    event.next_try_at = now()
     return present.events(db, [event])[0]
 
 
@@ -89,7 +90,7 @@ def describe_event(uuid: UUID, db: Db, settings: Config) -> schemas.EventOut:
     if event.poster_frame_id is None:
         raise HTTPException(409, "This event has no pictures")
     event.describe_status = "pending"
-    event.attempts, event.next_try_at = 0, datetime.now(UTC)
+    event.attempts, event.next_try_at = 0, now()
     return present.events(db, [event])[0]
 
 

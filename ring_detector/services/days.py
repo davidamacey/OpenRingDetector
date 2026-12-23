@@ -1,9 +1,14 @@
-"""Days and weeks at the house. A day is 23 or 25 hours long when the clocks change."""
+"""The clock, and days and weeks at the house. A day is 23 or 25 hours when the clocks change."""
 
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
+
+
+def now() -> datetime:
+    """The one clock of the services, the API and the worker, in UTC."""
+    return datetime.now(UTC)
 
 
 def day_start(day: date, tz: ZoneInfo) -> datetime:

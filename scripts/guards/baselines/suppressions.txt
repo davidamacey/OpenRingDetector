@@ -2,7 +2,6 @@
 frontend/src/lib/components/SubjectForm.svelte	1	svelte-ignore on purpose: the form keeps its own copy of the subject it was opened with
 frontend/src/lib/components/WatchForm.svelte	1	svelte-ignore on purpose: the form keeps its own copy of the alert it was opened with
 frontend/src/routes/events/[uuid]/+page.svelte	1	camera clips have no captions, and autoplay follows the viewer pressing Play
-ring_detector/services/analysis.py	2	two cached properties import their model class lazily; type them (plan task C6)
 tests/db/conftest.py	1	Words stands in for the CLIP text model without subclassing it
 tests/db/test_api.py	1	the TestClient types its app as a bare ASGI app, which has no dependency_overrides
 tests/db/test_schema.py	1	EXPLAIN reruns the captured SQL and arguments, typed as object, through exec_driver_sql

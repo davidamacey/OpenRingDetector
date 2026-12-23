@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -17,7 +17,7 @@ from ring_detector.config import get_settings
 from ring_detector.db import events as ev
 from ring_detector.db import people
 from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
-from ring_detector.services.days import day_bounds
+from ring_detector.services.days import day_bounds, now
 
 
 def camera(c: Camera, seen: tuple[UUID, datetime] | None) -> s.CameraOut:
@@ -49,15 +49,15 @@ def event(e: Event, names: dict[int, list[str]], match: ev.Match | None = None) 
         uuid=e.uuid,
         camera=e.camera.name,
         camera_uuid=e.camera.uuid,
-        kind=e.kind,
+        kind=cast(s.EventKind, e.kind),
         occurred_at=e.occurred_at,
-        status=e.status,
-        category=e.category,
+        status=cast(s.EventStatus, e.status),
+        category=cast(s.Category, e.category),
         labels=e.labels,
         subjects=names.get(e.id, []),
         alerts=e.alerts,
         summary=e.summary or e.ring_description,
-        incident=e.incident,
+        incident=cast(s.Incident | None, e.incident),
         important=e.important,
         starred=e.starred,
         has_clip=e.clip_path is not None,
@@ -120,7 +120,7 @@ def marks(db: Session, since: datetime, until: datetime, limit: int) -> tuple[li
         s.Mark(
             uuid=e.uuid,
             at=e.occurred_at,
-            category=e.category,
+            category=cast(s.Category, e.category),
             alert=bool(e.alerts),
             headline=headline(e, names.get(e.id, [])),
             subjects=names.get(e.id, []),
@@ -167,7 +167,7 @@ def visit_span(v: Visit) -> s.VisitSpan:
     )
 
 
-def _teachable(d: Detection) -> str | None:
+def _teachable(d: Detection) -> Literal["vehicle", "person"] | None:
     if d.color is not None:
         return "vehicle"
     return "person" if d.face is not None else None
@@ -203,7 +203,7 @@ def event_detail(db: Session, e: Event, tz: ZoneInfo) -> s.EventDetail:
         error=e.error,
         ring_description=e.ring_description,
         described_by=e.described_by,
-        describe_status=e.describe_status,
+        describe_status=cast(s.DescribeStatus, e.describe_status),
         frames=[
             s.FrameOut(
                 uuid=f.uuid,
@@ -221,7 +221,7 @@ VISIT_CLIPS = 200
 
 
 def visit_detail(db: Session, v: Visit) -> s.VisitDetail:
-    end = v.departed_at or datetime.now(UTC)
+    end = v.departed_at or now()
     rows = ev.clips_between(
         db, v.camera_id, v.subject_id, v.arrived_at - AROUND, end + AROUND, VISIT_CLIPS + 1
     )
@@ -240,7 +240,7 @@ def visit_detail(db: Session, v: Visit) -> s.VisitDetail:
             s.VisitClip(
                 uuid=e.uuid,
                 occurred_at=e.occurred_at,
-                category=e.category,
+                category=cast(s.Category, e.category),
                 headline_labels=e.labels,
                 subjects=names.get(e.id, []),
                 has_poster=e.poster_frame_id is not None,
@@ -256,7 +256,7 @@ def visit_detail(db: Session, v: Visit) -> s.VisitDetail:
 
 
 def visit(v: Visit) -> s.VisitOut:
-    end = v.departed_at or datetime.now(UTC)
+    end = v.departed_at or now()
     return s.VisitOut(
         uuid=v.uuid,
         subject=v.subject.name,
@@ -265,7 +265,7 @@ def visit(v: Visit) -> s.VisitOut:
         arrived_at=v.arrived_at,
         last_seen_at=v.last_seen_at,
         departed_at=v.departed_at,
-        departure_reason=v.departure_reason,
+        departure_reason=cast(s.DepartureReason | None, v.departure_reason),
         minutes=max(0, int((end - v.arrived_at).total_seconds() // 60)),
         payment_due=v.payment_due,
         amount=v.amount,
@@ -295,7 +295,8 @@ def subject_stats(
     for day, visits, paid, owed in days:
         first = day.replace(day=1)
         month = months.setdefault(
-            first, s.MonthTotal(month=first, visits=0, paid_total=0, unpaid_total=0)
+            first,
+            s.MonthTotal(month=first, visits=0, paid_total=Decimal(0), unpaid_total=Decimal(0)),
         )
         month.visits += visits
         month.paid_total += paid
@@ -324,7 +325,7 @@ def subject(
     return s.SubjectOut(
         uuid=row.uuid,
         name=row.name,
-        kind=row.kind,
+        kind=cast(s.SubjectKind, row.kind),
         description=row.description,
         plate=row.plate,
         notify_arrival=row.notify_arrival,
