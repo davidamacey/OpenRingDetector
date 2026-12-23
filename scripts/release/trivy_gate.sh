@@ -62,6 +62,12 @@ fi
 
 # Other checkouts (.claude/worktrees) and installed dependencies are not this tree.
 skip=(--skip-dirs .claude --skip-dirs .venv --skip-dirs frontend/node_modules)
+# Nor is anything git ignores (old virtual environments, local data): only the repo is gated.
+if [[ "$mode" != image ]] && git -C "$target" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  while IFS= read -r dir; do
+    skip+=(--skip-dirs "$target/${dir%/}")
+  done < <(git -C "$target" ls-files --others --ignored --exclude-standard --directory | grep '/$' || true)
+fi
 # `trivy config` rejects --no-progress and --scanners (0.76) and would print its usage instead of scanning.
 args=(--severity "$severity")
 case "$mode" in
