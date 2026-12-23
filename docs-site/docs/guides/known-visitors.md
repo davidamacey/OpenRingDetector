@@ -16,6 +16,19 @@ From the next clip on, you are told when the car arrives and leaves. A reminder 
 
 To recognise a person by face instead, see [Face recognition](faces.md).
 
+## A vehicle with no box
+
+When detection misses a vehicle, open the clip, choose a picture of it and press **Draw a box**. Draw around the vehicle and say which one it is. The clip is not changed: the box is one more example to learn from.
+
+## Ignore the road, count the parking space
+
+Under **Setup**, **Areas on the picture** lets you draw on the camera's newest picture. Where a thing stands is the bottom middle of its box.
+
+- **Ignore:** whatever stands there is dropped before any alert. Use it for a road.
+- **Park in:** once a camera has one, a named vehicle starts and keeps a visit only while it stands in such an area. A car that drives past is still named on its clip.
+
+Areas apply to clips analysed after you save them. An alert that looks for words still sees the whole picture.
+
 ## Visits in older clips
 
 Visits are also found in older clips that show the car. They are marked as found afterwards, send no alert, and are owed only if you mark them paid. To work all past visits out again from the stored clips, for example after changing a visit setting, run:

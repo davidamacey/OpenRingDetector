@@ -6,6 +6,7 @@ written down twice: a changed threshold or model shows here at once.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -13,7 +14,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings
-from ring_detector.db import alerts, people
+from ring_detector.db import alerts, people, zones
 from ring_detector.db import events as ev
 from ring_detector.services import describe, describers, notify
 from ring_detector.services.analysis import PLATE_CROPS
@@ -124,17 +125,18 @@ def explain(db: Session, settings: Settings) -> Explained:
     r = Reader(db, settings)
     known = people.subjects(db)
     watches = [w.name for w in alerts.watches(db, enabled_only=True)]
+    areas = zones.counts(db)
     stages = [
         _ring(r),
         _download(r),
         _frames(r),
-        _objects(r),
+        _objects(r, areas),
         _vectors(r),
         _faces(r),
         _plates(r),
         _match(r, len(known)),
         _describe(r),
-        _visits(r),
+        _visits(r, areas),
         _alerts(r, watches),
     ]
     return Explained(
@@ -201,9 +203,16 @@ def _frames(r: Reader) -> Stage:
     )
 
 
-def _objects(r: Reader) -> Stage:
+def area_list(areas: list[tuple[str, str]], kind: str) -> str:
+    """Such as `Porch (2 areas), Drive (1 area)`; empty when no area of this kind is drawn."""
+    drawn = Counter(camera for camera, k in areas if k == kind)
+    return ", ".join(f"{name} ({n} area{'' if n == 1 else 's'})" for name, n in drawn.items())
+
+
+def _objects(r: Reader, areas: list[tuple[str, str]]) -> Stage:
     s = r.settings
     kept = sorted(set(detector.LABELS.values()) - {"animal"})
+    skipped = area_list(areas, "ignore")
     return Stage(
         "detect",
         STAGES["detect"],
@@ -221,6 +230,9 @@ def _objects(r: Reader) -> Stage:
             " is dropped",
             f"Boxes under {detector.MIN_BOX} px a side are dropped",
             f"Two boxes overlapping by {detector.SAME_BOX_IOU:.0%} or more count as one object",
+            f"A box whose bottom middle is in an ignore area is dropped: {skipped}"
+            if skipped
+            else "No ignore area is drawn (Setup): the whole picture is searched",
         ],
         r.timing("detect"),
     )
@@ -384,8 +396,9 @@ def writer_label(name: str, choices: list[describe.Choice]) -> str:
     return "A model no longer set"
 
 
-def _visits(r: Reader) -> Stage:
+def _visits(r: Reader, areas: list[tuple[str, str]]) -> Stage:
     s = r.settings
+    parking = area_list(areas, "parking")
     return Stage(
         "visits",
         "Arrivals and departures",
@@ -402,7 +415,12 @@ def _visits(r: Reader) -> Stage:
             setting(s, "snapshot_check_minutes", "Picture asked for during a visit (min)"),
             setting(s, "payment_reminder_hours", "Payment reminder after (h)"),
         ],
-        [f"A clip older than {STALE} only rebuilds past visits: it moves no open visit"],
+        [
+            f"A clip older than {STALE} only rebuilds past visits: it moves no open visit",
+            f"Only a vehicle standing in a parking area counts: {parking}"
+            if parking
+            else "No parking area is drawn (Setup): a named vehicle counts wherever it is",
+        ],
         None,
     )
 

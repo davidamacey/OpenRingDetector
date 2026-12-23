@@ -13,7 +13,17 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import actions, activity, alerts, llm, people, stays, summaries, wildlife
+from ring_detector.db import (
+    actions,
+    activity,
+    alerts,
+    llm,
+    people,
+    stays,
+    summaries,
+    wildlife,
+    zones,
+)
 from ring_detector.db import events as ev
 from ring_detector.db import snow as db_snow
 from ring_detector.db.migrate import migrate
@@ -171,6 +181,7 @@ def plan(run: Callable[..., object], *, forced: bool = True, match: str = "") ->
         "action_tokens",
         "stays",
         "snow_pictures",
+        "zones",
     )
     sql, args = next(
         s for s in seen if (match in s[0] if match else any(t in s[0] for t in tables))
@@ -255,6 +266,8 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         "ix_detections_event_id",
     ),
     "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),
+    "pictures of a clip": (lambda db: ev.stored_frames(db, 1), "ix_frames_event_id"),
+    "areas of a camera": (lambda db: zones.of_camera(db, 1), "ix_zones_camera_id"),
     "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),
     "clips of a subject": (
         lambda db: people.sightings(db, 1, NOW),

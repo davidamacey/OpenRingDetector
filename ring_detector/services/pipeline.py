@@ -172,6 +172,7 @@ class Pipeline:
                         plate=f.plate,
                         subject_id=f.subject_id,
                         subject_score=f.subject_score,
+                        counts_for_visits=f.counts,
                     )
                 )
         db.flush()
@@ -186,7 +187,7 @@ class Pipeline:
                 db, Rules.of(self._settings), analysis.subject_ids(), event.occurred_at
             )
             return
-        seen = analysis.subject_ids()
+        seen = analysis.visiting_ids()
         open_here = {v.subject_id for v in people.open_visits(db) if v.camera_id == event.camera_id}
         for subject in people.subjects(db):
             if subject.id in seen or subject.id in open_here:

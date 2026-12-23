@@ -3777,6 +3777,204 @@
         }
       }
     },
+    "/api/cameras/{uuid}/zones": {
+      "get": {
+        "tags": [
+          "cameras"
+        ],
+        "summary": "Get Zones",
+        "description": "The camera's ignore and parking areas, and the newest picture to draw them on.",
+        "operationId": "get_zones",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraZones"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "cameras"
+        ],
+        "summary": "Set Zones",
+        "description": "Replaces the camera's areas. Clips analysed from now on follow them.",
+        "operationId": "set_zones",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZonesEdit"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CameraZones"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/subjects/{uuid}/examples/box": {
+      "post": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Teach Box",
+        "description": "The box on this picture is around the subject, a vehicle, whether it was detected or not.",
+        "operationId": "teach_box",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoxTeachIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/users": {
       "get": {
         "tags": [
@@ -4156,6 +4354,31 @@
         "title": "BacklogOut",
         "description": "Old events read from Ring's history (`ringd history`), from the first that still waits."
       },
+      "BoxTeachIn": {
+        "properties": {
+          "event": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Event"
+          },
+          "t_s": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "T S",
+            "description": "Seconds in, of a stored picture"
+          },
+          "box": {
+            "$ref": "#/components/schemas/DrawnBox"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event",
+          "t_s",
+          "box"
+        ],
+        "title": "BoxTeachIn"
+      },
       "CameraOut": {
         "properties": {
           "uuid": {
@@ -4277,6 +4500,34 @@
           "event"
         ],
         "title": "CameraPicture"
+      },
+      "CameraZones": {
+        "properties": {
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneOut"
+            },
+            "type": "array",
+            "title": "Zones"
+          },
+          "picture": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CameraPicture"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The newest picture, to draw on"
+          }
+        },
+        "type": "object",
+        "required": [
+          "zones",
+          "picture"
+        ],
+        "title": "CameraZones"
       },
       "CheckOut": {
         "properties": {
@@ -4592,6 +4843,43 @@
           "teachable"
         ],
         "title": "DetectionOut"
+      },
+      "DrawnBox": {
+        "properties": {
+          "x": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "w": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "W"
+          },
+          "h": {
+            "type": "number",
+            "maximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "H"
+          }
+        },
+        "type": "object",
+        "required": [
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "title": "DrawnBox",
+        "description": "A rectangle on a picture, as fractions of it."
       },
       "EventDetail": {
         "properties": {
@@ -8609,6 +8897,110 @@
           "best"
         ],
         "title": "WildlifeSpecies"
+      },
+      "ZoneEdit": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ignore",
+              "parking"
+            ],
+            "title": "Kind",
+            "description": "`ignore`: what stands there is dropped. `parking`: if a camera has any, only vehicles standing in one count for visits"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "maximum": 1.0,
+                  "minimum": 0.0
+                },
+                {
+                  "type": "number",
+                  "maximum": 1.0,
+                  "minimum": 0.0
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 3,
+            "title": "Points",
+            "description": "The area's corners in order, [x, y] each"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "points"
+        ],
+        "title": "ZoneEdit"
+      },
+      "ZoneOut": {
+        "properties": {
+          "uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ignore",
+              "parking"
+            ],
+            "title": "Kind"
+          },
+          "points": {
+            "items": {
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "uuid",
+          "kind",
+          "points"
+        ],
+        "title": "ZoneOut"
+      },
+      "ZonesEdit": {
+        "properties": {
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneEdit"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "title": "Zones",
+            "description": "All of the camera's areas"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "zones"
+        ],
+        "title": "ZonesEdit"
       }
     }
   }

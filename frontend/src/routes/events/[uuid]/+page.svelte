@@ -3,6 +3,7 @@
   import { page } from '$app/state';
   import { api, media, unwrap } from '#lib/api/client.js';
   import DetectionPanel from '#lib/components/DetectionPanel.svelte';
+  import DrawBoxPanel from '#lib/components/DrawBoxPanel.svelte';
   import ClipProcessing from '#lib/components/how/ClipProcessing.svelte';
   import KnownMatch from '#lib/components/KnownMatch.svelte';
   import Thumb from '#lib/components/Thumb.svelte';
@@ -457,6 +458,14 @@
               <p class="text-meta text-fg-2">No car or person in this picture; try another one.</p>
             {/if}
           </section>
+        {/if}
+
+        {#if !detection && !playing && frame?.available}
+          {#key frame.uuid}
+            <div class="sm:max-lg:col-span-2">
+              <DrawBoxPanel event={e.uuid} {frame} onchange={() => void event.load()} />
+            </div>
+          {/key}
         {/if}
 
         <section class="surface p-4" aria-labelledby="what">

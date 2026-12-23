@@ -239,8 +239,22 @@ class Detection(Row):
     plate: Mapped[str | None]
     subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id", ondelete="SET NULL"))
     subject_score: Mapped[float | None]
+    # False: a vehicle that stood outside every parking area drawn when the clip was analysed.
+    counts_for_visits: Mapped[bool] = mapped_column(server_default="true")
 
     subject: Mapped[Subject | None] = relationship()
+
+
+class Zone(Row):
+    """An area the owner drew on a camera's picture."""
+
+    __tablename__ = "zones"
+    __table_args__ = (CheckConstraint("kind IN ('ignore', 'parking')", name="kind"),)
+
+    camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str]  # ignore | parking
+    # [[x, y], ...], fractions of the picture from its top left.
+    points: Mapped[list[list[float]]] = mapped_column(JSONB)
 
 
 class SubjectExample(Row):

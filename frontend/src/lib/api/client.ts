@@ -26,6 +26,10 @@ export type SessionInfo = S['SessionOut'];
 export type Person = S['UserOut'];
 export type PersonEdit = S['UserEdit'];
 export type AlertKind = Person['kinds'][number];
+export type CameraOut = S['CameraOut'];
+export type Frame = S['FrameOut'];
+export type ZoneEdit = S['ZoneEdit'];
+export type BoxTeach = S['BoxTeachIn'];
 
 const signedOut: Middleware = {
   onResponse({ response, schemaPath }) {

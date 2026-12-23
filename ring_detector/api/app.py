@@ -10,7 +10,17 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ring_detector import __version__
-from ring_detector.api import actions, activity, events, explain, house, settings, users, wildlife
+from ring_detector.api import (
+    actions,
+    activity,
+    drawn,
+    events,
+    explain,
+    house,
+    settings,
+    users,
+    wildlife,
+)
 from ring_detector.api.auth import allowed_hosts, require_owner, require_token, same_origin
 from ring_detector.api.deps import Db
 from ring_detector.config import get_settings
@@ -54,9 +64,9 @@ def create_app() -> FastAPI:
     api = APIRouter(prefix="/api")
     api.include_router(settings.open_router)
     api.include_router(actions.router)  # each request carries its own signed token
-    routers = (house, events, activity, wildlife, settings, explain)
-    for router in (part.router for part in routers):
-        api.include_router(router, dependencies=[Depends(require_token)])
+    routers = (house, events, activity, wildlife, settings, explain, drawn)
+    for module in routers:
+        api.include_router(module.router, dependencies=[Depends(require_token)])
     api.include_router(users.router, dependencies=[Depends(require_owner)])
 
     @api.get("/health", tags=["system"])

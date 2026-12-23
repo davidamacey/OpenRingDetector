@@ -867,6 +867,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cameras/{uuid}/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Zones
+         * @description The camera's ignore and parking areas, and the newest picture to draw them on.
+         */
+        get: operations["get_zones"];
+        /**
+         * Set Zones
+         * @description Replaces the camera's areas. Clips analysed from now on follow them.
+         */
+        put: operations["set_zones"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subjects/{uuid}/examples/box": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Teach Box
+         * @description The box on this picture is around the subject, a vehicle, whether it was detected or not.
+         */
+        post: operations["teach_box"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -980,6 +1024,20 @@ export interface components {
              */
             seconds_left: number | null;
         };
+        /** BoxTeachIn */
+        BoxTeachIn: {
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * T S
+             * @description Seconds in, of a stored picture
+             */
+            t_s: number;
+            box: components["schemas"]["DrawnBox"];
+        };
         /** CameraOut */
         CameraOut: {
             /**
@@ -1022,6 +1080,13 @@ export interface components {
              * @description The event it is from; null: the last live snapshot
              */
             event: string | null;
+        };
+        /** CameraZones */
+        CameraZones: {
+            /** Zones */
+            zones: components["schemas"]["ZoneOut"][];
+            /** @description The newest picture, to draw on */
+            picture: components["schemas"]["CameraPicture"] | null;
         };
         /** CheckOut */
         CheckOut: {
@@ -1147,6 +1212,20 @@ export interface components {
             subject_score: number | null;
             /** Teachable */
             teachable: ("vehicle" | "person") | null;
+        };
+        /**
+         * DrawnBox
+         * @description A rectangle on a picture, as fractions of it.
+         */
+        DrawnBox: {
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+            /** W */
+            w: number;
+            /** H */
+            h: number;
         };
         /** EventDetail */
         EventDetail: {
@@ -2873,6 +2952,49 @@ export interface components {
              * @description The best first; these clips are kept for good
              */
             best: components["schemas"]["WildlifeShot"][];
+        };
+        /** ZoneEdit */
+        ZoneEdit: {
+            /**
+             * Kind
+             * @description `ignore`: what stands there is dropped. `parking`: if a camera has any, only vehicles standing in one count for visits
+             * @enum {string}
+             */
+            kind: "ignore" | "parking";
+            /**
+             * Points
+             * @description The area's corners in order, [x, y] each
+             */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** ZoneOut */
+        ZoneOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ignore" | "parking";
+            /** Points */
+            points: [
+                number,
+                number
+            ][];
+        };
+        /** ZonesEdit */
+        ZonesEdit: {
+            /**
+             * Zones
+             * @description All of the camera's areas
+             */
+            zones: components["schemas"]["ZoneEdit"][];
         };
     };
     responses: never;
@@ -4858,6 +4980,113 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PipelineOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_zones: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraZones"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_zones: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZonesEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CameraZones"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    teach_box: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoxTeachIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeachOut"];
                 };
             };
             /** @description Validation Error */
