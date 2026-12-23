@@ -36,7 +36,8 @@ notifications, worker_state. Integer keys inside, `uuid` columns outside.
 ./ring setup && ./ring login && ./ring start   # or docker compose up -d
 ```
 
-Services: `db` (pgvector 0.8.2-pg17, host port 9550), `migrate`, `worker`, `api` (9553), `web` (9554),
+Services: `db` (PostgreSQL 18 + pgvector 0.8.7 + VectorChord 1.5.0, built from `docker/postgres`,
+`vchordrq` indexes; host port 9550; `scripts/upgrade_db_pg18.sh` moves a PostgreSQL 17 volume), `migrate`, `worker`, `api` (9553), `web` (9554),
 `ntfy` (9552). Overlays: `docker-compose.gpu.yml` (ONNX on CUDA), `docker-compose.openwebui.yml`.
 
 ## Checks

@@ -234,7 +234,8 @@ The model runs after the other alerts are sent, so a slow model delays nothing e
 
 ## Storage and retention
 
-Files are in `ARCHIVE_DIR` (default `./archive`). The database is in a Docker volume.
+Files are in `ARCHIVE_DIR` (default `./archive`). The database is in a Docker volume. It is
+PostgreSQL 18 with pgvector and VectorChord, built from `docker/postgres` on the first start.
 
 | Footage | Kept |
 |---|---|
@@ -353,6 +354,22 @@ docker compose up -d db
 docker compose exec db pg_dump -U postgres ring > ring-backup.sql
 ```
 
+## Upgrade the database from PostgreSQL 17
+
+Installs from before December 2026 ran PostgreSQL 17. The new image cannot open those files, so the
+data is copied once. With the old version still running, update the code, then run:
+
+```bash
+scripts/upgrade_db_pg18.sh
+```
+
+It stops the worker and the API, dumps the database to `backups/`, starts PostgreSQL 18 on the same
+volume, restores, migrates, checks that every table has as many rows as before, and starts the rest.
+The PostgreSQL 17 files stay in the volume and the dump stays in `backups/`: to go back, check out
+the previous version and run `docker compose up -d`. Coming from version 2: in step 1 run
+`docker compose stop` instead, start the old database alone (`docker compose start db`) before you
+update the code, and run the script before step 5.
+
 ## Troubleshooting
 
 Start with the **Setup** page, then `docker compose logs -f worker`.
@@ -427,7 +444,8 @@ python3 -m venv .venv
 
 The second run adds the slower checks: mypy, the unit tests, svelte-check and the frontend tests.
 
-The database tests need PostgreSQL with pgvector. They create and drop their own database,
+The database tests need the project's PostgreSQL with pgvector and VectorChord
+(`docker compose up -d db`). They create and drop their own database,
 `ring_pytest`, on the server that `DB_HOST` and `DB_PORT` point at:
 
 ```bash
