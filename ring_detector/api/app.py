@@ -7,7 +7,6 @@ from collections.abc import Awaitable, Callable
 from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ring_detector import __version__
@@ -15,6 +14,7 @@ from ring_detector.api import activity, events, house, settings
 from ring_detector.api.auth import allowed_hosts, require_token, same_origin
 from ring_detector.api.deps import Db
 from ring_detector.config import get_settings
+from ring_detector.db.session import ping
 
 MAX_BODY = 100_000  # nothing here takes more than a few lines of JSON
 
@@ -58,7 +58,7 @@ def create_app() -> FastAPI:
 
     @api.get("/health", tags=["system"])
     def health(db: Db) -> dict[str, str]:
-        db.execute(text("SELECT 1"))
+        ping(db)
         return {"status": "ok"}
 
     app.include_router(api)
