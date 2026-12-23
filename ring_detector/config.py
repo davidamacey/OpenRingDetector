@@ -41,10 +41,11 @@ class Settings(BaseSettings):
     history_minutes: int = 5
     clip_wait_minutes: int = 10
     snapshot_check_minutes: int = 15
-    # Old clips (`ringd history`): seconds between their calls to Ring, and clips fetched ahead
-    # of the analysis.
+    # Old clips (`ringd history`): seconds between their calls to Ring, clips fetched ahead of the
+    # analysis, and whether the quiet ones are described too.
     backfill_gap_s: float = 3.0
     backfill_ahead: Annotated[int, Field(ge=1)] = 2
+    backfill_describe_quiet: bool = False
 
     # Files
     archive_dir: Path = Path("archive")

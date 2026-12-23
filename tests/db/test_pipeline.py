@@ -313,6 +313,33 @@ def test_an_old_clip_downloaded_ahead_of_its_analysis_is_kept(
     assert archive.path("clips/waiting.mp4").is_file()
 
 
+@pytest.mark.parametrize(
+    ("days_ago", "seen", "quiet_too", "described"),
+    [
+        (0, [], False, True),  # new: always
+        (30, [], False, False),  # old, nothing in it
+        (30, [thing("backpack")], False, False),
+        (30, [thing("person")], False, True),
+        (30, [vehicle()], False, True),
+        (30, [thing("deer")], False, True),
+        (30, [], True, True),  # BACKFILL_DESCRIBE_QUIET
+    ],
+)
+def test_old_clips_with_nothing_in_them_are_not_described(
+    happen: Happen,
+    config: Settings,
+    days_ago: int,
+    seen: list[Any],
+    quiet_too: bool,
+    described: bool,
+) -> None:
+    config.vlm_url, config.vlm_model = "http://vlm.test", "vision"
+    config.backfill_describe_quiet = quiet_too
+    with session_scope() as db:
+        event = happen(db, 0, clip(seen), days_ago=days_ago)
+        assert event.describe_status == ("pending" if described else "none")
+
+
 def test_faces_of_strangers_go_with_their_clip(
     happen: Happen, config: Settings, archive: Archive
 ) -> None:

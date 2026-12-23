@@ -21,6 +21,8 @@ log = logging.getLogger(__name__)
 
 ANIMALS = set(WILDLIFE) - {NO_ANIMAL}
 WILD = ANIMALS - {"dog", "cat", "bird", "squirrel"}
+# Someone or something that came: what makes an old clip worth a description.
+COMERS = {"person", "bicycle", "motorcycle", *VEHICLES, *ANIMALS}
 # What makes a frame the best picture of an event.
 INTEREST = {"bear": 5.0, "person": 2.0, **dict.fromkeys(VEHICLES, 1.0)}
 
@@ -87,6 +89,11 @@ class Analysis:
                 if not parked:
                     return True
         return False
+
+    @property
+    def anyone(self) -> bool:
+        """A person, a vehicle or an animal was seen."""
+        return bool(set(self.labels) & COMERS)
 
     def subject_ids(self) -> set[int]:
         return {f.subject_id for s in self.frames for f in s.found if f.subject_id is not None}
