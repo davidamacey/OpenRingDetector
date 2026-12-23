@@ -130,6 +130,30 @@
 
 <svelte:window {onkeydown} />
 
+{#snippet keeping()}
+  {#if e}
+    <button
+      type="button"
+      class="btn"
+      aria-pressed={e.starred}
+      title="A starred clip is never deleted"
+      onclick={() =>
+        act(
+          unwrap(api.PATCH('/api/events/{uuid}', { params, body: { starred: !e.starred } })),
+          e.starred ? 'No longer kept for good' : 'Kept for good'
+        )}
+    >
+      <Icon name="star" size={14} />
+      {e.starred ? 'Kept' : 'Keep'}
+    </button>
+    {#if e.has_clip}
+      <a class="btn" href={media.clip(e.uuid)} download="ring-{e.occurred_at.slice(0, 19)}.mp4">
+        <Icon name="download" size={14} /> Download
+      </a>
+    {/if}
+  {/if}
+{/snippet}
+
 <PageShell title={e ? headline(e) : 'Event'} wide>
   <a
     href={backLink.href}
@@ -190,25 +214,7 @@
         </a>
       </div>
       <span class="chip {kind.chip}"><Icon name={kind.icon} size={12} /> {kind.label}</span>
-      <button
-        type="button"
-        class="btn"
-        aria-pressed={e.starred}
-        title="A starred clip is never deleted"
-        onclick={() =>
-          act(
-            unwrap(api.PATCH('/api/events/{uuid}', { params, body: { starred: !e.starred } })),
-            e.starred ? 'No longer kept for good' : 'Kept for good'
-          )}
-      >
-        <Icon name="star" size={14} />
-        {e.starred ? 'Kept' : 'Keep'}
-      </button>
-      {#if e.has_clip}
-        <a class="btn" href={media.clip(e.uuid)} download="ring-{e.occurred_at.slice(0, 19)}.mp4">
-          <Icon name="download" size={14} /> Download
-        </a>
-      {/if}
+      <div class="flex gap-2 max-md:hidden">{@render keeping()}</div>
     </header>
 
     <div class="split-grid">
@@ -379,6 +385,8 @@
             </ul>
           {/if}
         {/if}
+        <!-- On a phone, under the picture and in thumb reach. -->
+        <div class="mt-3 flex gap-2 md:hidden">{@render keeping()}</div>
       </div>
 
       <aside class="grid content-start gap-4 sm:max-lg:grid-cols-2">
