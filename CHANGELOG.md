@@ -1,11 +1,12 @@
 # Changelog
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No release has been
-tagged in git. Versions below 3.0.0 are taken from `pyproject.toml` in the history.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). No release has been tagged in git. For
+versions below 3.0.0, the date is when the version first appeared in `pyproject.toml`.
 
-## [3.0.0] - Unreleased
+## [Unreleased]
 
-A rewrite. See "Upgrade from version 2" in the README.
+Version 3.0.0, a rewrite. See "Upgrade from version 2" in the README.
 
 ### Added
 
@@ -14,7 +15,9 @@ A rewrite. See "Upgrade from version 2" in the README.
 - Visits with departure rules, payments and daily reminders.
 - Alerts for bears and other things, for scenes such as snow, and in your own words; doorbell alerts;
   a daily digest; email besides ntfy.
-- Optional descriptions and incident check by an OpenAI-compatible vision server or Claude.
+- Optional descriptions and incident check by an OpenAI-compatible vision server, Claude or OpenAI,
+  in the order `LLM_PROVIDER` gives.
+- Visits found in older clips, and `ringd visits --rebuild` to work them out again.
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool.
 - Sign-in token and read-only token.
@@ -51,7 +54,7 @@ A rewrite. See "Upgrade from version 2" in the README.
 - Analytics page.
 - The `ring-*` commands, `ring-detector.sh`, PyTorch and the NVIDIA requirement.
 
-## [2.1.0] - not tagged
+## [2.1.0] - 2026-03-20
 
 ### Added
 
@@ -62,7 +65,7 @@ A rewrite. See "Upgrade from version 2" in the README.
   a local model.
 - Departure detection driven by whether the vehicle is still there.
 
-## [2.0.0] - not tagged
+## [2.0.0] - 2026-03-19
 
 ### Added
 
@@ -70,3 +73,7 @@ A rewrite. See "Upgrade from version 2" in the README.
 - Arrival and departure tracking with pay reminders, visit history.
 - ntfy alerts with snapshots, cooldown and duplicate removal.
 - Optional captions with a local Gemma 3 model, and a status command.
+
+[Unreleased]: https://github.com/davidamacey/OpenRingDetector/commits/main
+[2.1.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml
+[2.0.0]: https://github.com/davidamacey/OpenRingDetector/commits/main/pyproject.toml
