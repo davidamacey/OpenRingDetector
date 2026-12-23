@@ -20,7 +20,20 @@ FILES = (
     INSTALLER,
     ".env.example",
     "docker-compose.yml",
+    "docker-compose.prod.yml",
+    "docker-compose.gpu.yml",
+    "docker-compose.openwebui.yml",
+    "docker-compose.ntfy-shared.yml",
+    "Dockerfile",
+    "frontend/Dockerfile",
+    "docker/postgres/Dockerfile",
     "scripts/download_models.sh",
+    "scripts/build-push.sh",
+    "scripts/common.sh",
+    "scripts/release/check_image_contents.sh",
+    "scripts/release/trivy-allowlist.txt",
+    "scripts/release/trivy_gate.sh",
+    "VERSION",
 )
 
 
@@ -42,6 +55,7 @@ class Checkout:
             "DOCKER_HOST": "unix:///nowhere",  # should a real docker ever be found
             "FAKE_LOG": str(self.log),
             "FAKE_PAYLOAD": PAYLOAD,
+            "FAKE_IMAGES": "davidamacey/openringdetector-app:t davidamacey/openringdetector-web:t",
         }
         for tool in ("docker", "curl", "sha256sum", "trivy"):
             assert shutil.which(tool, path=self.env["PATH"]) == str(FAKEBIN / tool)
@@ -84,16 +98,28 @@ def assert_models(folder: Path) -> None:
         assert (folder / name).read_text() == PAYLOAD, name
 
 
+SECRETS = (("DB_PASSWORD", 48), ("API_TOKEN", 48), ("NTFY_TOPIC", 32))
+VERSION = (ROOT / "VERSION").read_text().strip()
+PUBLISHED = "docker-compose.yml:docker-compose.prod.yml"
+
+
+def assert_secrets(env: dict[str, str]) -> None:
+    for name, length in SECRETS:
+        assert re.fullmatch(f"[0-9a-f]{{{length}}}", env[name]), name
+
+
 def test_the_first_setup_makes_env_and_stops(checkout: Checkout) -> None:
-    checkout.ring("setup")
-    example = (checkout.root / ".env.example").read_bytes()
-    assert example
-    assert (checkout.root / ".env").read_bytes() == example
+    result = checkout.ring("setup")
+    env = env_of(checkout.root)
+    assert_secrets(env)
+    assert (env["IMAGE_TAG"], env["COMPOSE_FILE"]) == (VERSION, PUBLISHED)
+    assert (checkout.root / ".env").stat().st_mode & 0o077 == 0
+    assert not any(env[name] in result.stdout + result.stderr for name, _ in SECRETS)
     assert checkout.log.read_text() == ""
     assert not (checkout.root / "models").exists()
 
 
-def test_the_next_setup_makes_the_folders_fetches_the_models_and_builds(
+def test_the_next_setup_makes_the_folders_fetches_the_models_and_pulls_the_images(
     checkout: Checkout,
 ) -> None:
     checkout.configure()
@@ -103,7 +129,49 @@ def test_the_next_setup_makes_the_folders_fetches_the_models_and_builds(
     assert_models(checkout.root / "models")
     docker = checkout.calls("docker")
     assert docker[0].startswith("docker run ")
+    assert [call for call in docker if call.startswith("docker pull ")] == [
+        "docker pull davidamacey/openringdetector-app:t",
+        "docker pull davidamacey/openringdetector-web:t",
+    ]
+    assert "docker compose build" not in docker
+
+
+def test_an_image_that_is_there_is_not_pulled_over(checkout: Checkout) -> None:
+    checkout.configure()
+    result = checkout.run(checkout.root / LAUNCHER, "setup", FAKE_IMAGES_PRESENT="1")
+    assert result.returncode == 0, result.stderr
+    assert not any(call.startswith("docker pull ") for call in checkout.calls("docker"))
+
+
+def test_an_image_that_cannot_be_pulled_names_the_build_from_source(checkout: Checkout) -> None:
+    checkout.configure()
+    result = checkout.run(checkout.root / LAUNCHER, "setup", FAKE_FAIL="pull davidamacey")
+    assert result.returncode != 0
+    assert "./setup-openringdetector.sh --build" in result.stderr
+
+
+def test_setup_in_a_build_install_builds_instead_of_pulling(checkout: Checkout) -> None:
+    checkout.configure("COMPOSE_FILE=docker-compose.yml")
+    checkout.ring("setup")
+    docker = checkout.calls("docker")
     assert docker[-1] == "docker compose build"
+    assert not any(call.startswith("docker pull ") for call in docker)
+
+
+@pytest.mark.parametrize(
+    ("files", "steps"),
+    [
+        (PUBLISHED, ["docker compose pull", "docker compose up -d"]),
+        ("docker-compose.yml", ["docker compose build --pull", "docker compose up -d"]),
+    ],
+    ids=["published", "build"],
+)
+def test_update_pulls_the_release_or_rebuilds_the_checkout(
+    checkout: Checkout, files: str, steps: list[str]
+) -> None:
+    checkout.configure(f"COMPOSE_FILE={files}")
+    checkout.ring("update")
+    assert checkout.calls("docker") == steps
 
 
 @pytest.mark.parametrize("quote", ["", '"', "'"], ids=["bare", "double", "single"])
@@ -221,38 +289,95 @@ def env_of(root: Path) -> dict[str, str]:
     return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
 
 
-def test_install_in_a_clone_makes_secrets_builds_and_starts(checkout: Checkout) -> None:
-    result = checkout.run(checkout.root / INSTALLER)
+def install(checkout: Checkout, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+    result = checkout.run(checkout.root / INSTALLER, *args, **env)
     assert result.returncode == 0, result.stderr
+    return result
+
+
+def test_install_in_a_clone_makes_secrets_pulls_and_starts(checkout: Checkout) -> None:
+    result = install(checkout)
     env = env_of(checkout.root)
-    for name, length in (("DB_PASSWORD", 48), ("API_TOKEN", 48), ("NTFY_TOPIC", 32)):
-        assert re.fullmatch(f"[0-9a-f]{{{length}}}", env[name]), name
-        assert env[name] not in result.stdout, "a secret was printed"
+    assert_secrets(env)
+    assert not any(env[name] in result.stdout + result.stderr for name, _ in SECRETS)
+    assert (env["IMAGE_TAG"], env["COMPOSE_FILE"]) == (VERSION, PUBLISHED)
     assert (checkout.root / ".env").stat().st_mode & 0o077 == 0
     calls = checkout.calls("docker")
-    assert "docker compose build" in calls
+    assert "docker pull davidamacey/openringdetector-app:t" in calls
+    assert "docker compose build" not in calls
     assert calls[-1] == "docker compose up -d"
     assert_models(checkout.root / "models")
 
 
-def test_install_keeps_an_env_that_is_there(checkout: Checkout) -> None:
-    mine = "DB_PASSWORD=mine\nAPI_TOKEN=\n"
+def test_install_with_build_builds_from_the_clone(checkout: Checkout) -> None:
+    install(checkout, "--build")
+    assert env_of(checkout.root)["COMPOSE_FILE"] == "docker-compose.yml"
+    calls = checkout.calls("docker")
+    assert "docker compose build" in calls
+    assert not any(call.startswith("docker pull ") for call in calls)
+
+
+def test_build_keeps_the_overlays_and_drops_only_the_published_one(checkout: Checkout) -> None:
+    kept = "docker-compose.yml:docker-compose.gpu.yml"
+    (checkout.root / ".env").write_text(f"COMPOSE_FILE={kept}:docker-compose.prod.yml\n")
+    install(checkout, "--build", "--env-only")
+    assert env_of(checkout.root)["COMPOSE_FILE"] == kept
+
+
+def test_install_keeps_an_env_and_fills_only_what_is_empty(checkout: Checkout) -> None:
+    mine = "DB_PASSWORD=mine\nAPI_TOKEN=\nIMAGE_TAG=0.0.1\nNTFY_TOPIC=\n"
     (checkout.root / ".env").write_text(mine)
-    result = checkout.run(checkout.root / INSTALLER)
-    assert result.returncode == 0, result.stderr
-    assert (checkout.root / ".env").read_text() == mine
+    install(checkout)
+    env = env_of(checkout.root)
+    assert (env["DB_PASSWORD"], env["NTFY_TOPIC"]) == ("mine", "")
+    assert re.fullmatch("[0-9a-f]{48}", env["API_TOKEN"])
+    assert env["IMAGE_TAG"] == VERSION  # the release of these compose files
+    assert "COMPOSE_FILE" not in env  # an install that builds goes on building
+    assert "docker compose build" in checkout.calls("docker")
 
 
-def test_the_one_line_install_clones_first(checkout: Checkout) -> None:
+def test_a_setting_given_to_setup_is_written_and_wins(checkout: Checkout) -> None:
+    install(checkout, "--env-only", IMAGE_TAG="9.8.7", WEB_PORT="8088")
+    env = env_of(checkout.root)
+    assert (env["IMAGE_TAG"], env["WEB_PORT"]) == ("9.8.7", "8088")
+
+
+def test_env_only_and_no_models_do_what_they_say(checkout: Checkout) -> None:
+    install(checkout, "--env-only")
+    assert checkout.log.read_text() == ""
+    install(checkout, "--no-models")
+    assert checkout.calls("curl") == []
+    assert checkout.calls("docker")[-1] == "docker compose up -d"
+
+
+def test_the_one_line_install_fetches_the_files_of_its_release(checkout: Checkout) -> None:
     result = checkout.run(
         "bash",
         stdin=(checkout.root / INSTALLER).read_text(),
         FAKE_REPO=str(checkout.root),
     )
     assert result.returncode == 0, result.stderr
-    (clone,) = checkout.calls("git")
-    assert clone.startswith("git clone --branch main https://github.com/")
-    assert env_of(checkout.tmp / "openringdetector")["DB_PASSWORD"]
+    target = checkout.tmp / "openringdetector"
+    for compose in ROOT.glob("docker-compose*.yml"):
+        assert (target / compose.name).is_file(), compose.name
+    urls = [call.split()[-1] for call in checkout.calls("curl") if "githubusercontent" in call]
+    release = f"https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v{VERSION}/"
+    assert urls
+    assert all(url.startswith(release) for url in urls)
+    assert f"{release}docker-compose.yml" in urls
+    env = env_of(target)
+    assert_secrets(env)
+    assert (env["IMAGE_TAG"], env["COMPOSE_FILE"]) == (VERSION, PUBLISHED)
+    assert "docker compose build" not in checkout.calls("docker")
+
+
+def test_the_one_line_install_cannot_build(checkout: Checkout) -> None:
+    result = checkout.run(
+        "bash", "-s", "--", "--build", stdin=(checkout.root / INSTALLER).read_text()
+    )
+    assert result.returncode != 0
+    assert "builds from source" in result.stderr
+    assert checkout.log.read_text() == ""
 
 
 def test_install_stops_when_docker_cannot_be_reached(checkout: Checkout) -> None:
@@ -288,3 +413,77 @@ def test_the_scan_gate_wants_a_reason_for_every_exception(
     assert result.returncode == code, result.stderr
     assert bool(checkout.calls("trivy")) == (code == 0)
     assert ("reason" in result.stderr) == (code == 2)
+
+
+IMAGES = ("app", "gpu", "web", "postgres")
+BUILD_PUSH = "scripts/build-push.sh"
+
+
+def release_tags(name: str, version: str) -> list[str]:
+    image = f"davidamacey/openringdetector-{name}"
+    return [f"{image}:{version}", f"{image}:latest"]
+
+
+def built(checkout: Checkout) -> list[str]:
+    return [call for call in checkout.calls("docker") if call.startswith("docker build ")]
+
+
+def pushed(checkout: Checkout) -> list[str]:
+    calls = checkout.calls("docker")
+    return [call.split()[-1] for call in calls if call.startswith("docker push ")]
+
+
+def test_build_push_builds_scans_and_then_pushes_the_four_images(checkout: Checkout) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH)
+    assert result.returncode == 0, result.stderr
+    version = (ROOT / "VERSION").read_text().strip()
+    builds = built(checkout)
+    assert len(builds) == len(IMAGES)
+    for name, call in zip(IMAGES, builds, strict=True):
+        assert all(f"--tag {tag} " in call for tag in release_tags(name, version)), call
+    scans = [call.split()[-1] for call in checkout.calls("trivy")]
+    assert scans == [release_tags(name, version)[0] for name in IMAGES]
+    assert pushed(checkout) == [tag for name in IMAGES for tag in release_tags(name, version)]
+    calls = checkout.calls("docker")
+    first_push = next(i for i, call in enumerate(calls) if call.startswith("docker push "))
+    assert all(calls.index(call) < first_push for call in builds)
+    assert sum("--pull never" in call for call in calls) == 2  # what app and gpu hold
+
+
+def test_the_gpu_image_is_built_as_compose_builds_it(checkout: Checkout) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH, "--only", "gpu", "--no-push")
+    assert result.returncode == 0, result.stderr
+    overlay = (ROOT / "docker-compose.gpu.yml").read_text()
+    runtime = re.search(r'ORT: "([^"]+)"', overlay)
+    assert runtime
+    assert f"--build-arg ORT={runtime[1]} " in built(checkout)[0]
+
+
+@pytest.mark.parametrize("finding", ["openringdetector-app:", "openringdetector-postgres:"])
+def test_nothing_is_pushed_unless_every_image_passes_the_scan(
+    checkout: Checkout, finding: str
+) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH, FAKE_FINDING=finding)
+    assert result.returncode != 0
+    assert built(checkout)
+    assert pushed(checkout) == []
+
+
+def test_build_push_takes_one_image_a_version_and_no_push(checkout: Checkout) -> None:
+    result = checkout.run(
+        checkout.root / BUILD_PUSH, "--only", "web", "--version=9.8.7", "--no-push"
+    )
+    assert result.returncode == 0, result.stderr
+    (call,) = built(checkout)
+    assert all(f"--tag {tag} " in call for tag in release_tags("web", "9.8.7"))
+    assert pushed(checkout) == []
+
+
+@pytest.mark.parametrize("args", [("--only", "nginx"), ("--only",), ("--all",)])
+def test_build_push_refuses_what_it_does_not_know_before_building(
+    checkout: Checkout, args: tuple[str, ...]
+) -> None:
+    result = checkout.run(checkout.root / BUILD_PUSH, *args)
+    assert result.returncode != 0
+    assert "ERROR" in result.stderr
+    assert checkout.calls("docker") == []

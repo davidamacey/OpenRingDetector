@@ -72,19 +72,50 @@ def test_nothing_is_installed_with_pip_in_the_runtime_stage(dockerfile: str) -> 
     assert [line for line in runtime if re.search(r"\bpip3? install\b", line)] == []
 
 
-def test_compose_pins_what_it_pulls_and_versions_what_it_builds() -> None:
-    built: list[str] = []
-    pulled: list[str] = []
-    for file in ROOT.glob("docker-compose*.yml"):
-        services = yaml.safe_load(file.read_text())["services"].values()
-        for service in services:
-            if image := service.get("image"):
-                # `<<: *app` carries `build` into the services that share the app image.
-                (built if "build" in service else pulled).append(image)
-    assert built
-    assert pulled
-    assert [image for image in pulled if "@sha256:" not in image] == []
-    assert [image for image in built if image.split(":")[-1] in (image, "latest")] == []
+class ComposeLoader(yaml.SafeLoader):
+    """Compose's `!reset` tag: the overlay takes a key of the base file away."""
+
+
+ComposeLoader.add_constructor("!reset", lambda loader, node: "!reset")
+
+
+def services(file: str) -> dict[str, dict[str, str]]:
+    loaded: dict[str, dict[str, dict[str, str]]] = yaml.load(  # a SafeLoader
+        (ROOT / file).read_text(), Loader=ComposeLoader
+    )
+    return loaded["services"]
+
+
+def published(name: str) -> str:
+    return f"davidamacey/openringdetector-{name}:${{IMAGE_TAG:-latest}}"
+
+
+# The services that run an image of this repository, and which.
+OWN = {"db": "postgres", "migrate": "app", "worker": "app", "api": "app", "web": "web"}
+
+
+def test_compose_builds_the_published_names_and_never_pulls_over_a_build() -> None:
+    base = services("docker-compose.yml")
+    assert {name for name, service in base.items() if "build" in service} == set(OWN)
+    for name, image in OWN.items():
+        assert (base[name]["image"], base[name]["pull_policy"]) == (published(image), "never"), name
+    assert services("docker-compose.gpu.yml")["worker"]["image"] == published("gpu")
+
+
+def test_the_published_overlay_pulls_every_image_of_this_repository() -> None:
+    overlay = services("docker-compose.prod.yml")
+    assert overlay == {name: {"build": "!reset", "pull_policy": "missing"} for name in OWN}
+
+
+def test_compose_pins_what_it_pulls_from_others() -> None:
+    others = [
+        image
+        for file in ROOT.glob("docker-compose*.yml")
+        for service in services(file.name).values()
+        if (image := service.get("image")) and not image.startswith("davidamacey/")
+    ]
+    assert others
+    assert [image for image in others if "@sha256:" not in image] == []
 
 
 def test_the_model_export_runs_a_pinned_image_on_checked_weights() -> None:

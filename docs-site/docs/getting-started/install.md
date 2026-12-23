@@ -4,21 +4,23 @@ description: Install with the setup script, the launcher or step by step.
 
 # Install
 
-No images are published yet, so the images are built on your computer from the source.
+The images are published on Docker Hub as `davidamacey/openringdetector-app`, `-gpu`, `-web` and `-postgres`. To build them from the source instead, run `./setup-openringdetector.sh --build` in a clone.
 
 ## With the setup script
 
-On a computer with Docker and `git`:
+On a computer with Docker, `curl` and `sha256sum`:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/main/setup-openringdetector.sh | bash
+curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenRingDetector/v3.0.0/setup-openringdetector.sh | bash
 ```
 
 In a clone, run `./setup-openringdetector.sh` instead. The script:
 
-- clones the repository into `openringdetector/` (the one-line form only; `OPENRINGDETECTOR_DIR` names another folder, `OPENRINGDETECTOR_REF` another branch or tag);
-- writes `.env` with a random database password, sign-in token and ntfy topic, and your time zone. An `.env` that is there is left as it is;
-- downloads the models (about 200 MB), builds the images, starts everything and waits until the app answers.
+- fetches the compose files and scripts of that release into `~/openringdetector` (the one-line form only; `OPENRINGDETECTOR_DIR` names another folder);
+- writes `.env` with a random database password, sign-in token and ntfy topic, and your time zone. In an `.env` that is there, it fills only an empty `DB_PASSWORD` or `API_TOKEN` and sets `IMAGE_TAG` to the release;
+- downloads the models (about 200 MB), pulls the images, starts everything and waits until the app answers.
+
+Its options: `--build` (build the images from the clone), `--env-only` (write `.env` and the folders, then stop) and `--no-models`. A setting given in the environment is written to `.env`, for example `WEB_PORT=8088 ./setup-openringdetector.sh`.
 
 Read a script before you pipe it into a shell. Then continue with [First start](first-start.md).
 
@@ -27,8 +29,8 @@ Read a script before you pipe it into a shell. Then continue with [First start](
 ```bash
 git clone https://github.com/davidamacey/OpenRingDetector.git
 cd OpenRingDetector
-./openringdetector.sh setup    # makes .env and stops: fill it in (step 2 below)
-./openringdetector.sh setup    # makes the folders, downloads the models, builds the images
+./openringdetector.sh setup    # makes .env with random secrets and stops: check it (step 2 below)
+./openringdetector.sh setup    # makes the folders, downloads the models, pulls the images
 ./openringdetector.sh start    # starts everything and prints the address
 ```
 
@@ -56,10 +58,11 @@ Open `.env` in an editor. Set at least these:
 
 | Setting | What to put |
 | --- | --- |
+| `IMAGE_TAG` | The release you cloned, for example `3.0.0`. |
 | `DB_PASSWORD` | Any long random text. Required. |
 | `TIMEZONE` | Your time zone, for example `America/New_York`. |
 | `BIND_ADDR` | `0.0.0.0` so that your phone can reach the server. The default, `127.0.0.1`, allows only this computer. |
-| `API_TOKEN` | A sign-in token. Make one with `openssl rand -hex 24`. Required if `BIND_ADDR` is `0.0.0.0`. |
+| `API_TOKEN` | A sign-in token. Make one with `openssl rand -hex 24`. Without it, anyone who reaches the app can use it. |
 | `PUBLIC_URL` | The address you open the app at, for example `http://<server-address>:9554`. |
 | `NTFY_BASE_URL` | The address your phone uses for ntfy, for example `http://<server-address>:9552`. Away from home it must be https. |
 | `NTFY_TOPIC` | A name nobody can guess. Make one with `openssl rand -hex 16`. |
@@ -80,4 +83,4 @@ This puts about 200 MB into `models/`. It uses Docker once to convert the object
 docker compose up -d
 ```
 
-The first start builds the images. This starts the database, the worker, the API, the web app and ntfy. Then continue with [First start](first-start.md).
+The first start pulls the images. This starts the database, the worker, the API, the web app and ntfy. Then continue with [First start](first-start.md).

@@ -22,7 +22,7 @@ To watch only some cameras, set `RING_CAMERA_NAME` to their names as shown in th
 
 **ntfy.** Install the ntfy app. Add your server (`NTFY_BASE_URL`) and subscribe to your `NTFY_TOPIC`. **Anyone who can reach the server and knows the topic can read your alerts, including the pictures.** So the topic must be hard to guess.
 
-iPhones only wake up through ntfy.sh. By default your server sends ntfy.sh a message id, not the message. To turn that off, set `NTFY_UPSTREAM_BASE_URL=` (empty) in `.env`.
+On an iPhone, alerts arrive at once only through ntfy.sh. Nothing is sent there by default: to turn it on, set `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh` in `.env`. Your server then sends ntfy.sh a message id, not the message.
 
 To use ntfy.sh or another ntfy server instead, set `NTFY_PUBLISH_URL` to the address with the topic, and `NTFY_TOKEN` if it needs one. For an ntfy server that another compose project runs for the whole house, see [Compose files](../configuration/compose-files.md#a-shared-ntfy-server).
 

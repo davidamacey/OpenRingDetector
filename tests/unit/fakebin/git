@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-# Stands in for git: `git clone ... DIR` copies FAKE_REPO there.
-set -euo pipefail
-echo "git $*" >> "$FAKE_LOG"
-cp -R "$FAKE_REPO" "${!#}"

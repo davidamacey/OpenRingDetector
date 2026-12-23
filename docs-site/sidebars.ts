@@ -54,7 +54,7 @@ const sidebars: SidebarsConfig = {
     {
       type: 'category',
       label: 'Developer guide',
-      items: ['developer-guide/development'],
+      items: ['developer-guide/development', 'development/releasing'],
     },
     {
       type: 'category',

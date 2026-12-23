@@ -21,7 +21,7 @@ A read-only tool lets a model in Open WebUI answer questions such as "was the ho
 1. In `.env`:
 
    ```bash
-   COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml
+   COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml:docker-compose.prod.yml
    OPENWEBUI_NETWORK=<the Docker network of your Open WebUI container>
    API_TOKEN=<openssl rand -hex 24>
    READ_TOKEN=<openssl rand -hex 24>

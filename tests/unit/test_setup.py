@@ -88,3 +88,33 @@ def test_a_folder_that_docker_made_for_root_is_explained(tmp_path: Path) -> None
     (tmp_path / "root").mkdir(mode=0o555)
     with pytest.raises(NotWritable, match="chown"):
         need_folders(tmp_path / "root")
+
+
+def test_no_password_or_token_works_unless_the_owner_set_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("DB_PASSWORD", raising=False)
+    fresh = settings()
+    assert fresh.db_password.get_secret_value() == ""
+    assert (fresh.api_token, fresh.read_token, fresh.smtp_password) == (None, None, None)
+    for name in ("DB_PASSWORD", "API_TOKEN", "READ_TOKEN", "NTFY_TOPIC", "NTFY_TOKEN"):
+        assert re.search(rf"^{name}=$", Path(".env.example").read_text(), re.MULTILINE), name
+
+
+def test_no_model_provider_is_asked_and_no_face_is_read_unless_set_up() -> None:
+    fresh = settings()
+    assert not fresh.face_recognition
+    assert (fresh.llm_provider, fresh.vlm_url) == ("", "")
+    assert (fresh.anthropic_api_key, fresh.openai_api_key, fresh.vlm_api_key) == (None, None, None)
+
+
+def test_the_bundled_ntfy_sends_nothing_to_ntfy_sh_unless_asked() -> None:
+    env = yaml.safe_load(Path("docker-compose.yml").read_text())["services"]["ntfy"]["environment"]
+    assert env["NTFY_UPSTREAM_BASE_URL"] == "${NTFY_UPSTREAM_BASE_URL:-}"
+
+
+def test_the_published_overlay_is_the_default_and_stays_last() -> None:
+    example = Path(".env.example").read_text()
+    lines = re.findall(r"^(#? ?)COMPOSE_FILE=(\S+)$", example, re.MULTILINE)
+    assert lines[0] == ("", "docker-compose.yml:docker-compose.prod.yml")
+    assert [value for _, value in lines if not value.endswith(":docker-compose.prod.yml")] == []

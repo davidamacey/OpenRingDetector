@@ -8,6 +8,15 @@ versions below 3.0.0, the date is when the version first appeared in `pyproject.
 
 Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md).
 
+### Upgrading
+
+- The bundled ntfy server sends nothing to ntfy.sh unless `NTFY_UPSTREAM_BASE_URL` is set. For instant
+  alerts on an iPhone, add `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh` to `.env`.
+- Running setup again on an existing `.env` generates `API_TOKEN` while it is empty: sign in with it, and
+  give it (or `READ_TOKEN`) to Open WebUI. It also sets `IMAGE_TAG` to the release.
+- An `.env` without `docker-compose.prod.yml` in `COMPOSE_FILE` keeps building from the checkout. For the
+  published images set `COMPOSE_FILE` as `.env.example` has it.
+
 ### Added
 
 - Video analysis on the processor with ONNX Runtime; a graphics card is optional.
@@ -31,6 +40,9 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 - A documentation site (`docs-site/`), a code of conduct and Dependabot updates.
 - `openringdetector.sh` (start, stop, update, logs, backup, restore, uninstall) and the one-line
   installer `setup-openringdetector.sh`.
+- Published images `davidamacey/openringdetector-{app,gpu,web,postgres}`, pulled by default;
+  `setup-openringdetector.sh --build` builds them from a clone. `scripts/build-push.sh` builds, scans and
+  pushes them.
 - Publishing to a shared, token-protected ntfy server (`docker-compose.ntfy-shared.yml`);
   `ALLOWED_HOSTS`; the Setup checklist says when alerts would only work at home.
 - The "Open" link in alerts is sent only when `PUBLIC_URL` is https.
@@ -53,6 +65,7 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
 - Object detector: YOLO26s (was YOLO26m on PyTorch).
 - New database schema. A version 2 database is moved to schema `v2`; vehicles must be named again.
 - Face recognition is off by default.
+- Setup generates every password and token; none has a default that works.
 - One worker service replaces the watcher started from the dashboard.
 
 ### Removed

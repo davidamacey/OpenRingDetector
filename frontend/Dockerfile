@@ -16,7 +16,7 @@ RUN apk upgrade --no-cache
 USER 101
 COPY --from=build /app/build /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-LABEL org.opencontainers.image.title="open-ring-detector-web" \
+LABEL org.opencontainers.image.title="openringdetector-web" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

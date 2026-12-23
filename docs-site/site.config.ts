@@ -55,7 +55,7 @@ export const siteConfig = {
   quickStart: {
     intro:
       'On Linux with Docker: clone, run the setup script and open the app on port 9554. ' +
-      'It builds the images, downloads the models (about 200 MB) and starts everything.',
+      'It pulls the images, downloads the models (about 200 MB) and starts everything.',
     command:
       `git clone ${githubRepo}.git\n` +
       'cd OpenRingDetector\n' +

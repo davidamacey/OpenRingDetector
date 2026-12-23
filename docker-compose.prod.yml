@@ -1,0 +1,13 @@
+# Published images from Docker Hub instead of a local build. Pin a release with IMAGE_TAG in .env.
+# Keep this file last on the COMPOSE_FILE line, so that it also covers what an overlay before it builds.
+
+x-pull: &pull
+  build: !reset null
+  pull_policy: missing
+
+services:
+  db: *pull
+  migrate: *pull
+  worker: *pull
+  api: *pull
+  web: *pull

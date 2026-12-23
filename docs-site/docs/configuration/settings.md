@@ -4,7 +4,7 @@ description: Every setting in .env, with its default.
 
 # Settings
 
-Settings are read from `.env`; `.env.example` lists them with comments. Only `DB_PASSWORD` is required. After a change, run `docker compose up -d`.
+Settings are read from `.env`; `.env.example` lists them with comments. Only `DB_PASSWORD` is required, and setup generates it and `API_TOKEN`. After a change, run `docker compose up -d`.
 
 ## App and access
 
@@ -37,7 +37,7 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | `NTFY_BASE_URL` | `http://localhost:9552` | The address your phone uses for ntfy. |
 | `NTFY_PUBLISH_URL` | empty | Another ntfy server: the address with the topic. |
 | `NTFY_TOKEN` | empty | Token for that server. |
-| `NTFY_UPSTREAM_BASE_URL` | `https://ntfy.sh` | Wakes iPhones. Empty turns it off. |
+| `NTFY_UPSTREAM_BASE_URL` | empty | `https://ntfy.sh` wakes iPhones at once. Empty sends nothing to ntfy.sh. |
 | `SMTP_HOST`, `SMTP_PORT` | empty, 587 | Mail server. |
 | `SMTP_USER`, `SMTP_PASSWORD` | empty | Mail sign-in. |
 | `EMAIL_TO` | empty | Where alerts are mailed. |
@@ -55,6 +55,13 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | `ANTHROPIC_MODEL` | `claude-haiku-5-5` | Claude model. |
 | `OPENAI_API_KEY` | empty | OpenAI. |
 | `OPENAI_MODEL` | `gpt-6-luna` | OpenAI model. |
+
+## Images
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `IMAGE_TAG` | `latest` | Release of the images `davidamacey/openringdetector-app`, `-gpu`, `-web` and `-postgres`, also the tag of what you build. Setup sets it to its own release. |
+| `COMPOSE_FILE` | `docker-compose.yml:docker-compose.prod.yml` | Which [Compose files](compose-files.md) are used. Without `docker-compose.prod.yml` the images are built from a clone. |
 
 ## Storage
 

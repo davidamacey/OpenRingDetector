@@ -31,7 +31,7 @@ USER 1000
 # checksum of ours.
 RUN python -c "from ring_detector.vision.plates import PlateReader; PlateReader()" \
  && chmod 755 /home/ring /home/ring/.cache  # APP_UID may be another user, who has to read them
-LABEL org.opencontainers.image.title="open-ring-detector" \
+LABEL org.opencontainers.image.title="openringdetector-app" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
 ENTRYPOINT ["python", "-m", "ring_detector.cli"]
 CMD ["api", "--host", "0.0.0.0"]

@@ -1,11 +1,17 @@
 # OpenRingDetector. `docker compose up -d` after filling .env (see README.md).
 #
-#   Open WebUI:     COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml
-#   Shared ntfy:    COMPOSE_FILE=docker-compose.yml:docker-compose.ntfy-shared.yml
-#   Graphics card:  COMPOSE_FILE=docker-compose.yml:docker-compose.gpu.yml
+#   Open WebUI:     docker-compose.openwebui.yml
+#   Shared ntfy:    docker-compose.ntfy-shared.yml
+#   Graphics card:  docker-compose.gpu.yml
+#
+# This file builds the images from the checkout. docker-compose.prod.yml pulls the published ones of release
+# IMAGE_TAG instead (.env.example sets it). Name an overlay on the COMPOSE_FILE line before it:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.openwebui.yml:docker-compose.prod.yml
 
 x-app: &app
-  image: open-ring-detector:3
+  image: davidamacey/openringdetector-app:${IMAGE_TAG:-latest}
+  # Here and below: a build from the checkout, never a registry image (the prod overlay pulls).
+  pull_policy: never
   build: .
   user: "${APP_UID:-1000}:${APP_GID:-1000}"
   env_file: .env
@@ -28,8 +34,8 @@ x-app: &app
 
 services:
   db:
-    # PostgreSQL 18 with pgvector and VectorChord (docker/postgres/Dockerfile), built from the checkout.
-    image: open-ring-detector-postgres:3
+    # PostgreSQL 18 with pgvector and VectorChord (docker/postgres/Dockerfile).
+    image: davidamacey/openringdetector-postgres:${IMAGE_TAG:-latest}
     pull_policy: never
     build:
       context: ./docker/postgres
@@ -99,7 +105,8 @@ services:
       start_period: 20s
 
   web:
-    image: open-ring-detector-web:3
+    image: davidamacey/openringdetector-web:${IMAGE_TAG:-latest}
+    pull_policy: never
     build: frontend
     restart: unless-stopped
     ports: ["${BIND_ADDR:-127.0.0.1}:${WEB_PORT:-9554}:8080"]
@@ -116,8 +123,8 @@ services:
     environment:
       # The address your phone uses; pictures in alerts are loaded from it.
       NTFY_BASE_URL: ${NTFY_BASE_URL:-http://localhost:9552}
-      # iPhones only wake up through ntfy.sh. It receives a message id, not the message.
-      NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL-https://ntfy.sh}
+      # Off: nothing is sent to ntfy.sh. iPhones wake up at once only with https://ntfy.sh here (.env).
+      NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL:-}
       NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
       # An attachment expires no later than its message leaves the cache (12h unless set).
       NTFY_CACHE_DURATION: 72h

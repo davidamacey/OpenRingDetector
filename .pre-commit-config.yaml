@@ -20,6 +20,7 @@ repos:
         exclude: ^(LICENSE|requirements\.lock)$
       - id: end-of-file-fixer
       - id: check-yaml
+        args: [--unsafe] # docker-compose.prod.yml uses Compose's !reset tag
       - id: check-toml
       - id: check-json
       - id: check-added-large-files
