@@ -59,15 +59,21 @@ class Ring:
         self.moments: list[RingMoment] = []
         self.since: datetime | None = None
         self.listening = False
+        self.new_sign_in = False
 
     def _ask(self) -> None:
         if self.trouble:
             raise self.trouble
 
+    def replaced(self) -> bool:
+        return self.new_sign_in
+
     async def connect(self) -> None:
+        self.new_sign_in = False
         self._ask()
 
-    async def close(self) -> None: ...
+    async def close(self) -> None:
+        self.listening = False
 
     async def listen(self, _: object) -> bool:
         if self.push_trouble:
@@ -206,6 +212,17 @@ def test_the_history_is_read_back_to_the_last_known_event(
     assert ring.since > clock.at - timedelta(hours=2)
 
 
+def test_the_history_is_read_as_soon_as_someone_signs_in(
+    worker: Worker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def not_yet(waiting: Any, timeout: float) -> None:
+        waiting.close()
+        raise TimeoutError
+
+    monkeypatch.setattr(module.asyncio, "wait_for", not_yet)
+    assert asyncio.run(worker._read_history())  # again at once, not after a pause of minutes
+
+
 def test_only_the_chosen_cameras_make_events(worker: Worker, clock: Clock) -> None:
     with session_scope() as db:
         ev.upsert_camera(db, 1, "Porch")
@@ -226,6 +243,49 @@ def test_a_refused_sign_in_is_told_once_a_day(worker: Worker, ring: Ring, clock:
     for _ in range(3):
         asyncio.run(worker._keep_connected())
     assert titles() == ["Ring needs you to sign in again"]
+
+
+@pytest.mark.parametrize("before", ["never signed in", "refused", "still connected"])
+def test_a_new_sign_in_is_used_within_ten_seconds(
+    worker: Worker, ring: Ring, monkeypatch: pytest.MonkeyPatch, before: str
+) -> None:
+    faster = 10
+    repeat, pause, connect = worker._repeat, worker._pause, ring.connect
+    connected = asyncio.Event()
+
+    async def only_ring(name: str, step: Any, every: float) -> None:
+        if name in ("ring", "sign-in"):
+            await repeat(name, step, every)
+
+    async def short_pause(seconds: float, wake: asyncio.Event | None = None) -> None:
+        await pause(seconds / faster, wake)
+
+    async def watched_connect() -> None:
+        await connect()
+        connected.set()
+
+    async def go() -> None:
+        running = asyncio.create_task(worker.run())
+        await asyncio.sleep(1 / faster)
+        assert ring.listening == (before == "still connected")
+        connected.clear()
+        ring.trouble, ring.new_sign_in = None, True
+        async with asyncio.timeout(10 / faster):
+            await connected.wait()
+        worker._stop.set()
+        await running
+
+    monkeypatch.setattr(ring, "connect", watched_connect)
+    monkeypatch.setattr(worker, "_repeat", only_ring)
+    monkeypatch.setattr(worker, "_pause", short_pause)
+    worker._connected.clear()
+    if before != "still connected":
+        ring.trouble = NotSignedIn(before)
+    asyncio.run(go())
+    with session_scope() as db:
+        state = alerts.get_state(db, "ring")
+        assert state
+        assert state.value == {"state": "listening", "cameras": ["Porch"]}
 
 
 def test_a_long_silence_from_ring_is_told(worker: Worker, ring: Ring, clock: Clock) -> None:

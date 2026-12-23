@@ -98,7 +98,7 @@ async def _auth() -> None:
             await sign_in(settings, email, password, code)
     except AuthenticationError as err:
         sys.exit(f"Ring refused the sign-in: {err}")
-    sys.stdout.write("Signed in. The worker connects within a minute.\n")
+    sys.stdout.write("Signed in. The worker connects in a few seconds.\n")
 
 
 def _import(files: list[Path], camera_name: str, at: datetime | None) -> None:

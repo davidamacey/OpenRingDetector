@@ -2244,6 +2244,116 @@
         }
       }
     },
+    "/api/ring/sign-in": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Sign In To Ring",
+        "description": "Signs in to the owner's Ring account. The password and the code go to Ring and are not kept.\n\nCall it with the email and the password. If the answer is `code_needed`, Ring has sent a code:\ncall it again with all three. Without API_TOKEN it only works while no sign-in is working.",
+        "operationId": "sign_in_to_ring",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RingSignInIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RingSignInOut"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong email, password or code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed with this token, or without",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tries; see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The sign-in could not be saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Ring cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/health": {
       "get": {
         "tags": [
@@ -3114,6 +3224,75 @@
         "title": "Overview",
         "description": "What is going on at the house now."
       },
+      "Problem": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "Problem"
+      },
+      "RingSignInIn": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "format": "password",
+            "title": "Password",
+            "writeOnly": true
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 12,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code",
+            "description": "The code Ring sent, when it asked for one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "RingSignInIn"
+      },
+      "RingSignInOut": {
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "signed_in",
+              "code_needed"
+            ],
+            "title": "Outcome"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "title": "RingSignInOut"
+      },
       "Sent": {
         "properties": {
           "sent": {
@@ -3388,6 +3567,17 @@
             "type": "string",
             "title": "Version"
           },
+          "ring": {
+            "type": "string",
+            "enum": [
+              "sign_in",
+              "sign_in_again",
+              "connecting",
+              "connected",
+              "offline"
+            ],
+            "title": "Ring"
+          },
           "checks": {
             "items": {
               "$ref": "#/components/schemas/CheckOut"
@@ -3435,6 +3625,7 @@
         "type": "object",
         "required": [
           "version",
+          "ring",
           "checks",
           "clip_bytes",
           "clip_limit_bytes",

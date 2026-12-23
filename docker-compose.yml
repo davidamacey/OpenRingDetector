@@ -76,6 +76,7 @@ services:
     ports: ["${BIND_ADDR:-127.0.0.1}:${API_PORT:-9553}:8000"]
     volumes:
       - ${ARCHIVE_DIR:-./archive}:/data/archive
+      - ${TOKENS_DIR:-./tokens}:/data/tokens  # signing in to Ring on the Setup page
       - ${MODELS_DIR:-./models}:/data/models:ro
     depends_on:
       migrate: { condition: service_completed_successfully }

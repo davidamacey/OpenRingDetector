@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from ring_detector.services import describe, notify
 from ring_detector.vision import clip, detector
 
 State = Literal["ok", "todo", "off", "error"]
+RingStep = Literal["sign_in", "sign_in_again", "connecting", "connected", "offline"]
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,8 @@ EXAMPLE_TOPIC = "ring_cam"  # what the first versions came with
 RING: dict[str, tuple[State, str]] = {
     "listening": ("ok", "Signed in, receiving events as they happen"),
     "polling": ("ok", "Signed in. Push is down, so events arrive a few minutes late"),
+    "connecting": ("todo", "Signed in. Connecting to your cameras"),
+    "starting": ("ok", "Signed in. Turning on instant events"),
     "offline": ("error", "Ring cannot be reached; trying again every minute"),
     "signed_out": ("todo", "Not signed in to Ring"),
 }
@@ -38,7 +41,7 @@ RING: dict[str, tuple[State, str]] = {
 def checks(db: Session, settings: Settings) -> list[Check]:
     return [
         _worker(db),
-        _ring(db),
+        _ring(db, settings),
         _models(settings),
         _notifications(settings),
         _vehicle(db),
@@ -60,10 +63,30 @@ def _worker(db: Session) -> Check:
     )
 
 
-def _ring(db: Session) -> Check:
+def _ring_state(db: Session) -> dict[str, Any]:
     saved = alerts.get_state(db, "ring")
-    state, detail = RING.get(saved.value.get("state", "") if saved else "", RING["signed_out"])
-    help_text = "docker compose run --rm worker auth" if state == "todo" else ""
+    return saved.value if saved and saved.value.get("state") in RING else {"state": "signed_out"}
+
+
+def ring_step(db: Session, settings: Settings) -> RingStep:
+    """What the owner can do about Ring now."""
+    state = _ring_state(db)["state"]
+    if state == "signed_out":
+        return "sign_in_again" if settings.ring_token_path.is_file() else "sign_in"
+    if state in ("connecting", "offline"):
+        return state
+    return "connected"
+
+
+def _ring(db: Session, settings: Settings) -> Check:
+    saved, step = _ring_state(db), ring_step(db, settings)
+    state, detail = RING[saved["state"]]
+    if step == "sign_in_again":
+        detail = "Ring no longer accepts the saved sign-in"
+    elif step == "connected" and "cameras" in saved:
+        names = ", ".join(saved["cameras"])
+        detail += f". Cameras: {names}" if names else ". No camera found in this account"
+    help_text = "docker compose run --rm worker auth" if step.startswith("sign_in") else ""
     return Check("ring", "Ring account", state, detail, help_text)
 
 

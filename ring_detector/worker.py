@@ -60,6 +60,8 @@ class Worker:
         self._stop = asyncio.Event()
         self._new_event = asyncio.Event()
         self._connected = asyncio.Event()
+        self._new_sign_in = asyncio.Event()
+        self._wakes = {"events": self._new_event, "ring": self._new_sign_in}
         self._tasks: set[asyncio.Task[Any]] = set()
         self._busy: dict[str, float] = {}  # when each running step began, on the loop's clock
         self._last_contact = now()
@@ -76,6 +78,7 @@ class Worker:
         async with asyncio.TaskGroup() as group:
             for name, step, every in (
                 ("ring", self._keep_connected, 60),
+                ("sign-in", self._notice_sign_in, 5),
                 ("history", self._read_history, self._settings.history_minutes * 60),
                 ("events", self._next_event, 5),
                 ("descriptions", self._next_description, 10),
@@ -99,7 +102,7 @@ class Worker:
                 log.exception("%s failed; trying again", name)
             del self._busy[name]
             if not again:
-                await self._pause(every, wake=self._new_event if name == "events" else None)
+                await self._pause(every, wake=self._wakes.get(name))
 
     async def _pause(self, seconds: float, wake: asyncio.Event | None = None) -> None:
         waits = [asyncio.create_task(e.wait()) for e in (self._stop, wake) if e]
@@ -111,6 +114,16 @@ class Worker:
 
     # --- Ring ---
 
+    async def _notice_sign_in(self) -> bool:
+        """The owner signs in from the web app or a terminal, which are other processes."""
+        if await asyncio.to_thread(self._account.replaced):
+            log.info("There is a new Ring sign-in")
+            self._connected.clear()
+            self._behind = True
+            self._new_sign_in.set()
+            await self._account.close()
+        return False
+
     async def _keep_connected(self) -> bool:
         if not self._connected.is_set():
             try:
@@ -120,16 +133,22 @@ class Worker:
                 return False
             self._connected.set()
             await asyncio.to_thread(self._sync_cameras)
+            await asyncio.to_thread(self._save_connection, "starting")
         if not self._account.listening:
             try:
                 started = await self._account.listen(self._on_push)
                 log.info("Push listener %s", "started" if started else "did not start")
             except Exception:
                 log.exception("Push listener did not start; the history brings the events")
-        self._last_contact = now()
-        state = "listening" if self._account.listening else "polling"
-        await asyncio.to_thread(self._save, "ring", {"state": state, "detail": ""})
+        if self._connected.is_set():  # not closed for a new sign-in meanwhile
+            self._last_contact = now()
+            state = "listening" if self._account.listening else "polling"
+            await asyncio.to_thread(self._save_connection, state)
         return False
+
+    def _save_connection(self, state: str) -> None:
+        names = [c.name for c in self._account.cameras()]
+        self._save("ring", {"state": state, "cameras": names})
 
     def _no_contact(self, err: Exception) -> None:
         signed_out = isinstance(err, NotSignedIn)
@@ -141,7 +160,7 @@ class Worker:
                     self._pipeline.trouble(
                         db,
                         "Ring needs you to sign in again",
-                        "Nothing is watched until you do: docker compose run --rm worker auth",
+                        "Nothing is watched until you do. Open Setup in the app.",
                     )
             elif now() - self._last_contact > LOST_CONTACT:
                 self._pipeline.trouble(
@@ -196,7 +215,7 @@ class Worker:
         try:
             await asyncio.wait_for(self._connected.wait(), timeout=30)
         except TimeoutError:
-            return False
+            return True
         try:
             cameras = await self._account.refresh()
             await asyncio.to_thread(self._sync_cameras)
