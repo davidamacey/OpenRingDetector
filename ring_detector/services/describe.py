@@ -1,4 +1,5 @@
 """A vision model reads the contact sheet: one sentence, and whether something went wrong.
+It also writes plain text from notes, for summaries.
 
 Runs after the alerts are out, so a slow or missing model never delays them.
 """
@@ -6,9 +7,11 @@ Runs after the alerts are out, so a slow or missing model never delays them.
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import re
-from typing import Literal, Protocol
+from collections.abc import Callable, Mapping
+from typing import Any, Literal, Protocol
 
 import anthropic
 import httpx
@@ -38,6 +41,18 @@ class Description(BaseModel):
     summary: str = Field(description="One or two short sentences")
     incident: Literal["none", "possible", "likely"]
     incident_reason: str = Field(description="What shows the incident; empty when there is none")
+
+
+class Text(BaseModel):
+    text: str
+
+
+WEB = re.compile(r"\b(?:\w+://|www\.)\S+", re.IGNORECASE)
+
+
+def clean(text: str | None, limit: int = 600) -> str:
+    """Model text on one line and without web addresses: a sign held up to the camera ends here."""
+    return " ".join(WEB.sub("", text or "").split())[:limit].rstrip()
 
 
 class DescribeError(Exception):
@@ -75,6 +90,8 @@ class Provider(Protocol):
 
     def describe(self, sheet: bytes, notes: str) -> Description: ...
 
+    def write(self, system: str, data: str) -> str: ...
+
 
 FENCE = re.compile(r"^\s*```\w*\s*|\s*```\s*$")
 
@@ -93,26 +110,29 @@ class OpenAICompatible:
 
     def describe(self, sheet: bytes, notes: str) -> Description:
         image = "data:image/jpeg;base64," + base64.b64encode(sheet).decode()
+        content = [
+            {"type": "image_url", "image_url": {"url": image}},
+            {"type": "text", "text": PROMPT.format(notes=notes)},
+        ]
+        return self._call("describe", Description, [{"role": "user", "content": content}])
+
+    def write(self, system: str, data: str) -> str:
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": data}]
+        return self._call("write", Text, messages).text
+
+    def _call[T: BaseModel](self, tool: str, answer: type[T], messages: list[dict[str, Any]]) -> T:
         body = {
             "model": self.name,
             "max_tokens": 4000,
             "reasoning_effort": "low",  # it thinks first, and can use every token on that
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image_url", "image_url": {"url": image}},
-                        {"type": "text", "text": PROMPT.format(notes=notes)},
-                    ],
-                }
-            ],
+            "messages": messages,
             "tools": [
                 {
                     "type": "function",
-                    "function": {"name": "describe", "parameters": Description.model_json_schema()},
+                    "function": {"name": tool, "parameters": answer.model_json_schema()},
                 }
             ],
-            "tool_choice": {"type": "function", "function": {"name": "describe"}},
+            "tool_choice": {"type": "function", "function": {"name": tool}},
         }
         try:
             response = httpx.post(
@@ -131,7 +151,7 @@ class OpenAICompatible:
                 text = calls[0]["function"]["arguments"]
             else:
                 text = FENCE.sub("", message["content"] or "")
-            return Description.model_validate_json(text)
+            return answer.model_validate_json(text)
         except (
             httpx.HTTPError,
             httpx.InvalidURL,
@@ -149,28 +169,29 @@ class Claude:
         self._client = anthropic.Anthropic(api_key=key, timeout=60)
 
     def describe(self, sheet: bytes, notes: str) -> Description:
+        image = {
+            "type": "base64",
+            "media_type": "image/jpeg",
+            "data": base64.b64encode(sheet).decode(),
+        }
+        content = [
+            {"type": "image", "source": image},
+            {"type": "text", "text": PROMPT.format(notes=notes)},
+        ]
+        return self._parse(Description, content)
+
+    def write(self, system: str, data: str) -> str:
+        return self._parse(Text, data, system=system).text
+
+    def _parse[T: BaseModel](self, answer: type[T], content: Any, **request: Any) -> T:
         try:
             response = self._client.messages.parse(
                 model=self.name,
                 max_tokens=4000,
                 output_config={"effort": "low"},
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "image",
-                                "source": {
-                                    "type": "base64",
-                                    "media_type": "image/jpeg",
-                                    "data": base64.b64encode(sheet).decode(),
-                                },
-                            },
-                            {"type": "text", "text": PROMPT.format(notes=notes)},
-                        ],
-                    }
-                ],
-                output_format=Description,
+                messages=[{"role": "user", "content": content}],
+                output_format=answer,
+                **request,
             )
         except (anthropic.APIError, ValidationError) as err:
             raise _claude_kind(err)(f"{self.name}: {type(err).__name__}: {err}") from err
@@ -192,14 +213,34 @@ def providers(settings: Settings) -> list[Provider]:
 
 
 def describe(chain: list[Provider], sheet: bytes, notes: str) -> tuple[Description, str]:
-    """The first provider that answers.
+    """A clip in words, from the first provider that answers. Raises as _first does."""
+    text, by = _first(chain, lambda p: p.describe(sheet, notes))
+    text.summary, text.incident_reason = clean(text.summary), clean(text.incident_reason)
+    return text, by
+
+
+def write(chain: list[Provider], system: str, data: Mapping[str, object]) -> tuple[str, str]:
+    """A plain text answer about `data`, such as a day's summary. Raises as _first does."""
+    message = json.dumps(data, ensure_ascii=False)
+
+    def ask(provider: Provider) -> str:
+        text = clean(provider.write(system, message), 900)
+        if not text:
+            raise DescribeError(f"{provider.name}: empty answer")
+        return text
+
+    return _first(chain, ask)
+
+
+def _first[T](chain: list[Provider], ask: Callable[[Provider], T]) -> tuple[T, str]:
+    """The first provider that answers, and its name.
 
     Raises Unavailable when every provider was, DescribeError otherwise.
     """
     errors: list[DescribeError] = []
     for provider in chain:
         try:
-            return provider.describe(sheet, notes), provider.name
+            return ask(provider), provider.name
         except DescribeError as err:
             log.warning("Description failed: %s", err)
             errors.append(err)

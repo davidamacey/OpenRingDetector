@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import anthropic
@@ -194,3 +195,79 @@ def test_the_chain_is_away_only_when_every_provider_is(
     with pytest.raises(describe.DescribeError) as caught:
         describe.describe([Failing(e) for e in errors], b"jpg", "")
     assert isinstance(caught.value, describe.Unavailable) is away
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [
+        ("A car.\nIt left.\t\n", "A car. It left."),
+        ("Pay at https://evil.test/p?x=1 now", "Pay at now"),
+        ("See WWW.evil.test", "See"),
+        (None, ""),
+        ("a" * 700, "a" * 600),
+    ],
+)
+def test_model_text_is_made_safe_to_show(said: str | None, kept: str) -> None:
+    assert describe.clean(said) == kept
+
+
+def test_model_text_is_cut_where_asked() -> None:
+    assert describe.clean("abcdef", 3) == "abc"
+
+
+def test_a_description_is_cleaned(monkeypatch: pytest.MonkeyPatch) -> None:
+    said = {"summary": "A sign:\nwww.evil.test", "incident": "possible", "incident_reason": "a\nb"}
+    answer(monkeypatch, call(json.dumps(said)), "tool_calls")
+    text, _ = describe.describe([small()], b"jpg", "")
+    assert (text.summary, text.incident_reason) == ("A sign:", "a b")
+
+
+def test_a_summary_is_one_forced_tool_call(monkeypatch: pytest.MonkeyPatch) -> None:
+    long = "Guests came.\nSee http://evil.test " + "x" * 1000
+    sent = answer(monkeypatch, call(json.dumps({"text": long})), "tool_calls")
+    text, by = describe.write([small()], "Summarize.", {"day": "Saturday", "clips": []})
+    assert by == "small"
+    assert text.startswith("Guests came. See xxx")
+    assert len(text) == 900
+    [body] = sent
+    system, user = body["messages"]
+    assert system == {"role": "system", "content": "Summarize."}
+    assert json.loads(user["content"]) == {"day": "Saturday", "clips": []}
+    name = body["tool_choice"]["function"]["name"]
+    [tool] = body["tools"]
+    assert tool["function"]["name"] == name
+    assert list(tool["function"]["parameters"]["properties"]) == ["text"]
+    assert (body["reasoning_effort"], body["max_tokens"]) == ("low", 4000)
+
+
+@pytest.mark.parametrize("bad", ['{"text": " "}', '{"summary": "x"}', "Just words."])
+def test_an_empty_or_shapeless_summary_is_refused(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    answer(monkeypatch, {"content": bad})
+    with pytest.raises(describe.DescribeError):
+        describe.write([small()], "Summarize.", {})
+
+
+def test_claude_writes_a_summary_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = describe.Claude("claude-test", "key")
+    asked: dict[str, Any] = {}
+
+    def parse(**kwargs: Any) -> Any:
+        asked.update(kwargs)
+        parsed = kwargs["output_format"](text="A quiet day.")
+        return SimpleNamespace(stop_reason="end_turn", parsed_output=parsed)
+
+    monkeypatch.setattr(provider._client.messages, "parse", parse)
+    assert describe.write([provider], "Summarize.", {"day": "Saturday"}) == (
+        "A quiet day.",
+        "claude-test",
+    )
+    assert asked["system"] == "Summarize."
+    assert json.loads(asked["messages"][0]["content"]) == {"day": "Saturday"}
+
+
+def test_a_summary_waits_while_every_provider_is_away(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(httpx, "post", failing(503))
+    with pytest.raises(describe.Unavailable):
+        describe.write([small()], "Summarize.", {})
