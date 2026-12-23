@@ -28,6 +28,8 @@ Version 3.0.0, a rewrite. See "Upgrade from version 2" in the README.
 - Ring sign-in on the Setup page; the worker connects by itself.
 - One `ringd` command: `migrate`, `worker`, `api`, `auth`, `import`, `healthcheck`, `openapi`.
 - New web app in the style of OpenProcessor's Cropwright, OpenAudio and OpenSpeakers.
+- `openringdetector.sh` (start, stop, update, logs, backup, restore, uninstall) and the one-line
+  installer `setup-openringdetector.sh`.
 - Publishing to a shared, token-protected ntfy server (`docker-compose.ntfy-shared.yml`);
   `ALLOWED_HOSTS`; the Setup checklist says when alerts would only work at home.
 - The "Open" link in alerts is sent only when `PUBLIC_URL` is https.
