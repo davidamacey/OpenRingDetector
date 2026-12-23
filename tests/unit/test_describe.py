@@ -42,9 +42,94 @@ def test_an_answer_outside_the_schema_is_refused(monkeypatch: pytest.MonkeyPatch
         describe.OpenAICompatible("http://llm.test/v1", "small", "").describe(b"jpg", "")
 
 
+def configured(**given: Any) -> Settings:
+    unset: dict[str, Any] = {
+        "vlm_url": "",
+        "vlm_model": "",
+        "anthropic_api_key": None,
+        "openai_api_key": None,
+        "llm_provider": "",
+    }
+    return Settings(_env_file=None, **{**unset, **given})
+
+
+ALL: dict[str, Any] = {
+    "vlm_url": "http://llm.test/v1",
+    "vlm_model": "small",
+    "anthropic_api_key": "a",
+    "openai_api_key": "o",
+}
+
+
+def names(**given: Any) -> list[str]:
+    return [p.name for p in describe.providers(configured(**given))]
+
+
 def test_nothing_is_described_unless_set_up() -> None:
-    settings = Settings(_env_file=None, vlm_url="", anthropic_api_key=None)
-    assert describe.providers(settings) == []
+    assert names() == []
+
+
+def test_every_provider_set_up_is_asked_the_local_one_first() -> None:
+    assert names(**ALL) == ["small", "claude-haiku-5-5", "gpt-6-luna"]
+
+
+@pytest.mark.parametrize(
+    ("chosen", "asked"),
+    [
+        ("openai", ["gpt-6-luna"]),
+        (" Claude, local ", ["claude-haiku-5-5", "small"]),
+        ("openai,openai", ["gpt-6-luna"]),
+    ],
+)
+def test_llm_provider_chooses_who_is_asked_and_in_what_order(chosen: str, asked: list[str]) -> None:
+    assert names(**ALL, llm_provider=chosen) == asked
+
+
+def test_a_chosen_provider_that_is_not_set_up_is_not_asked() -> None:
+    assert names(llm_provider="openai", anthropic_api_key="a") == []
+
+
+def test_an_unknown_provider_name_is_refused() -> None:
+    with pytest.raises(ValueError, match="chatgtp"):
+        configured(llm_provider="chatgtp")
+
+
+def openai() -> describe.Provider:
+    [provider] = describe.providers(configured(openai_api_key="o"))
+    return provider
+
+
+def test_openai_is_asked_for_its_own_structured_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[tuple[str, dict[str, str], dict[str, Any]]] = []
+
+    def post(url: str, json: dict[str, Any], headers: dict[str, str], **_: Any) -> httpx.Response:
+        seen.append((url, headers, json))
+        body = {"choices": [{"message": {"content": GOOD}, "finish_reason": "stop"}]}
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", post)
+    assert openai().describe(b"jpg", "").summary == "A car came."
+    [(url, headers, body)] = seen
+    assert url == "https://api.openai.com/v1/chat/completions"
+    assert headers == {"Authorization": "Bearer o"}
+    assert body["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {
+            "name": "describe",
+            "strict": True,
+            "schema": describe.Description.model_json_schema() | {"additionalProperties": False},
+        },
+    }
+    assert (body["model"], body["max_completion_tokens"]) == ("gpt-6-luna", 4000)
+    assert not {"tools", "tool_choice", "max_tokens", "reasoning_effort"} & body.keys()
+    [message] = body["messages"]
+    assert message["content"][0]["image_url"]["url"] == "data:image/jpeg;base64,anBn"
+
+
+def test_an_openai_refusal_is_no_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    answer(monkeypatch, {"content": None, "refusal": "no"})
+    with pytest.raises(describe.DescribeError):
+        openai().describe(b"jpg", "")
 
 
 def answer(

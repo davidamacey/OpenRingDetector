@@ -120,20 +120,18 @@ class OpenAICompatible:
         messages = [{"role": "system", "content": system}, {"role": "user", "content": data}]
         return self._call("write", Text, messages).text
 
-    def _call[T: BaseModel](self, tool: str, answer: type[T], messages: list[dict[str, Any]]) -> T:
-        body = {
-            "model": self.name,
+    def _request(self, name: str, schema: dict[str, Any]) -> dict[str, Any]:
+        """What makes the answer come back in this shape."""
+        return {
             "max_tokens": 4000,
             "reasoning_effort": "low",  # it thinks first, and can use every token on that
-            "messages": messages,
-            "tools": [
-                {
-                    "type": "function",
-                    "function": {"name": tool, "parameters": answer.model_json_schema()},
-                }
-            ],
-            "tool_choice": {"type": "function", "function": {"name": tool}},
+            "tools": [{"type": "function", "function": {"name": name, "parameters": schema}}],
+            "tool_choice": {"type": "function", "function": {"name": name}},
         }
+
+    def _call[T: BaseModel](self, tool: str, answer: type[T], messages: list[dict[str, Any]]) -> T:
+        request = self._request(tool, answer.model_json_schema())
+        body = {"model": self.name, "messages": messages, **request}
         try:
             response = httpx.post(
                 self._url,
@@ -161,6 +159,28 @@ class OpenAICompatible:
             ValueError,
         ) as err:
             raise _http_kind(err)(f"{self.name}: {type(err).__name__}: {err}") from err
+
+
+class OpenAI(OpenAICompatible):
+    """OpenAI's own API, which holds the answer to a schema itself.
+
+    Its newer models take `max_completion_tokens`, not `max_tokens`.
+    https://developers.openai.com/api/docs/guides/structured-outputs
+    https://developers.openai.com/api/docs/guides/images-vision
+    """
+
+    def __init__(self, model: str, key: str) -> None:
+        super().__init__("https://api.openai.com/v1", model, key)
+
+    def _request(self, name: str, schema: dict[str, Any]) -> dict[str, Any]:
+        strict = {**schema, "additionalProperties": False}
+        return {
+            "max_completion_tokens": 4000,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": name, "strict": True, "schema": strict},
+            },
+        }
 
 
 class Claude:
@@ -201,15 +221,18 @@ class Claude:
 
 
 def providers(settings: Settings) -> list[Provider]:
-    found: list[Provider] = []
+    """Who to ask, in order: those LLM_PROVIDER names, or else every one that is set up."""
+    found: dict[str, Provider] = {}
     if settings.vlm_url and settings.vlm_model:
         key = settings.vlm_api_key.get_secret_value() if settings.vlm_api_key else ""
-        found.append(OpenAICompatible(settings.vlm_url, settings.vlm_model, key))
+        found["local"] = OpenAICompatible(settings.vlm_url, settings.vlm_model, key)
     if settings.anthropic_api_key:
-        found.append(
-            Claude(settings.anthropic_model, settings.anthropic_api_key.get_secret_value())
+        found["claude"] = Claude(
+            settings.anthropic_model, settings.anthropic_api_key.get_secret_value()
         )
-    return found
+    if settings.openai_api_key:
+        found["openai"] = OpenAI(settings.openai_model, settings.openai_api_key.get_secret_value())
+    return [found[name] for name in settings.llm_providers or found if name in found]
 
 
 def describe(chain: list[Provider], sheet: bytes, notes: str) -> tuple[Description, str]:
