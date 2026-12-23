@@ -13,29 +13,44 @@ from sqlalchemy.orm import Session
 
 from ring_detector.api import present, schemas
 from ring_detector.api.deps import Config, Db, Files, found, need_offsets
-from ring_detector.db import alerts, people
+from ring_detector.db import activity, alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
 from ring_detector.services import teach
-from ring_detector.services.days import day_start, week_start
+from ring_detector.services.days import day_bounds, day_start, week_start
 from ring_detector.services.pipeline import Pipeline
 
 router = APIRouter()
 
 JPEG: dict[int | str, dict[str, Any]] = {200: {"content": {"image/jpeg": {}}}}
+NOTABLE = timedelta(days=7)
+TODAY_MARKS = 200
 
 
 @router.get("/overview", tags=["house"])
-def overview(db: Db) -> schemas.Overview:
-    """Who is there now, what needs paying, and what mattered lately."""
+def overview(db: Db, settings: Config) -> schemas.Overview:
+    """Who is there now, what needs paying, what today brought and what mattered lately."""
     latest = ev.page(db, ev.EventFilter(), None, 1)
     pictures = ev.latest_pictures(db)
+    now = datetime.now(UTC)
+    today = now.astimezone(settings.tz).date()
+    since, until = day_bounds(today, settings.tz)
+    week = day_start(week_start(today), settings.tz)
     return schemas.Overview(
         cameras=[present.overview_camera(c, pictures.get(c.id)) for c in ev.cameras(db)],
         here_now=[present.visit(v) for v in people.open_visits(db)],
         to_pay=[present.visit(v) for v in people.visits(db, unpaid=True, limit=20)],
-        last_24_hours=ev.counts_since(db, datetime.now(UTC) - timedelta(hours=24)),
-        notable=present.events(db, ev.notable(db, 12)),
+        known_lately=present.known_lately(
+            people.last_visits(db), people.visits_by_subject(db, week)
+        ),
+        today=schemas.Today(
+            starts_at=since,
+            ends_at=until,
+            counts=present.category_counts(ev.counts_since(db, since, until)),
+            marks=present.marks(db, since, until, TODAY_MARKS)[0],
+            visits=[present.visit_span(v) for v in activity.visits_during(db, since, until)],
+        ),
+        notable=present.events(db, ev.notable(db, 12, now - NOTABLE)),
         scenes=[
             w.name
             for w in alerts.watches(db, enabled_only=True)
@@ -50,7 +65,8 @@ def overview(db: Db) -> schemas.Overview:
 
 @router.get("/cameras", tags=["cameras"])
 def list_cameras(db: Db) -> list[schemas.CameraOut]:
-    return [present.camera(c) for c in ev.cameras(db)]
+    pictures = ev.latest_pictures(db)
+    return [present.camera(c, pictures.get(c.id)) for c in ev.cameras(db)]
 
 
 @router.post("/cameras/{uuid}/snapshot", status_code=202, tags=["cameras"])
@@ -60,7 +76,7 @@ def request_snapshot(uuid: UUID, db: Db) -> schemas.CameraOut:
     if camera.ring_id is None:
         raise HTTPException(409, "This camera only has imported clips")
     camera.snapshot_requested_at, camera.snapshot_error = datetime.now(UTC), None
-    return present.camera(camera)
+    return present.camera(camera, ev.latest_pictures(db).get(camera.id))
 
 
 @router.get(

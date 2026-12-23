@@ -32,7 +32,7 @@ export interface paths {
         };
         /**
          * Overview
-         * @description Who is there now, what needs paying, and what mattered lately.
+         * @description Who is there now, what needs paying, what today brought and what mattered lately.
          */
         get: operations["overview"];
         put?: never;
@@ -638,8 +638,18 @@ export interface components {
             snapshot_at: string | null;
             /** Snapshot Pending */
             snapshot_pending: boolean;
+            /**
+             * Snapshot Requested At
+             * @description Since when it is being taken
+             */
+            snapshot_requested_at: string | null;
             /** Snapshot Error */
             snapshot_error: string | null;
+            /**
+             * Last Motion At
+             * @description The newest clip with a stored picture
+             */
+            last_motion_at: string | null;
         };
         /** CameraPicture */
         CameraPicture: {
@@ -982,6 +992,19 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** KnownLately */
+        KnownLately: {
+            /** Subject */
+            subject: string;
+            /**
+             * Subject Uuid
+             * Format: uuid
+             */
+            subject_uuid: string;
+            last_visit: components["schemas"]["VisitSpan"] | null;
+            /** Visits This Week */
+            visits_this_week: number;
+        };
         /**
          * Mark
          * @description A clip on a day's bar.
@@ -1076,13 +1099,15 @@ export interface components {
             here_now: components["schemas"]["VisitOut"][];
             /** To Pay */
             to_pay: components["schemas"]["VisitOut"][];
-            /** Last 24 Hours */
-            last_24_hours: {
-                [key: string]: number;
-            };
+            /**
+             * Known Lately
+             * @description Latest visitor first, then the rest
+             */
+            known_lately: components["schemas"]["KnownLately"][];
+            today: components["schemas"]["Today"];
             /**
              * Notable
-             * @description Latest important events, newest first
+             * @description Important events of the last 7 days, newest first
              */
             notable: components["schemas"]["EventOut"][];
             /**
@@ -1110,8 +1135,18 @@ export interface components {
             snapshot_at: string | null;
             /** Snapshot Pending */
             snapshot_pending: boolean;
+            /**
+             * Snapshot Requested At
+             * @description Since when it is being taken
+             */
+            snapshot_requested_at: string | null;
             /** Snapshot Error */
             snapshot_error: string | null;
+            /**
+             * Last Motion At
+             * @description The newest clip with a stored picture
+             */
+            last_motion_at: string | null;
             /** @description The newest picture there is of this camera */
             picture: components["schemas"]["CameraPicture"] | null;
         };
@@ -1390,6 +1425,34 @@ export interface components {
              * @description Recent detections that are now this subject
              */
             matches: number;
+        };
+        /** Today */
+        Today: {
+            /**
+             * Starts At
+             * Format: date-time
+             * @description Midnight at the house
+             */
+            starts_at: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /**
+             * Marks
+             * @description The newest 200 clips of today, oldest first
+             */
+            marks: components["schemas"]["Mark"][];
+            /**
+             * Visits
+             * @description Visits going on at some point of today
+             */
+            visits: components["schemas"]["VisitSpan"][];
         };
         /** ValidationError */
         ValidationError: {

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import numpy as np
 from sqlalchemy import (
     ColumnElement,
+    Row,
     Time,
     and_,
     case,
@@ -17,6 +19,7 @@ from sqlalchemy import (
     func,
     or_,
     select,
+    true,
     tuple_,
     update,
 )
@@ -356,6 +359,34 @@ def neighbour_visits(db: Session, visit: Visit) -> tuple[UUID | None, UUID | Non
     before = mine.where(key < this).order_by(Visit.arrived_at.desc(), Visit.id.desc())
     after = mine.where(key > this).order_by(Visit.arrived_at, Visit.id)
     return db.scalar(before), db.scalar(after)
+
+
+def last_visits(db: Session) -> list[Row[Any]]:
+    """Every subject (`subject_uuid`, `subject`, `subject_id`) with its newest visit, if any."""
+    newest = (
+        select(Visit.uuid, Visit.arrived_at, Visit.departed_at, Visit.paid_at)
+        .where(Visit.subject_id == Subject.id)
+        .order_by(Visit.arrived_at.desc())
+        .limit(1)
+        .lateral()
+    )
+    query = select(
+        Subject.id.label("subject_id"),
+        Subject.uuid.label("subject_uuid"),
+        Subject.name.label("subject"),
+        newest,
+    ).outerjoin(newest, true())
+    return list(db.execute(query))
+
+
+def visits_by_subject(db: Session, since: datetime) -> dict[int, int]:
+    """Visits each subject began since then."""
+    rows = db.execute(
+        select(Visit.subject_id, func.count())
+        .where(Visit.arrived_at >= since)
+        .group_by(Visit.subject_id)
+    )
+    return {subject: n for subject, n in rows}
 
 
 def visits_of_at(db: Session, subject_ids: list[int], at: datetime) -> list[Visit]:

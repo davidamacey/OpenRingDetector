@@ -181,7 +181,7 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
     ),
     "claim": (lambda db: ev.claim_next(db, NOW, timedelta(minutes=1)), "ix_events_queue"),
     "describe": (lambda db: ev.next_to_describe(db, NOW), "ix_events_describe_queue"),
-    "notable": (lambda db: ev.notable(db, 12), "ix_events_notable"),
+    "notable": (lambda db: ev.notable(db, 12, NOW - timedelta(days=7)), "ix_events_notable"),
     "camera pictures": (lambda db: ev.latest_pictures(db), "ix_events_camera_pictured"),
     "footage": (lambda db: ev.oldest_footage(db, 10), "ix_events_footage"),
     "visits": (lambda db: people.visits(db), "ix_visits_arrived_at_id"),
@@ -208,6 +208,14 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
             db, Event(id=1, occurred_at=NOW), NOW - timedelta(days=1), NOW + timedelta(days=1)
         ),
         "ix_events_occurred_at_id",
+    ),
+    "last visit of each subject": (
+        lambda db: people.last_visits(db),
+        "ix_visits_subject_id_arrived_at",
+    ),
+    "visits of each subject this week": (
+        lambda db: people.visits_by_subject(db, NOW - timedelta(days=7)),
+        "ix_visits_arrived_at_id",
     ),
     "frames by key": (lambda db: ev.frame_uuids(db, [1, 2]), "pk_frames"),
     "visits of a subject": (lambda db: people.subject_visits(db, 1), "visits_.*subject"),

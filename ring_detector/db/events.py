@@ -219,11 +219,11 @@ def page(db: Session, f: EventFilter, after: UUID | None, limit: int) -> list[Ev
     return list(db.scalars(query))
 
 
-def notable(db: Session, limit: int) -> list[Event]:
+def notable(db: Session, limit: int, since: datetime) -> list[Event]:
     return list(
         db.scalars(
             select(Event)
-            .where(Event.important, Event.status == "done")
+            .where(Event.important, Event.status == "done", Event.occurred_at >= since)
             .order_by(Event.occurred_at.desc(), Event.id.desc())
             .limit(limit)
             .options(joinedload(Event.camera))

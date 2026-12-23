@@ -83,7 +83,7 @@
           "house"
         ],
         "summary": "Overview",
-        "description": "Who is there now, what needs paying, and what mattered lately.",
+        "description": "Who is there now, what needs paying, what today brought and what mattered lately.",
         "operationId": "overview",
         "parameters": [
           {
@@ -2863,6 +2863,19 @@
             "type": "boolean",
             "title": "Snapshot Pending"
           },
+          "snapshot_requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Requested At",
+            "description": "Since when it is being taken"
+          },
           "snapshot_error": {
             "anyOf": [
               {
@@ -2873,6 +2886,19 @@
               }
             ],
             "title": "Snapshot Error"
+          },
+          "last_motion_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Motion At",
+            "description": "The newest clip with a stored picture"
           }
         },
         "type": "object",
@@ -2883,7 +2909,9 @@
           "battery",
           "snapshot_at",
           "snapshot_pending",
-          "snapshot_error"
+          "snapshot_requested_at",
+          "snapshot_error",
+          "last_motion_at"
         ],
         "title": "CameraOut"
       },
@@ -3756,6 +3784,41 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
+      "KnownLately": {
+        "properties": {
+          "subject": {
+            "type": "string",
+            "title": "Subject"
+          },
+          "subject_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Subject Uuid"
+          },
+          "last_visit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VisitSpan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "visits_this_week": {
+            "type": "integer",
+            "title": "Visits This Week"
+          }
+        },
+        "type": "object",
+        "required": [
+          "subject",
+          "subject_uuid",
+          "last_visit",
+          "visits_this_week"
+        ],
+        "title": "KnownLately"
+      },
       "Mark": {
         "properties": {
           "uuid": {
@@ -3952,12 +4015,16 @@
             "type": "array",
             "title": "To Pay"
           },
-          "last_24_hours": {
-            "additionalProperties": {
-              "type": "integer"
+          "known_lately": {
+            "items": {
+              "$ref": "#/components/schemas/KnownLately"
             },
-            "type": "object",
-            "title": "Last 24 Hours"
+            "type": "array",
+            "title": "Known Lately",
+            "description": "Latest visitor first, then the rest"
+          },
+          "today": {
+            "$ref": "#/components/schemas/Today"
           },
           "notable": {
             "items": {
@@ -3965,7 +4032,7 @@
             },
             "type": "array",
             "title": "Notable",
-            "description": "Latest important events, newest first"
+            "description": "Important events of the last 7 days, newest first"
           },
           "scenes": {
             "items": {
@@ -3993,7 +4060,8 @@
           "cameras",
           "here_now",
           "to_pay",
-          "last_24_hours",
+          "known_lately",
+          "today",
           "notable",
           "scenes",
           "last_event_at"
@@ -4043,6 +4111,19 @@
             "type": "boolean",
             "title": "Snapshot Pending"
           },
+          "snapshot_requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Requested At",
+            "description": "Since when it is being taken"
+          },
           "snapshot_error": {
             "anyOf": [
               {
@@ -4053,6 +4134,19 @@
               }
             ],
             "title": "Snapshot Error"
+          },
+          "last_motion_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Motion At",
+            "description": "The newest clip with a stored picture"
           },
           "picture": {
             "anyOf": [
@@ -4074,7 +4168,9 @@
           "battery",
           "snapshot_at",
           "snapshot_pending",
+          "snapshot_requested_at",
           "snapshot_error",
+          "last_motion_at",
           "picture"
         ],
         "title": "OverviewCamera"
@@ -4717,6 +4813,64 @@
           "matches"
         ],
         "title": "TeachOut"
+      },
+      "Today": {
+        "properties": {
+          "starts_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Starts At",
+            "description": "Midnight at the house"
+          },
+          "ends_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Ends At"
+          },
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "incident",
+                "wildlife",
+                "known",
+                "person",
+                "vehicle",
+                "animal",
+                "quiet"
+              ]
+            },
+            "type": "object",
+            "title": "Counts"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/Mark"
+            },
+            "type": "array",
+            "title": "Marks",
+            "description": "The newest 200 clips of today, oldest first"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/VisitSpan"
+            },
+            "type": "array",
+            "title": "Visits",
+            "description": "Visits going on at some point of today"
+          }
+        },
+        "type": "object",
+        "required": [
+          "starts_at",
+          "ends_at",
+          "counts",
+          "marks",
+          "visits"
+        ],
+        "title": "Today"
       },
       "ValidationError": {
         "properties": {

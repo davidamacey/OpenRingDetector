@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import Row
 from sqlalchemy.orm import Session
 
 from ring_detector.api import schemas as s
@@ -19,7 +20,8 @@ from ring_detector.db.models import Camera, Detection, Event, Subject, Visit
 from ring_detector.services.days import day_bounds
 
 
-def camera(c: Camera) -> s.CameraOut:
+def camera(c: Camera, seen: tuple[UUID, datetime] | None) -> s.CameraOut:
+    """`seen` is its newest event with a picture."""
     return s.CameraOut(
         uuid=c.uuid,
         name=c.name,
@@ -27,7 +29,9 @@ def camera(c: Camera) -> s.CameraOut:
         battery=c.battery,
         snapshot_at=c.snapshot_at,
         snapshot_pending=c.snapshot_requested_at is not None,
+        snapshot_requested_at=c.snapshot_requested_at,
         snapshot_error=c.snapshot_error,
+        last_motion_at=seen[1] if seen else None,
     )
 
 
@@ -37,7 +41,7 @@ def overview_camera(c: Camera, seen: tuple[UUID, datetime] | None) -> s.Overview
     live = c.snapshot_at
     if c.snapshot_path and live and (picture is None or live > picture.at):
         picture = s.CameraPicture(event=None, at=live)
-    return s.OverviewCamera(**camera(c).model_dump(), picture=picture)
+    return s.OverviewCamera(**camera(c, seen).model_dump(), picture=picture)
 
 
 def event(e: Event, names: dict[int, list[str]], match: ev.Match | None = None) -> s.EventOut:
@@ -125,6 +129,31 @@ def marks(db: Session, since: datetime, until: datetime, limit: int) -> tuple[li
         )
         for e in shown
     ], len(rows) > limit
+
+
+def known_lately(rows: list[Row[Any]], this_week: dict[int, int]) -> list[s.KnownLately]:
+    """`rows` are `people.last_visits`. Who came last is first; who never came is last."""
+    ordered = sorted(
+        rows, key=lambda r: r.arrived_at or datetime.min.replace(tzinfo=UTC), reverse=True
+    )
+    return [
+        s.KnownLately(
+            subject=r.subject,
+            subject_uuid=r.subject_uuid,
+            visits_this_week=this_week.get(r.subject_id, 0),
+            last_visit=None
+            if r.uuid is None
+            else s.VisitSpan(
+                uuid=r.uuid,
+                subject=r.subject,
+                subject_uuid=r.subject_uuid,
+                arrived_at=r.arrived_at,
+                departed_at=r.departed_at,
+                paid=r.paid_at is not None,
+            ),
+        )
+        for r in ordered
+    ]
 
 
 def visit_span(v: Visit) -> s.VisitSpan:

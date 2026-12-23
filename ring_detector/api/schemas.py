@@ -34,7 +34,9 @@ class CameraOut(Out):
     battery: int | None
     snapshot_at: datetime | None
     snapshot_pending: bool
+    snapshot_requested_at: datetime | None = Field(description="Since when it is being taken")
     snapshot_error: str | None
+    last_motion_at: datetime | None = Field(description="The newest clip with a stored picture")
 
 
 class EventOut(Out):
@@ -96,6 +98,19 @@ class VisitSpan(BaseModel):
     arrived_at: datetime
     departed_at: datetime | None
     paid: bool
+
+
+class Mark(BaseModel):
+    """A clip on a day's bar."""
+
+    uuid: UUID
+    at: datetime
+    category: Category
+    alert: bool = Field(description="It set off an alert")
+    headline: str = Field(description="What to call it")
+    subjects: list[str]
+    has_poster: bool
+    duration_s: float | None
 
 
 class EventDetail(EventOut):
@@ -253,19 +268,6 @@ class VisitEdit(BaseModel):
     notes: Notes | None = None
 
 
-class Mark(BaseModel):
-    """A clip on a day's bar."""
-
-    uuid: UUID
-    at: datetime
-    category: Category
-    alert: bool = Field(description="It set off an alert")
-    headline: str = Field(description="What to call it")
-    subjects: list[str]
-    has_poster: bool
-    duration_s: float | None
-
-
 class DayActivity(BaseModel):
     day: date
     starts_at: datetime = Field(description="Midnight at the house")
@@ -344,14 +346,30 @@ class OverviewCamera(CameraOut):
     picture: CameraPicture | None = Field(description="The newest picture there is of this camera")
 
 
+class KnownLately(BaseModel):
+    subject: str
+    subject_uuid: UUID
+    last_visit: VisitSpan | None
+    visits_this_week: int
+
+
+class Today(BaseModel):
+    starts_at: datetime = Field(description="Midnight at the house")
+    ends_at: datetime
+    counts: dict[Category, int]
+    marks: list[Mark] = Field(description="The newest 200 clips of today, oldest first")
+    visits: list[VisitSpan] = Field(description="Visits going on at some point of today")
+
+
 class Overview(BaseModel):
     """What is going on at the house now."""
 
     cameras: list[OverviewCamera]
     here_now: list[VisitOut]
     to_pay: list[VisitOut]
-    last_24_hours: dict[str, int]
-    notable: list[EventOut] = Field(description="Latest important events, newest first")
+    known_lately: list[KnownLately] = Field(description="Latest visitor first, then the rest")
+    today: Today
+    notable: list[EventOut] = Field(description="Important events of the last 7 days, newest first")
     scenes: list[str] = Field(description="Scene watches that are true now, such as snow")
     last_event_at: datetime | None
 

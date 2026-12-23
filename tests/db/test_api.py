@@ -850,3 +850,72 @@ def test_a_clip_knows_its_visits_and_the_clips_beside_it(client: TestClient) -> 
     assert detail(uuids[0]) == (None, uuids[1], [])
     assert detail(uuids[1]) == (uuids[0], uuids[2], [visit])
     assert detail(uuids[2]) == (uuids[1], None, [])
+
+
+def test_the_overview_says_who_came_lately_and_what_today_brought(client: TestClient) -> None:
+    now = datetime.now(UTC)
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        known(db, "Bravo")  # named, never came
+        record(db, now - timedelta(days=8), her, important=True)
+        lately = str(record(db, now - timedelta(days=6), important=True).uuid)
+        today = str(record(db, now, her, important=True, category="known").uuid)
+        stay(db, her, now - timedelta(days=30))
+        visit = str(stay(db, her, now, minutes=None).uuid)
+    view = client.get("/api/overview").json()
+    assert [e["uuid"] for e in view["notable"]] == [today, lately]
+    assert "last_24_hours" not in view
+    alfa, bravo = view["known_lately"]
+    assert (alfa["subject"], alfa["last_visit"]["uuid"], alfa["visits_this_week"]) == (
+        "Alfa",
+        visit,
+        1,
+    )
+    assert (bravo["subject"], bravo["last_visit"], bravo["visits_this_week"]) == ("Bravo", None, 0)
+    assert [m["uuid"] for m in view["today"]["marks"]] == [today]
+    assert view["today"]["counts"] == {"known": 1}
+    assert [v["uuid"] for v in view["today"]["visits"]] == [visit]
+    starts = datetime.fromisoformat(view["today"]["starts_at"]).astimezone(HOUSE)
+    assert starts == at_the_house(now.astimezone(HOUSE).date(), 0)
+
+
+def test_today_keeps_the_newest_200_marks(client: TestClient) -> None:
+    with session_scope() as db:
+        start = datetime.now(UTC)
+        made = [str(record(db, start + timedelta(milliseconds=n)).uuid) for n in range(201)]
+    view = client.get("/api/overview").json()
+    assert [m["uuid"] for m in view["today"]["marks"]] == made[1:]
+    assert view["today"]["counts"] == {"vehicle": 201}
+
+
+def test_the_overview_takes_the_same_queries_for_any_number(client: TestClient) -> None:
+    now = datetime.now(UTC)
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        record(db, now, her, important=True)
+        stay(db, her, now - timedelta(minutes=1))
+    one = statements(client, "/api/overview")
+    with session_scope() as db:
+        for n in range(1, 4):
+            other = known(db, f"Other {n}")
+            record(db, now + timedelta(milliseconds=n), other, camera="Side", important=True)
+            stay(db, other, now - timedelta(minutes=n))
+    assert statements(client, "/api/overview") == one
+
+
+def test_a_camera_says_when_a_picture_was_asked_for_and_motion_seen(client: TestClient) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch").uuid
+
+    def shown() -> dict[str, str | None]:
+        [found] = client.get("/api/cameras").json()
+        assert client.get("/api/overview").json()["cameras"][0].items() >= found.items()
+        return found
+
+    assert (shown()["snapshot_requested_at"], shown()["last_motion_at"]) == (None, None)
+    with session_scope() as db:
+        record(db, NOON)
+    asked = client.post(f"/api/cameras/{camera}/snapshot").json()
+    assert asked["snapshot_requested_at"]
+    assert datetime.fromisoformat(str(asked["last_motion_at"])) == NOON
+    assert shown()["snapshot_requested_at"] == asked["snapshot_requested_at"]
