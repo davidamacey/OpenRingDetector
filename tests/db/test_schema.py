@@ -12,8 +12,8 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import inspect, select, text
 
 from alembic import command
-from ring_detector.db import people
 from ring_detector.db import events as ev
+from ring_detector.db import people
 from ring_detector.db.migrate import migrate
 from ring_detector.db.models import Watch
 from ring_detector.db.session import get_engine, session_scope
@@ -91,14 +91,17 @@ def test_a_v2_database_is_set_aside_with_its_rows(database: None) -> None:
         assert conn.scalar(text("SELECT count(*) FROM detections")) == 0
 
 
-def plan(run: Callable[..., object]) -> str:
-    """The plan of the last SELECT that `run` sends, with sequential scans discouraged."""
+def plan(run: Callable[..., object], *, forced: bool = True) -> str:
+    """The plan of the first query of a table that `run` sends.
+
+    Forced: with sequential scans and sorts discouraged, as the tables here are nearly empty.
+    """
     from sqlalchemy import event
 
     seen: list[tuple[str, object]] = []
 
     def note(_c: object, _cur: object, sql: str, args: object, *_: object) -> None:
-        if sql.lstrip().upper().startswith("SELECT"):
+        if sql.lstrip().upper().startswith(("SELECT", "UPDATE")):
             seen.append((sql, args))
 
     engine = get_engine()
@@ -108,10 +111,12 @@ def plan(run: Callable[..., object]) -> str:
             run(db)
     finally:
         event.remove(engine, "before_cursor_execute", note)
-    sql, args = next(s for s in seen if "events" in s[0] or "frames" in s[0] or "visits" in s[0])
+    tables = ("events", "frames", "visits", "summaries", "notifications")
+    sql, args = next(s for s in seen if any(t in s[0] for t in tables))
     with engine.connect() as conn:
-        conn.exec_driver_sql("SET enable_seqscan = off")
-        conn.exec_driver_sql("SET enable_sort = off")
+        if forced:
+            conn.exec_driver_sql("SET enable_seqscan = off")
+            conn.exec_driver_sql("SET enable_sort = off")
         rows = conn.exec_driver_sql("EXPLAIN " + sql, args)  # type: ignore[call-overload]
         return "\n".join(r[0] for r in rows)
 
@@ -145,3 +150,26 @@ def test_query_uses_its_index(database: None, name: str) -> None:
     run, index = QUERIES[name]
     shown = plan(run)
     assert re.search(index, shown), shown
+
+
+def test_search_of_descriptions_uses_its_index_at_a_years_size(database: None) -> None:
+    """A year of clips, planned as the server would: nothing is forced."""
+    with get_engine().begin() as conn:
+        conn.execute(text("INSERT INTO cameras (name) VALUES ('Porch')"))
+        conn.execute(
+            text(
+                "INSERT INTO events (camera_id, kind, occurred_at, status, summary)"
+                " SELECT c.id, 'motion', now() - n * interval '30 minutes', 'done',"
+                " CASE WHEN n % 1000 = 0 THEN 'A person carries two boxes'"
+                " ELSE 'A car drives past the house number ' || n END"
+                " FROM cameras c, generate_series(1, 20000) n"
+            )
+        )
+    with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        # As autovacuum leaves it: statistics taken, the GIN pending list merged.
+        conn.execute(text("VACUUM ANALYZE events"))
+    shown = plan(
+        lambda db: ev.search(db, "carrying boxes", direction("x"), ev.EventFilter(), 30, 1.1),
+        forced=False,
+    )
+    assert "ix_events_words" in shown, shown

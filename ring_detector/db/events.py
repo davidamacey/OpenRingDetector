@@ -8,7 +8,18 @@ from typing import Any
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import Select, and_, exists, func, or_, select, text, tuple_, update
+from sqlalchemy import (
+    Select,
+    and_,
+    exists,
+    func,
+    literal_column,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
 from sqlalchemy.dialects.postgresql import array, insert
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -189,21 +200,17 @@ def search(
         Detection.event_id == Event.id,
         Detection.subject_id.in_(select(Subject.id).where(Subject.name.ilike(like))),
     )
-    texts = _apply(select(Event), f).where(
-        or_(
-            Event.labels.has_any(array(sorted(names))),
-            Event.summary.ilike(like),
-            Event.ring_description.ilike(like),
-            func.array_to_string(Event.alerts, " ").ilike(like),
-            named,
-        )
+    described = Event.words.op("@@")(func.websearch_to_tsquery(literal_column("'english'"), words))
+    otherwise = or_(
+        Event.labels.has_any(array(sorted(names))),
+        func.array_to_string(Event.alerts, " ").ilike(like),
+        named,
     )
-    found = {
-        e.id: (e, 1.0)
-        for e in db.scalars(
-            texts.options(joinedload(Event.camera)).order_by(Event.occurred_at.desc()).limit(limit)
-        )
-    }
+    newest = _apply(select(Event), f).options(joinedload(Event.camera))
+    newest = newest.order_by(Event.occurred_at.desc()).limit(limit)
+    # Two queries: in one OR, the branches without an index would keep it from the words' index.
+    hits = [e for where in (described, otherwise) for e in db.scalars(newest.where(where))]
+    found = {e.id: (e, 1.0) for e in sorted(hits, key=lambda e: e.occurred_at, reverse=True)}
     _scan_on(db)
     best: dict[int, float] = {}
     for table in (Frame, Detection):
