@@ -2,7 +2,9 @@
 
 Lets a model in Open WebUI answer questions such as "was the housekeeper there this week, and did I
 pay?", "any bears lately?" or "what does the driveway look like?". Every event comes with a link that
-opens it in the app. The tool only reads.
+opens it in the app. The same links are sent as
+[citations](https://docs.openwebui.com/reference/plugins/events-and-ui) under the answer (at most 30
+per call), so they are there whatever the model writes. The tool only reads.
 
 | Function | Answers |
 |---|---|

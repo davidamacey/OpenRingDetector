@@ -25,6 +25,7 @@ SINGULAR = {"people": "person", "persons": "person", "foxes": "fox", "buses": "b
 # Labels and kinds whose plural is not an added "s".
 PLURALS = {"person": "people", "bus": "buses", "fox": "foxes"}
 SAME = {"deer", "wildlife", "known", "quiet"}
+MAX_CITATIONS = 30
 
 
 class _ToolError(Exception):
@@ -64,7 +65,8 @@ class Tools:
                 lines.append(f"Last motion: {api.when(view['last_event_at'])}.")
             if view["notable"]:
                 lines.append("Latest notable events:")
-                lines += [_event(api, e) for e in view["notable"][:6]]
+                api.shown = view["notable"][:6]
+                lines += [_event(api, e) for e in api.shown]
             return "\n".join(lines)
 
         return await self._run("Looking at the house", work, __event_emitter__)
@@ -101,6 +103,7 @@ class Tools:
             events = (await api.json("/api/events", params))["items"]
             if not events:
                 return f"No matching events in the last {_count(back, 'day')}."
+            api.shown = events
             if not words:
                 return "\n".join(
                     [
@@ -123,6 +126,7 @@ class Tools:
             plates = {
                 d["plate"] for f in event["frames"] for d in f["detections"] if d.get("plate")
             }
+            api.shown = [event]
             text = _event(api, event)
             if plates:
                 text += "\nLicence plates read: " + ", ".join(sorted(plates))
@@ -216,6 +220,7 @@ class Tools:
         try:
             async with _Api(self.valves) as api:
                 result = await work(api)
+                await _cite(emitter, api)
         except _ToolError as err:
             result = str(err)
         await _emit(emitter, "Done", done=True)
@@ -229,6 +234,7 @@ class _Api:
             base_url=valves.base_url.rstrip("/"), headers=headers, timeout=valves.timeout_s
         )
         self.web = ""
+        self.shown = []  # the events in the answer, to be cited
         self._zone = UTC
 
     async def __aenter__(self):
@@ -272,8 +278,15 @@ class _Api:
         return "data:image/jpeg;base64," + base64.b64encode(response.content).decode()
 
     def when(self, at):
+        return self._local(at).strftime("%a %b %d %Y, %I:%M %p").replace(", 0", ", ")
+
+    def title(self, event):
+        at = self._local(event["occurred_at"]).strftime("%a %b %d %I:%M %p").replace(" 0", " ")
+        return f"{_clean(event['camera'], 60)}, {at}"
+
+    def _local(self, at):
         at = datetime.fromisoformat(at) if isinstance(at, str) else at
-        return at.astimezone(self._zone).strftime("%a %b %d %Y, %I:%M %p").replace(", 0", ", ")
+        return at.astimezone(self._zone)
 
 
 def _uuid(value):
@@ -292,13 +305,17 @@ def _clean(text, limit):
 
 
 def _event(api, event):
+    return f"- {_line(api, event)} [Open]({event['url']}) (id {event['uuid']})"
+
+
+def _line(api, event):
     seen = ", ".join(_count(n, label) for label, n in event["labels"].items())
     parts = [", ".join(event["subjects"]), ", ".join(event["alerts"]), seen]
     what = "; ".join(p for p in parts if p) or "motion only"
-    line = f"- {api.when(event['occurred_at'])}, {event['camera']}: {what}."
+    line = f"{api.when(event['occurred_at'])}, {event['camera']}: {what}."
     if event["summary"]:
         line += f" {_clean(event['summary'], 300)}"
-    return f"{line} [Open]({event['url']}) (id {event['uuid']})"
+    return line
 
 
 def _found(api, events, words):
@@ -350,6 +367,20 @@ def _visit(api, visit):
     elif visit["payment_due"]:
         text += f"; not paid yet{amount}"
     return text + "."
+
+
+async def _cite(emitter, api):
+    """A source under the answer links each event, whatever the model writes."""
+    if not emitter:
+        return
+    for event in [e for e in api.shown if e["url"]][:MAX_CITATIONS]:
+        url, name = event["url"], api.title(event)
+        data = {
+            "document": [_line(api, event)],
+            "metadata": [{"source": url, "name": name}],
+            "source": {"name": name, "url": url},
+        }
+        await emitter({"type": "citation", "data": data})
 
 
 async def _emit(emitter, description, *, done):

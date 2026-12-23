@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -83,7 +85,7 @@ def test_status(tool: Any, day: dict[str, str]) -> None:
     assert "Not paid yet: Housekeeper" in text
     assert f"http://ring.test/events/{day['bear']}" in text
     assert "[Click]" not in text
-    assert [s["done"] for s in said] == [False, True]
+    assert [s["done"] for s in said if "done" in s] == [False, True]
 
 
 def test_find_and_show(tool: Any, day: dict[str, str]) -> None:
@@ -231,3 +233,64 @@ def test_counts_are_worded(tool: Any, happen: Happen) -> None:
     status = asyncio.run(tool.house_status())
     assert "in the last 24 hours: 1 person." in status
     assert "in the last 1 day." in asyncio.run(tool.list_visits(days=1))
+
+
+def cited(call: Callable[..., Any]) -> tuple[Any, list[dict[str, Any]]]:
+    """The tool's answer and the citations it sent."""
+    sent: list[dict[str, Any]] = []
+
+    async def emit(event: dict[str, Any]) -> None:
+        if event["type"] == "citation":
+            sent.append(event["data"])
+
+    return asyncio.run(call(__event_emitter__=emit)), sent
+
+
+def answers(tool: Any, monkeypatch: pytest.MonkeyPatch, change: Callable[[Any], None]) -> None:
+    """Alters the events the API answers with before the tool reads them."""
+    api = type(tool).find_events.__globals__["_Api"]
+    real = api.json
+
+    async def json(self: Any, path: str, params: Any = None) -> Any:
+        answer = await real(self, path, params)
+        if path == "/api/events":
+            change(answer)
+        return answer
+
+    monkeypatch.setattr(api, "json", json)
+
+
+def test_every_event_is_cited(tool: Any, day: dict[str, str]) -> None:
+    text, sent = cited(partial(tool.find_events, "bear"))
+    url = f"http://ring.test/events/{day['bear']}"
+    assert f"[Open]({url})" in text
+    (bear,) = [c for c in sent if c["source"]["url"] == url]
+    name = bear["source"]["name"]
+    assert re.fullmatch(r"[^,]+, \w{3} \w{3} \d{1,2} \d{1,2}:\d\d [AP]M", name)
+    assert bear["metadata"] == [{"source": url, "name": name}]
+    (line,) = bear["document"]
+    assert "1 bear" in line
+    assert "\n" not in line
+    assert "evil.test" not in line
+    listed, sent = cited(tool.find_events)
+    assert len(sent) == listed.count("[Open]") > 1
+    _, shown = cited(partial(tool.show_event, day["bear"]))
+    assert [c["source"]["url"] for c in shown] == [url]
+    status, sent = cited(tool.house_status)
+    assert len(sent) == status.count("[Open]") > 0
+
+
+def test_citations_are_capped(
+    tool: Any, day: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers(tool, monkeypatch, lambda page: page.update(items=page["items"][:1] * 35))
+    _, sent = cited(tool.find_events)
+    assert len(sent) == 30
+
+
+def test_an_event_without_a_link_is_not_cited(
+    tool: Any, day: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers(tool, monkeypatch, lambda page: page["items"][0].update(url=""))
+    text, sent = cited(tool.find_events)
+    assert len(sent) == text.count("[Open]") - 1
