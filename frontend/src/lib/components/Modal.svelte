@@ -20,6 +20,9 @@
     children: Snippet;
   } = $props();
 
+  // A drag that selects text and ends on the backdrop is not a click on it.
+  let pressedOutside = false;
+
   function open(node: HTMLDialogElement) {
     const opener = document.activeElement as HTMLElement | null;
     node.showModal();
@@ -45,8 +48,9 @@
     // A second Escape closes a dialog even when `cancel` is prevented.
     if (e.currentTarget.isConnected) onclose();
   }}
+  onpointerdown={(e) => (pressedOutside = e.target === e.currentTarget)}
   onclick={(e) => {
-    if (e.target === e.currentTarget) onclose();
+    if (pressedOutside && e.target === e.currentTarget) onclose();
   }}
 >
   <div class="min-h-full p-4">
