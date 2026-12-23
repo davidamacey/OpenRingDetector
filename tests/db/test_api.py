@@ -29,7 +29,7 @@ def client(config: Settings, archive: Archive) -> Iterator[TestClient]:
         get_archive: lambda: archive,
         text_encoder: lambda: Words,
     }
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://ring.test") as c:
         yield c
 
 
@@ -207,6 +207,28 @@ def test_tokens(client: TestClient, config: Settings) -> None:
 def test_another_website_cannot_change_anything(client: TestClient) -> None:
     evil = {"Sec-Fetch-Site": "cross-site"}
     assert client.post("/api/subjects", json={"name": "A"}, headers=evil).status_code == 403
+    # Over plain HTTP a browser leaves Sec-Fetch-Site out, but sends Origin with every POST.
+    for origin in ("http://evil.example", "null", "http://ring.test.evil.example"):
+        refused = client.post("/api/notifications/test", headers={"Origin": origin})
+        assert refused.status_code == 403, origin
+    for headers in ({"Origin": "http://ring.test"}, {"Origin": "http://ring.test:9554"}, {}):
+        assert client.post("/api/notifications/test", headers=headers).status_code == 200, headers
+    assert client.get("/api/overview", headers={"Origin": "http://evil.example"}).status_code == 200
+
+
+def test_only_this_house_s_names_are_answered(client: TestClient) -> None:
+    """A DNS rebinding page reaches the API under its own name, which is refused."""
+    for host in ("evil.example", "192.0.2.7:9553"):
+        assert client.get("/api/health", headers={"Host": host}).status_code == 400, host
+    # PUBLIC_URL, this machine, the web container's proxy and Open WebUI's Docker alias.
+    for host in (
+        "ring.test",
+        "localhost:9553",
+        "127.0.0.1:8000",
+        "api:8000",
+        "ring-detector-api:8000",
+    ):
+        assert client.get("/api/health", headers={"Host": host}).status_code == 200, host
 
 
 def test_every_route_but_three_needs_a_token(client: TestClient, config: Settings) -> None:
@@ -220,8 +242,16 @@ def test_every_route_but_three_needs_a_token(client: TestClient, config: Setting
             assert status == 401, (method, path)
 
 
-def test_system_checklist(client: TestClient) -> None:
-    checks = {c["key"]: c for c in client.get("/api/system").json()["checks"]}
-    assert checks["worker"]["state"] == "error"
-    assert checks["ring"]["state"] == "todo"
-    assert checks["notifications"]["state"] == "ok"
+def test_system_checklist(client: TestClient, config: Settings) -> None:
+    def checks() -> dict[str, dict[str, str]]:
+        return {c["key"]: c for c in client.get("/api/system").json()["checks"]}
+
+    assert checks()["worker"]["state"] == "error"
+    assert checks()["ring"]["state"] == "todo"
+    assert checks()["notifications"]["state"] == "ok"
+    # PUBLIC_URL is another machine's address, so the network can reach an app with no sign-in.
+    assert checks()["access"]["state"] == "error"
+    config.public_url = "http://localhost:9554"
+    assert checks()["access"]["state"] == "off"
+    config.api_token = SecretStr("full")
+    assert client.get("/api/system", headers={"Authorization": "Bearer full"}).status_code == 200
