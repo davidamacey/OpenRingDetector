@@ -18,7 +18,7 @@
   popover="manual"
   role="region"
   aria-label="Notifications"
-  class="pointer-events-none fixed top-auto right-4 bottom-4 left-auto m-0 w-80 max-w-[90vw] space-y-2 overflow-visible border-0 bg-transparent p-0 text-fg-1"
+  class="pointer-events-none fixed top-auto right-4 bottom-20 left-auto md:bottom-4 m-0 w-80 max-w-[90vw] space-y-2 overflow-visible border-0 bg-transparent p-0 text-fg-1"
 >
   {#each toast.items as item (item.id)}
     <div class="pointer-events-auto rounded-control bg-surface-3 shadow-e3">

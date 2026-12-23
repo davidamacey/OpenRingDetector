@@ -5,7 +5,7 @@
     $props();
 </script>
 
-<header class="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+<header class="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
   <div class="min-w-0">
     <h1 class="text-h1 font-semibold">{title}</h1>
     {#if description}
