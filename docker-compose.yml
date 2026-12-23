@@ -47,8 +47,9 @@ services:
       POSTGRES_DB: ${DB_NAME:-ring}
     ports: ["127.0.0.1:${DB_HOST_PORT:-9550}:5432"]
     # PostgreSQL 18 keeps its data in 18/docker under this path. A volume from PostgreSQL 17 keeps its
-    # old data in pgdata/ beside it, untouched (scripts/upgrade_db_pg18.sh).
-    volumes: ["ring_data:/var/lib/postgresql"]
+    # old data in pgdata/ beside it, untouched (scripts/upgrade_db_pg18.sh). DB_DATA_DIR, a folder,
+    # replaces the volume, so the database can sit beside ARCHIVE_DIR on a storage disk.
+    volumes: ["${DB_DATA_DIR:-ring_data}:/var/lib/postgresql"]
     shm_size: 256m
     healthcheck:
       # TCP, so the socket-only server of the first initialisation does not count as ready.

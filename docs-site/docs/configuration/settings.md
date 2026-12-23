@@ -78,6 +78,8 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | `ARCHIVE_DIR` | `./archive` | Folder for clips and pictures. |
+| `DB_DATA_DIR` | empty | Folder for the database. Empty keeps it in the Docker volume `ring_data`. Set it with `ARCHIVE_DIR` to keep all the data in one place, such as a storage disk. |
+| `BACKUP_DIR` | `./backups` | Where `./openringdetector.sh backup` writes. |
 | `KEEP_ROUTINE_DAYS` | 14 | See [Storage and retention](storage.md). |
 | `KEEP_IMPORTANT_DAYS` | 365 | As above. |
 | `ARCHIVE_MAX_GB` | 100 | Size limit for clips. |

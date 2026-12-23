@@ -34,9 +34,11 @@ in_db() { docker compose exec -T db sh -c "$1"; }
 
 backup() {
   local file
-  file="backups/openringdetector-$(date +%Y%m%d-%H%M%S).dump"
+  local dir
+  dir="$(setting BACKUP_DIR ./backups)"
+  file="$dir/openringdetector-$(date +%Y%m%d-%H%M%S).dump"
   umask 077 # the dump holds names, visits and, with face recognition, face vectors
-  mkdir -p backups
+  mkdir -p "$dir"
   docker compose up -d --wait db
   in_db "pg_dump -Fc -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"" > "$file.part" || {
     rm -f "$file.part"
@@ -81,6 +83,7 @@ case "${1:-help}" in
     [[ "${2:-}" == "" || "${2:-}" == --no-models ]] || die "unknown option for setup: $2"
     fill_secrets
     mkdir -p "$(setting ARCHIVE_DIR ./archive)" "$(setting TOKENS_DIR ./tokens)" "$(setting MODELS_DIR ./models)"
+    [[ -z "$(setting DB_DATA_DIR '')" ]] || mkdir -p "$(setting DB_DATA_DIR '')"
     # As compose reads it: the shell's value, else the one in .env.
     [[ "${2:-}" == --no-models ]] \
       || MODELS_DIR="${MODELS_DIR:-$(setting MODELS_DIR ./models)}" bash scripts/download_models.sh

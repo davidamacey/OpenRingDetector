@@ -6,6 +6,10 @@ versions below 3.0.0, the date is when the version first appeared in `pyproject.
 
 ## [Unreleased]
 
+### Added
+
+- `DB_DATA_DIR` puts the database in a folder in place of the Docker volume, and `BACKUP_DIR` says where backups go, so the database, clips and backups can share one folder on a storage disk.
+
 ## [3.1.0] - 2026-12-23
 
 ### Added
