@@ -353,51 +353,60 @@ def test_a_refused_sign_in_is_told_once_a_day(worker: Worker, ring: Ring, clock:
 def test_a_new_sign_in_is_used_within_ten_seconds(
     worker: Worker, ring: Ring, monkeypatch: pytest.MonkeyPatch, before: str
 ) -> None:
+    """Counted in polls for a new sign-in, not in seconds, which a loaded machine stretches."""
     faster = 10
-    repeat, pause, connect, listen = worker._repeat, worker._pause, ring.connect, ring.listen
-    connected, first_try = asyncio.Event(), asyncio.Event()
+    repeat, pause, connect = worker._repeat, worker._pause, ring.connect
+    notice = worker._notice_sign_in
+    idle, connected = asyncio.Event(), asyncio.Event()
+    every_s: dict[str, float] = {}
+    polls = 0
+    signed_in_at: int | None = None  # polls made before the new sign-in
+    taken: list[int] = []  # polls from the new sign-in to each reconnect
 
     async def only_ring(name: str, step: Any, every: float) -> None:
         if name in ("ring", "sign-in"):
+            every_s[name] = every
             await repeat(name, step, every)
 
     async def short_pause(seconds: float, wake: asyncio.Event | None = None) -> None:
+        if wake is worker._new_sign_in:
+            idle.set()  # the ring loop has made its first try and waits
         await pause(seconds / faster, wake)
 
+    async def counted_notice() -> bool:
+        nonlocal polls
+        polls += 1
+        return await notice()
+
     async def watched_connect() -> None:
-        try:
-            await connect()
-        finally:
-            if before != "still connected":
-                first_try.set()
+        if signed_in_at is not None:
+            taken.append(polls - signed_in_at)
+        await connect()
         connected.set()
 
-    async def watched_listen(on_event: object) -> bool:
-        started = await listen(on_event)
-        first_try.set()
-        return started
-
     async def go() -> None:
+        nonlocal signed_in_at
         running = asyncio.create_task(worker.run())
-        # The first connection, however long its database writes take on a busy machine.
-        async with asyncio.timeout(10):
-            await first_try.wait()
+        async with asyncio.timeout(10):  # these two only end a hang
+            await idle.wait()
         assert ring.listening == (before == "still connected")
         connected.clear()
+        signed_in_at = polls
         ring.trouble, ring.new_sign_in = None, True
-        async with asyncio.timeout(10 / faster):
+        async with asyncio.timeout(10):
             await connected.wait()
         worker._stop.set()
         await running
 
     monkeypatch.setattr(ring, "connect", watched_connect)
-    monkeypatch.setattr(ring, "listen", watched_listen)
+    monkeypatch.setattr(worker, "_notice_sign_in", counted_notice)
     monkeypatch.setattr(worker, "_repeat", only_ring)
     monkeypatch.setattr(worker, "_pause", short_pause)
     worker._connected.clear()
     if before != "still connected":
         ring.trouble = NotSignedIn(before)
     asyncio.run(go())
+    assert taken[0] <= 10 // every_s["sign-in"]  # the polls that fit in ten seconds
     with session_scope() as db:
         state = alerts.get_state(db, "ring")
         assert state
