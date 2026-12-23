@@ -4,15 +4,17 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
+from sqlalchemy import event as sa_event
 
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
-from ring_detector.db.models import Event, Subject, Visit
-from ring_detector.db.session import session_scope
+from ring_detector.db.models import Event, Subject, Visit, Watch
+from ring_detector.db.session import get_engine, session_scope
 from ring_detector.services.storage import Archive
 
 from .conftest import Words, clip, thing, vehicle
@@ -29,7 +31,7 @@ def client(config: Settings, archive: Archive) -> Iterator[TestClient]:
         get_archive: lambda: archive,
         text_encoder: lambda: Words,
     }
-    with TestClient(app) as c:
+    with TestClient(app, base_url="http://ring.test") as c:
         yield c
 
 
@@ -207,6 +209,49 @@ def test_tokens(client: TestClient, config: Settings) -> None:
 def test_another_website_cannot_change_anything(client: TestClient) -> None:
     evil = {"Sec-Fetch-Site": "cross-site"}
     assert client.post("/api/subjects", json={"name": "A"}, headers=evil).status_code == 403
+    # Over plain HTTP a browser leaves Sec-Fetch-Site out, but sends Origin with every POST.
+    for origin in ("http://evil.example", "null", "http://ring.test.evil.example"):
+        refused = client.post("/api/notifications/test", headers={"Origin": origin})
+        assert refused.status_code == 403, origin
+    for headers in ({"Origin": "http://ring.test"}, {"Origin": "http://ring.test:9554"}, {}):
+        assert client.post("/api/notifications/test", headers=headers).status_code == 200, headers
+    assert client.get("/api/overview", headers={"Origin": "http://evil.example"}).status_code == 200
+
+
+def test_only_this_house_s_names_are_answered(client: TestClient) -> None:
+    """A DNS rebinding page reaches the API under its own name, which is refused."""
+    for host in ("evil.example", "192.0.2.7:9553"):
+        assert client.get("/api/health", headers={"Host": host}).status_code == 400, host
+    # PUBLIC_URL, this machine, the web container's proxy and Open WebUI's Docker alias.
+    for host in (
+        "ring.test",
+        "localhost:9553",
+        "127.0.0.1:8000",
+        "api:8000",
+        "ring-detector-api:8000",
+    ):
+        assert client.get("/api/health", headers={"Host": host}).status_code == 200, host
+
+
+def test_a_refused_alert_does_not_tell_the_topic(
+    client: TestClient, config: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config.ntfy_url = "http://ntfy.test/secret-topic-123"
+
+    def refuse(url: str, **_: object) -> httpx.Response:
+        return httpx.Response(403, request=httpx.Request("PUT", url))
+
+    monkeypatch.setattr(httpx, "put", refuse)
+    answer = client.post("/api/notifications/test").json()
+    assert answer == {"sent": [], "errors": {"ntfy": "ntfy answered 403"}}
+
+    def unreachable(url: str, **_: object) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot reach {url}")
+
+    monkeypatch.setattr(httpx, "put", unreachable)
+    answer = client.post("/api/notifications/test").json()
+    assert "secret-topic" not in str(answer)
+    assert answer["errors"]["ntfy"] == "ntfy cannot be reached (ConnectError)"
 
 
 def test_every_route_but_three_needs_a_token(client: TestClient, config: Settings) -> None:
@@ -220,8 +265,97 @@ def test_every_route_but_three_needs_a_token(client: TestClient, config: Setting
             assert status == 401, (method, path)
 
 
-def test_system_checklist(client: TestClient) -> None:
-    checks = {c["key"]: c for c in client.get("/api/system").json()["checks"]}
-    assert checks["worker"]["state"] == "error"
-    assert checks["ring"]["state"] == "todo"
-    assert checks["notifications"]["state"] == "ok"
+def test_system_checklist(client: TestClient, config: Settings) -> None:
+    def checks() -> dict[str, dict[str, str]]:
+        return {c["key"]: c for c in client.get("/api/system").json()["checks"]}
+
+    assert checks()["worker"]["state"] == "error"
+    assert checks()["ring"]["state"] == "todo"
+    assert checks()["notifications"]["state"] == "ok"
+    # PUBLIC_URL is another machine's address, so the network can reach an app with no sign-in.
+    assert checks()["access"]["state"] == "error"
+    config.public_url = "http://localhost:9554"
+    assert checks()["access"]["state"] == "off"
+    config.api_token = SecretStr("full")
+    assert client.get("/api/system", headers={"Authorization": "Bearer full"}).status_code == 200
+
+
+def test_a_changed_scene_alert_starts_over(client: TestClient) -> None:
+    new = {"name": "Snow", "kind": "scene", "prompt": "a photo of snow"}
+    uuid = client.post("/api/watches", json=new).json()["uuid"]
+    url = f"/api/watches/{uuid}"
+
+    def turn_on() -> None:
+        with session_scope() as db:
+            db.query(Watch).filter(Watch.uuid == uuid).one().scene_on = True
+
+    def scenes() -> list[str]:
+        return client.get("/api/overview").json()["scenes"]
+
+    turn_on()
+    assert client.put(url, json=new | {"cooldown_minutes": 60}).json()["scene_on"] is True
+    assert client.put(url, json=new | {"name": "Snowfall"}).json()["scene_on"] is True
+    new["name"] = "Snowfall"
+    assert (
+        client.put(url, json=new | {"prompt": "a photo of deep snow"}).json()["scene_on"] is False
+    )
+    turn_on()
+    assert client.put(url, json=new | {"threshold": 0.6}).json()["scene_on"] is False
+    turn_on()
+    assert client.put(url, json=new | {"contrast": ["rain"]}).json()["scene_on"] is False
+    turn_on()
+    assert scenes() == ["Snowfall"]
+    changed = client.put(url, json=new | {"kind": "object", "label": "snow"}).json()
+    assert changed["scene_on"] is False
+    turn_on()
+    assert scenes() == []
+
+
+def test_lists_of_visits_take_the_same_queries_for_any_number(
+    client: TestClient, happen: Happen
+) -> None:
+    def queries(path: str) -> int:
+        seen: list[str] = []
+
+        def count(*args: object) -> None:
+            seen.append(str(args[2]))
+
+        sa_event.listen(get_engine(), "before_cursor_execute", count)
+        try:
+            assert client.get(path).status_code == 200
+        finally:
+            sa_event.remove(get_engine(), "before_cursor_execute", count)
+        return len(seen)
+
+    def arrive(names: list[str], minutes: int) -> None:
+        with session_scope() as db:
+            seen = []
+            for i, name in enumerate(names):
+                her = db.query(Subject).filter_by(name=name).one_or_none()
+                if her is None:
+                    her = Subject(name=name, kind="vehicle")
+                    db.add(her)
+                    db.flush()
+                seen.append(vehicle(subject=her.id, x=100 + 150 * i))
+            happen(db, minutes, clip(seen))
+
+    arrive(["Alfa"], 0)
+    one = {path: queries(path) for path in ("/api/overview", "/api/subjects")}
+    # Each arrives in its own clip, while the ones before are still there.
+    names = ["Alfa", "Bravo", "Charlie", "Delta"]
+    for n in range(2, 5):
+        arrive(names[:n], 10 * n)
+    assert len(client.get("/api/overview").json()["here_now"]) == 4
+    assert {path: queries(path) for path in one} == one
+
+
+def test_search_says_why_each_event_matched(client: TestClient, happen: Happen) -> None:
+    with session_scope() as db:
+        looks = str(happen(db, 0, clip([], scene="a photo of ladder")).uuid)
+        said = happen(db, 5, clip([], scene="porch"))
+        said.summary = "Someone carries a ladder to the shed."
+        named = str(said.uuid)
+    found = client.get("/api/events", params={"q": "ladder"}).json()["items"]
+    assert [(e["uuid"], e["match"]) for e in found] == [(named, "words"), (looks, "picture")]
+    assert {e["match"] for e in client.get("/api/events").json()["items"]} == {None}
+    assert client.get(f"/api/events/{looks}").json()["match"] is None

@@ -6,6 +6,7 @@ import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
@@ -149,18 +150,20 @@ def _descriptions(settings: Settings) -> Check:
         "Descriptions and accidents",
         "off",
         "Off. Without a vision model no accident can be recognised",
-        "Set VLM_URL and VLM_MODEL, or ANTHROPIC_API_KEY, in .env",
+        "Set VLM_URL and VLM_MODEL, ANTHROPIC_API_KEY or OPENAI_API_KEY in .env",
     )
 
 
 def _access(settings: Settings) -> Check:
     if settings.api_token:
         return Check("access", "Sign-in", "ok", "A token is needed to open this app")
+    local = urlsplit(settings.public_url).hostname in ("localhost", "127.0.0.1")
     return Check(
         "access",
         "Sign-in",
-        "off",
-        "Anyone who can reach this address can use the app",
+        "off" if local else "error",
+        "Anyone who can reach this address can use the app"
+        + ("" if local else ", and PUBLIC_URL makes it reachable from the network"),
         "Set API_TOKEN in .env",
     )
 

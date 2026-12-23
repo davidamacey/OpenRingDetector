@@ -24,7 +24,7 @@ def camera(c: Camera) -> s.CameraOut:
     )
 
 
-def event(e: Event, names: dict[int, list[str]]) -> s.EventOut:
+def event(e: Event, names: dict[int, list[str]], match: ev.Match | None = None) -> s.EventOut:
     return s.EventOut(
         uuid=e.uuid,
         camera=e.camera.name,
@@ -44,12 +44,19 @@ def event(e: Event, names: dict[int, list[str]]) -> s.EventOut:
         has_poster=e.poster_frame_id is not None,
         duration_s=e.duration_s,
         url=f"{get_settings().public_url.rstrip('/')}/events/{e.uuid}",
+        match=match,
     )
 
 
 def events(db: Session, rows: list[Event]) -> list[s.EventOut]:
     names = ev.subject_names(db, [e.id for e in rows]) if rows else {}
     return [event(e, names) for e in rows]
+
+
+def found(db: Session, hits: list[tuple[Event, ev.Match]]) -> list[s.EventOut]:
+    """Search results, each saying why it matched."""
+    names = ev.subject_names(db, [e.id for e, _ in hits]) if hits else {}
+    return [event(e, names, match) for e, match in hits]
 
 
 def _teachable(d: Detection) -> str | None:

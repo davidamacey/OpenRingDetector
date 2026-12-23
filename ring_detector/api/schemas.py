@@ -55,6 +55,10 @@ class EventOut(Out):
     has_poster: bool
     duration_s: float | None
     url: str = Field(description="Opens this event in the web app")
+    match: Literal["words", "picture"] | None = Field(
+        description="Only in a search: `words` when a label, name, alert or the description says"
+        " so, `picture` when it only looks similar and can be a look-alike"
+    )
 
 
 class EventPage(BaseModel):

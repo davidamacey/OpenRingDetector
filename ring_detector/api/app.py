@@ -8,11 +8,13 @@ from fastapi import APIRouter, Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from ring_detector import __version__
 from ring_detector.api import events, house, settings
-from ring_detector.api.auth import require_token, same_origin
+from ring_detector.api.auth import allowed_hosts, require_token, same_origin
 from ring_detector.api.deps import Db
+from ring_detector.config import get_settings
 
 MAX_BODY = 100_000  # nothing here takes more than a few lines of JSON
 
@@ -34,6 +36,10 @@ def create_app() -> FastAPI:
         dependencies=[Depends(same_origin)],
     )
     app.exception_handler(RequestValidationError)(refuse_input)
+    # DNS rebinding: a page whose name now points here still sends its own name as Host.
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=allowed_hosts(get_settings()), www_redirect=False
+    )
 
     @app.middleware("http")
     async def bounded(

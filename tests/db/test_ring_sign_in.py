@@ -104,7 +104,7 @@ def client(
     }
     told: list[str] = []
     caplog.set_level(logging.DEBUG)
-    with TestClient(app, raise_server_exceptions=False) as c:
+    with TestClient(app, base_url="http://ring.test", raise_server_exceptions=False) as c:
         c.event_hooks["response"] = [lambda r: told.append(r.read().decode())]
         yield c
     written = "\n".join([*told, caplog.text])
@@ -234,6 +234,8 @@ def test_the_read_token_cannot_sign_in(
 def test_another_website_cannot_sign_in(client: TestClient, server: RingServer) -> None:
     evil = {"Sec-Fetch-Site": "cross-site"}
     assert client.post(URL, json=body(), headers=evil).status_code == 403
+    other = {"Origin": "http://evil.example"}
+    assert client.post(URL, json=body(), headers=other).status_code == 403
     # Browsers leave that header out for plain-HTTP addresses. What a page can then send without
     # asking first is a form or plain text.
     plain = {"Content-Type": "text/plain"}

@@ -50,7 +50,7 @@ def list_events(
     if q.strip():
         vector = text().encode([f"a photo of {q.strip()}"])[0]
         hits = ev.search(db, q.strip(), vector, where, limit, MIN_SIMILARITY)
-        return schemas.EventPage(items=present.events(db, [e for e, _ in hits]), next=None)
+        return schemas.EventPage(items=present.found(db, hits), next=None)
     rows = ev.page(db, where, cursor, limit + 1)
     more = len(rows) > limit
     rows = rows[:limit]
