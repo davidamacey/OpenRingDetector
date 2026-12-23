@@ -43,10 +43,20 @@ export class Clock {
 
   when(at: string | Date, now = new Date()): string {
     const day = this.day(at, now);
-    const short = day.includes(',')
-      ? this.#format(at, { weekday: 'short', month: 'short', day: 'numeric' })
-      : day;
+    if (!day.includes(',')) return `${day}, ${this.time(at)}`;
+    const thisYear = this.dayKey(at).slice(0, 4) === this.dayKey(now).slice(0, 4);
+    const short = this.#format(at, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      ...(thisYear ? {} : { year: 'numeric' }),
+    });
     return `${short}, ${this.time(at)}`;
+  }
+
+  /** The end of something that began at `start`: the time, and the day if that is another one. */
+  until(start: string | Date, end: string | Date, now = new Date()): string {
+    return this.dayKey(start) === this.dayKey(end) ? this.time(end) : this.when(end, now);
   }
 }
 
@@ -60,6 +70,7 @@ export function ago(at: string | Date, now = new Date()): string {
 }
 
 export function span(minutes: number): string {
+  if (minutes < 1) return 'under a minute';
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   if (!h) return `${m} min`;
