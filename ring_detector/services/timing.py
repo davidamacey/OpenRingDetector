@@ -18,7 +18,7 @@ STAGES = {
     "embed": "Picture vectors",
     "faces": "Faces",
     "plates": "Plates",
-    "match": "Known vehicles and people",
+    "match": "Recognition",
     "describe": "Description",
 }
 WINDOW = 100  # clips the summary covers

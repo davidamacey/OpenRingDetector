@@ -147,7 +147,7 @@ def explain(db: Session, settings: Settings) -> Explained:
 
 def _ring(r: Reader) -> Stage:
     s = r.settings
-    state = RING[r.ring][1] if r.ring in RING else "The monitor has not reported yet"
+    state = RING[r.ring][1] if r.ring in RING else "not reported yet by the monitor"
     cameras = ", ".join(sorted(s.camera_names)) or "every camera"
     return Stage(
         "ring",
@@ -160,7 +160,7 @@ def _ring(r: Reader) -> Stage:
             setting(s, "history_minutes", "Read the history every (min)"),
             setting(s, "ring_camera_name", "Cameras watched", cameras),
         ],
-        [state],
+        [f"Connection: {state}"],
         None,
     )
 
@@ -202,7 +202,7 @@ def _frames(r: Reader) -> Stage:
 
 def _objects(r: Reader) -> Stage:
     s = r.settings
-    kept = sorted(set(detector.LABELS.values()))
+    kept = sorted(set(detector.LABELS.values()) - {"animal"})
     return Stage(
         "detect",
         STAGES["detect"],
@@ -216,7 +216,8 @@ def _objects(r: Reader) -> Stage:
             setting(s, "onnx_threads", "Processor threads per model"),
         ],
         [
-            "Kept: " + ", ".join(kept) + ". Every other COCO class (chairs, clocks) is dropped",
+            "Kept: " + ", ".join(kept) + " and animals. Every other COCO class (chairs, clocks)"
+            " is dropped",
             f"Boxes under {detector.MIN_BOX} px a side are dropped",
             f"Two boxes overlapping by {detector.SAME_BOX_IOU:.0%} or more count as one object",
         ],
@@ -312,7 +313,7 @@ def _match(r: Reader, known: int) -> Stage:
             setting(s, "vehicle_sure", "One frame of the clip must reach"),
         ],
         [
-            f"{known} named vehicle(s) and people",
+            f"{known} named so far" if known else "Nobody named yet",
             f"A box must also resemble one of your examples ({subjects.RESEMBLES:.2f} or more)",
             (
                 "Without a 'not this' example, only near-identical boxes count"
