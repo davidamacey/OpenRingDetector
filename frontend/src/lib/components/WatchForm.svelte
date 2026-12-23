@@ -4,8 +4,19 @@
   import Icon from './ui/Icon.svelte';
   import Segmented from './ui/Segmented.svelte';
 
-  let { watch, onsaved, oncancel }: { watch?: Watch; onsaved: () => void; oncancel: () => void } =
-    $props();
+  let {
+    watch,
+    onsaved,
+    oncancel,
+    ondelete,
+  }: {
+    watch?: Watch;
+    onsaved: () => void;
+    oncancel: () => void;
+    ondelete?: () => void;
+  } = $props();
+  // The form for a new alert cannot make these two kinds, so they are only switched off.
+  const deletable = $derived(watch?.kind === 'object' || watch?.kind === 'scene');
 
   const LABELS = [
     ['person', 'Person'],
@@ -148,7 +159,7 @@
       </p>
     </div>
     <details>
-      <summary class="cursor-pointer text-meta text-fg-2">
+      <summary class="cursor-pointer py-1 text-meta text-fg-2 max-md:py-3.5 pointer-coarse:py-3.5">
         What it usually looks like instead
       </summary>
       <textarea
@@ -222,17 +233,25 @@
       />
     </div>
   </div>
-  <fieldset class="flex gap-4">
+  <fieldset class="flex flex-wrap gap-x-6">
     <legend class="label">Send by</legend>
-    <label class="flex items-center gap-2 text-body">
+    <label class="check">
       <input type="checkbox" value="ntfy" bind:group={form.channels} /> Phone (ntfy)
     </label>
-    <label class="flex items-center gap-2 text-body">
+    <label class="check">
       <input type="checkbox" value="email" bind:group={form.channels} /> Email
     </label>
   </fieldset>
   {#if error}<p class="text-meta text-danger-text" role="alert">{error}</p>{/if}
-  <div class="flex justify-end gap-2">
+  <!-- Stays in reach under a long list of tried clips. -->
+  <div
+    class="sticky bottom-0 -mx-4 -mb-4 flex items-center justify-end gap-2 border-t border-line bg-surface-1 px-4 py-3"
+  >
+    {#if deletable}
+      <button type="button" class="btn btn-ghost mr-auto" onclick={ondelete}>
+        <Icon name="trash-2" size={14} /> Delete
+      </button>
+    {/if}
     <button type="button" class="btn" onclick={oncancel}>Cancel</button>
     <button type="submit" class="btn btn-primary" disabled={busy}>Save</button>
   </div>
