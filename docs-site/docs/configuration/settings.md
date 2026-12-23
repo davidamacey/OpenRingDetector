@@ -37,7 +37,7 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | `NTFY_BASE_URL` | `http://localhost:9552` | The address your phone uses for ntfy. |
 | `NTFY_PUBLISH_URL` | empty | Another ntfy server: the address with the topic. |
 | `NTFY_TOKEN` | empty | Token for that server. |
-| `NTFY_UPSTREAM_BASE_URL` | `https://ntfy.sh` | Wakes iPhones. Empty turns it off. |
+| `NTFY_UPSTREAM_BASE_URL` | empty | `https://ntfy.sh` wakes iPhones at once. Empty sends nothing to ntfy.sh. |
 | `SMTP_HOST`, `SMTP_PORT` | empty, 587 | Mail server. |
 | `SMTP_USER`, `SMTP_PASSWORD` | empty | Mail sign-in. |
 | `EMAIL_TO` | empty | Where alerts are mailed. |

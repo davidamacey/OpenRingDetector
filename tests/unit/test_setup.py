@@ -106,3 +106,8 @@ def test_no_model_provider_is_asked_and_no_face_is_read_unless_set_up() -> None:
     assert not fresh.face_recognition
     assert (fresh.llm_provider, fresh.vlm_url) == ("", "")
     assert (fresh.anthropic_api_key, fresh.openai_api_key, fresh.vlm_api_key) == (None, None, None)
+
+
+def test_the_bundled_ntfy_sends_nothing_to_ntfy_sh_unless_asked() -> None:
+    env = yaml.safe_load(Path("docker-compose.yml").read_text())["services"]["ntfy"]["environment"]
+    assert env["NTFY_UPSTREAM_BASE_URL"] == "${NTFY_UPSTREAM_BASE_URL:-}"

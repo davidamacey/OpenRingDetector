@@ -8,6 +8,11 @@ versions below 3.0.0, the date is when the version first appeared in `pyproject.
 
 Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md).
 
+### Upgrading
+
+- The bundled ntfy server sends nothing to ntfy.sh unless `NTFY_UPSTREAM_BASE_URL` is set. For instant
+  alerts on an iPhone, add `NTFY_UPSTREAM_BASE_URL=https://ntfy.sh` to `.env`.
+
 ### Added
 
 - Video analysis on the processor with ONNX Runtime; a graphics card is optional.

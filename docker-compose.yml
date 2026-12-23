@@ -116,8 +116,8 @@ services:
     environment:
       # The address your phone uses; pictures in alerts are loaded from it.
       NTFY_BASE_URL: ${NTFY_BASE_URL:-http://localhost:9552}
-      # iPhones only wake up through ntfy.sh. It receives a message id, not the message.
-      NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL-https://ntfy.sh}
+      # Off: nothing is sent to ntfy.sh. iPhones wake up at once only with https://ntfy.sh here (.env).
+      NTFY_UPSTREAM_BASE_URL: ${NTFY_UPSTREAM_BASE_URL:-}
       NTFY_CACHE_FILE: /var/lib/ntfy/cache.db
       # An attachment expires no later than its message leaves the cache (12h unless set).
       NTFY_CACHE_DURATION: 72h
