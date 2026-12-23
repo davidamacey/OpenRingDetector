@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     email_from: str = ""
     email_to: str = ""
     digest_hour: int | None = None
+    # While the snow alert sees snow, one picture is kept each morning from this hour.
+    snow_picture_hour: Annotated[int, Field(ge=0, le=23)] = 8  # light enough in winter
 
     # Descriptions. Empty llm_provider asks every one set up: local, claude, openai
     llm_provider: str = ""

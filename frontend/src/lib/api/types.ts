@@ -487,6 +487,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wildlife": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Wildlife Log
+         * @description Wild animals by month, each with the pictures of its best clips.
+         */
+        get: operations["wildlife_log"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/snow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Snow Report
+         * @description Whether there is snow on the ground, and the morning pictures of it.
+         */
+        get: operations["snow_report"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/snow/{uuid}/picture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Snow Picture */
+        get: operations["snow_picture"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/watches": {
         parameters: {
             query?: never;
@@ -1606,6 +1663,49 @@ export interface components {
             similarity: number;
             event: components["schemas"]["EventOut"];
         };
+        /** SnowPictureOut */
+        SnowPictureOut: {
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Camera */
+            camera: string;
+        };
+        /** SnowReport */
+        SnowReport: {
+            /**
+             * On
+             * @description The snow alert saw snow at its last look
+             */
+            on: boolean;
+            /**
+             * Line
+             * @description One sentence that says so
+             */
+            line: string;
+            /**
+             * Items
+             * @description One picture a morning, newest first
+             */
+            items: components["schemas"]["SnowPictureOut"][];
+            /**
+             * Next
+             * @description Pass as `before` for older mornings
+             */
+            next: string | null;
+        };
         /** StageOut */
         StageOut: {
             /** Key */
@@ -2284,6 +2384,71 @@ export interface components {
             week_start: string;
             /** Visits */
             visits: number;
+        };
+        /** WildlifeMonth */
+        WildlifeMonth: {
+            /**
+             * Month
+             * @description YYYY-MM at the house
+             */
+            month: string;
+            /**
+             * Species
+             * @description Bears, then deer, then by clips
+             */
+            species: components["schemas"]["WildlifeSpecies"][];
+        };
+        /** WildlifePage */
+        WildlifePage: {
+            /**
+             * Items
+             * @description Newest first
+             */
+            items: components["schemas"]["WildlifeMonth"][];
+            /**
+             * Next
+             * @description Pass as `cursor` for older months
+             */
+            next: string | null;
+        };
+        /** WildlifeShot */
+        WildlifeShot: {
+            /**
+             * Event
+             * Format: uuid
+             */
+            event: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Score */
+            score: number;
+            /**
+             * Frame
+             * @description The best frame still stored; else use the poster
+             */
+            frame: string | null;
+            /** Has Clip */
+            has_clip: boolean;
+            /** Has Poster */
+            has_poster: boolean;
+        };
+        /** WildlifeSpecies */
+        WildlifeSpecies: {
+            /** Label */
+            label: string;
+            /**
+             * Clips
+             * @description Clips of this month with this animal
+             */
+            clips: number;
+            /**
+             * Best
+             * @description The best first; these clips are kept for good
+             */
+            best: components["schemas"]["WildlifeShot"][];
         };
     };
     responses: never;
@@ -3448,6 +3613,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DayCount"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    wildlife_log: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                /** @description Months in a page */
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WildlifePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snow_report: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnowReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    snow_picture: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
                 };
             };
             /** @description Validation Error */

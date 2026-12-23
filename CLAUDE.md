@@ -20,7 +20,7 @@ SvelteKit app and an Open WebUI tool read the results through the API.
 | `ring_detector/worker/` | The background process: listens, analyses, sends, tidies up |
 | `ring_detector/services/` | Analysis, pipeline, visits, teaching, notifications, descriptions, storage, status |
 | `ring_detector/vision/` | YOLO26 detector, CLIP, plates (fast-alpr), faces (SCRFD + ArcFace), frames |
-| `ring_detector/db/` | SQLAlchemy models and the only SQL (`events`, `activity`, `people`, `alerts`, `summaries`), session, migrate |
+| `ring_detector/db/` | SQLAlchemy models and the only SQL (`events`, `activity`, `people`, `alerts`, `summaries`, `wildlife`, `snow`), session, migrate |
 | `ring_detector/api/` | FastAPI routes (thin), schemas, presenters, token auth |
 | `alembic/` | Migrations; `ringd migrate` applies them |
 | `frontend/` | SvelteKit app; `src/lib/api/types.ts` is generated from `frontend/openapi.json` |
@@ -30,7 +30,7 @@ SvelteKit app and an Open WebUI tool read the results through the API.
 | `scripts/` | `download_models.sh`, `lock-requirements.sh`, `upgrade_db_pg18.sh`, `guards/` (ratchet hooks), `release/` (Trivy gate, image checks), `test/` (release round, fresh install) |
 
 Tables: cameras, events, frames, detections, subjects, subject_examples, visits, watches,
-notifications, summaries, worker_state. Integer keys inside, `uuid` columns outside.
+notifications, summaries, snow_pictures, worker_state. Integer keys inside, `uuid` columns outside.
 
 ## Run
 

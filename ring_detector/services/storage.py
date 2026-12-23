@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import os
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -56,6 +56,9 @@ class Archive:
 
     def example(self, subject: UUID, detection: UUID) -> str:
         return f"examples/{subject.hex}/{detection.hex}.jpg"
+
+    def snow(self, day: date) -> str:
+        return f"snow/{day:%Y/%m/%d}.jpg"
 
     def path(self, relative: str) -> Path:
         path = (self.root / relative).resolve()

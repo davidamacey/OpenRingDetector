@@ -31,6 +31,9 @@ Version 3.0.0, a rewrite. See [Upgrading](docs-site/docs/operations/upgrading.md
   picture, without editing `.env` or restarting. Shows when each last worked or failed and who
   wrote the newest descriptions. Keys stay in `.env` (`/api/llm-providers`, migration 0109).
 - Visits found in older clips, and `ringd visits --rebuild` to work them out again.
+- A Wildlife and snow page under Activity: wild animals by month with their best pictures, whose
+  clips are kept for good, and one picture each morning while snow is on the ground
+  (`/api/wildlife`, `/api/snow`, `SNOW_PICTURE_HOUR`, migration 0113).
 - Retention by importance with a size limit, and starred clips that are kept.
 - Read-only Open WebUI tool. Its pictures are shown to the person in the chat.
 - Sign-in token and read-only token.

@@ -17,6 +17,12 @@ These are set up on first start. Switch them on or off on the **Alerts** page.
 
 Arrival and departure alerts are set per vehicle or person, on the **Known** page.
 
+## Wildlife and snow
+
+**Activity**, then **Wildlife and snow**, shows the wild animals the camera saw, by month, with the best pictures of each. Those clips are kept for good.
+
+While the snow alert sees snow, one picture is taken and kept each morning, from `SNOW_PICTURE_HOUR` (8). The page shows them with a line that says whether snow is on the ground; `GET /api/snow` gives the same line. Turning the snow alert off stops the pictures.
+
 ## Add one in words
 
 On **Alerts**, press **New alert**, choose **Anything, in words**, and describe the thing, for example `a photo of a delivery van`. Press **Try on past clips** and move the slider until the right clips pass. Then **Save**. Choose **How it looks** for a state of the place, such as standing water. Words work for things that are easy to see. They cannot judge actions, such as someone falling.

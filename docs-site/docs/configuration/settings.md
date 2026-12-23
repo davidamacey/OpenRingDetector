@@ -43,6 +43,7 @@ Settings are read from `.env`; `.env.example` lists them with comments. Only `DB
 | `EMAIL_TO` | empty | Where alerts are mailed. |
 | `EMAIL_FROM` | `SMTP_USER` | Sender address. |
 | `DIGEST_HOUR` | empty | Hour (0 to 23) of a short daily summary. |
+| `SNOW_PICTURE_HOUR` | 8 | Hour (0 to 23) of the morning picture while the snow alert sees snow. |
 | `PAYMENT_REMINDER_HOURS` | 24 | How often an unpaid visit is reminded about. |
 
 ## Descriptions
