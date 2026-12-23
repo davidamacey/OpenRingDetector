@@ -14,6 +14,12 @@ per call), so they are there whatever the model writes. The tool only reads.
 | `list_visits` | arrivals, departures and payments; unpaid and current visits of any age |
 | `show_camera` | the last requested picture |
 
+`show_event` and `show_camera` put the picture into the chat for the person, as a
+[Rich UI embed](https://docs.openwebui.com/reference/plugins/events-and-ui): a small page with the
+picture, the camera, the time and, for a clip, its summary. The model gets the text only, not the
+picture, so it cannot describe more than the text says. If you pasted an earlier copy of the tool,
+paste it again.
+
 ## Set up
 
 1. In `.env` of this project:
