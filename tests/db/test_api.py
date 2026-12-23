@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest.mock import patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -229,6 +230,27 @@ def test_only_this_house_s_names_are_answered(client: TestClient) -> None:
         "ring-detector-api:8000",
     ):
         assert client.get("/api/health", headers={"Host": host}).status_code == 200, host
+
+
+def test_a_refused_alert_does_not_tell_the_topic(
+    client: TestClient, config: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config.ntfy_url = "http://ntfy.test/secret-topic-123"
+
+    def refuse(url: str, **_: object) -> httpx.Response:
+        return httpx.Response(403, request=httpx.Request("PUT", url))
+
+    monkeypatch.setattr(httpx, "put", refuse)
+    answer = client.post("/api/notifications/test").json()
+    assert answer == {"sent": [], "errors": {"ntfy": "ntfy answered 403"}}
+
+    def unreachable(url: str, **_: object) -> httpx.Response:
+        raise httpx.ConnectError(f"cannot reach {url}")
+
+    monkeypatch.setattr(httpx, "put", unreachable)
+    answer = client.post("/api/notifications/test").json()
+    assert "secret-topic" not in str(answer)
+    assert answer["errors"]["ntfy"] == "ntfy cannot be reached (ConnectError)"
 
 
 def test_every_route_but_three_needs_a_token(client: TestClient, config: Settings) -> None:

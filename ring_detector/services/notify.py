@@ -56,7 +56,12 @@ def send(settings: Settings, channel: str, message: Message) -> None:
             _email(settings, message)
         else:
             raise SendError(f"unknown channel {channel}")
-    except (httpx.HTTPError, httpx.InvalidURL, smtplib.SMTPException, OSError) as err:
+    # httpx puts the URL, so the ntfy topic, into its messages; the topic is a secret.
+    except httpx.HTTPStatusError as err:
+        raise SendError(f"{channel} answered {err.response.status_code}") from err
+    except (httpx.HTTPError, httpx.InvalidURL) as err:
+        raise SendError(f"{channel} cannot be reached ({type(err).__name__})") from err
+    except (smtplib.SMTPException, OSError) as err:
         raise SendError(f"{type(err).__name__}: {err}") from err
 
 
