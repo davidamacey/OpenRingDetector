@@ -429,3 +429,13 @@ def test_failing_downloads_are_told_after_three_clips(store: Store) -> None:
     for _ in range(3):
         health.clip_failed(DB, pipeline(), uuid4())
     assert len(store.sent) == 2
+
+
+@pytest.mark.parametrize("key", [None, "", "   "])
+def test_no_button_is_signed_or_accepted_without_a_sign_in_token(key: str | None) -> None:
+    keyless = settings(api_token=None if key is None else SecretStr(key))
+    with pytest.raises(actions.Refused):
+        actions.sign(keyless, "paid", uuid4(), NOW)
+    forged = actions.sign(settings(), "paid", uuid4(), NOW)
+    with pytest.raises(actions.Refused):
+        actions.read(keyless, forged, NOW)

@@ -53,9 +53,9 @@ class Claim:
 
 
 def _sign(settings: Settings, payload: str) -> str:
-    if settings.api_token is None:
+    secret = (settings.api_token.get_secret_value() if settings.api_token else "").strip().encode()
+    if not secret:
         raise Refused("Buttons need API_TOKEN to be set")
-    secret = settings.api_token.get_secret_value().encode()
     key = hmac.new(secret, b"ring-action-v1", hashlib.sha256).digest()
     return hmac.new(key, payload.encode(), hashlib.sha256).hexdigest()
 
