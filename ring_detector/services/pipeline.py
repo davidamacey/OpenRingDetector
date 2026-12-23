@@ -97,7 +97,13 @@ class Pipeline:
         event.important = event.important or fired or event.category in IMPORTANT
         event.status, event.error = "done", None
         event.attempts, event.next_try_at = 0, datetime.now(UTC)  # now they count descriptions
-        can_describe = bool(desc.providers(self._settings))
+        # An old clip in which nobody came is not worth the vision model's time.
+        worth = (
+            analysis.anyone
+            or self._settings.backfill_describe_quiet
+            or not self._stale(event.occurred_at)
+        )
+        can_describe = worth and bool(desc.providers(self._settings))
         event.describe_status = "pending" if can_describe else "none"
 
     def _store(self, db: Session, event: Event, analysis: Analysis) -> None:

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import shutil
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -12,7 +13,9 @@ from sqlalchemy.orm import Session
 
 from ring_detector.config import Settings
 from ring_detector.db import alerts, people
+from ring_detector.db import events as ev
 from ring_detector.services import describe, notify
+from ring_detector.services.pipeline import span
 from ring_detector.vision import clip, detector
 
 State = Literal["ok", "todo", "off", "error"]
@@ -40,10 +43,19 @@ RING: dict[str, tuple[State, str]] = {
 }
 
 
+@dataclass(frozen=True)
+class Backlog:
+    waiting: int
+    done: int
+    failed: int
+    seconds_left: int | None  # at the recent pace; None until the worker measured one
+
+
 def checks(db: Session, settings: Settings) -> list[Check]:
     return [
         _worker(db),
         _ring(db, settings),
+        *_backlog_line(db),
         _models(settings),
         _notifications(settings),
         _vehicle(db),
@@ -63,6 +75,27 @@ def _worker(db: Session) -> Check:
     return Check(
         "worker", "Monitor", "error", "The worker is not running", "docker compose up -d worker"
     )
+
+
+def backlog(db: Session) -> Backlog | None:
+    """The old events from Ring's history (`ringd history`), while any of them waits."""
+    counts = ev.backlog(db, datetime.now(UTC))
+    if counts is None:
+        return None
+    pace = alerts.get_state(db, "backfill")
+    per_clip = pace.value.get("per_clip_s") if pace else None
+    left = int(counts.waiting * per_clip) if per_clip else None
+    return Backlog(counts.waiting, counts.done, counts.failed, left)
+
+
+def _backlog_line(db: Session) -> list[Check]:
+    found = backlog(db)
+    if found is None:
+        return []
+    detail = f"{found.waiting} waiting, {found.done} done, {found.failed} failed"
+    if found.seconds_left is not None:
+        detail += f". About {span(timedelta(minutes=math.ceil(found.seconds_left / 60)))} left"
+    return [Check("backlog", "Old clips from Ring's history", "ok", detail)]
 
 
 def _ring_state(db: Session) -> dict[str, Any]:

@@ -293,6 +293,53 @@ def test_retention_keeps_what_matters(happen: Happen, config: Settings, archive:
         assert old["starred"].clip_path
 
 
+def test_an_old_clip_downloaded_ahead_of_its_analysis_is_kept(
+    config: Settings, archive: Archive
+) -> None:
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        waiting = Event(
+            camera=camera,
+            kind="motion",
+            occurred_at=datetime.now(UTC) - timedelta(days=100),
+            clip_path="clips/waiting.mp4",
+            clip_bytes=10,
+        )
+        db.add(waiting)
+        archive.write("clips/waiting.mp4", b"0123456789")
+        db.flush()
+        full = config.model_copy(update={"archive_max_gb": 0.0})
+        assert apply_retention(db, full, archive, datetime.now(UTC)) == 0
+    assert archive.path("clips/waiting.mp4").is_file()
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "seen", "quiet_too", "described"),
+    [
+        (0, [], False, True),  # new: always
+        (30, [], False, False),  # old, nothing in it
+        (30, [thing("backpack")], False, False),
+        (30, [thing("person")], False, True),
+        (30, [vehicle()], False, True),
+        (30, [thing("deer")], False, True),
+        (30, [], True, True),  # BACKFILL_DESCRIBE_QUIET
+    ],
+)
+def test_old_clips_with_nothing_in_them_are_not_described(
+    happen: Happen,
+    config: Settings,
+    days_ago: int,
+    seen: list[Any],
+    quiet_too: bool,
+    described: bool,
+) -> None:
+    config.vlm_url, config.vlm_model = "http://vlm.test", "vision"
+    config.backfill_describe_quiet = quiet_too
+    with session_scope() as db:
+        event = happen(db, 0, clip(seen), days_ago=days_ago)
+        assert event.describe_status == ("pending" if described else "none")
+
+
 def test_faces_of_strangers_go_with_their_clip(
     happen: Happen, config: Settings, archive: Archive
 ) -> None:
@@ -323,15 +370,19 @@ def test_the_queue_gives_each_event_to_one_worker(database: None) -> None:
 
 def test_new_clips_go_first_then_old_ones_newest_first(database: None) -> None:
     now = datetime.now(UTC)
-    ages = {1: 30, 2: 600, 3: 90, 4: 200, 5: 10}  # ring event: minutes ago
+    ages = {1: 30, 2: 600, 3: 90, 4: 200, 5: 10, 6: 700}  # ring event: minutes ago
     with session_scope() as db:
         camera = ev.upsert_camera(db, 1, "Porch")
         for ring_id, age in ages.items():
             ev.add_event(db, camera.id, ring_id, "motion", now - timedelta(minutes=age))
+        db.execute(text("UPDATE events SET clip_path = 'clips/6.mp4' WHERE ring_event_id = 6"))
+    hold, later = timedelta(minutes=10), now + timedelta(minutes=1)
     with session_scope() as db:
-        later = now + timedelta(minutes=1)
-        taken = [ev.claim_next(db, later, timedelta(minutes=10)) for _ in ages]
-        assert [e.ring_event_id for e in taken if e] == [3, 1, 5, 4, 2]
+        taken = [ev.claim_next(db, later, hold) for _ in ages]
+        # The old ones only once the backfill downloaded their clip.
+        assert [e.ring_event_id for e in taken if e] == [3, 1, 5, 6]
+        fetched = [ev.claim_backfill(db, later, hold) for _ in ages]
+        assert [e.ring_event_id for e in fetched if e] == [4, 2]
 
 
 def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
@@ -344,6 +395,7 @@ def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
         sa_event.listen(get_engine(), "before_cursor_execute", note)
         try:
             assert ev.claim_next(db, datetime.now(UTC), timedelta(minutes=1)) is None
+            assert ev.claim_backfill(db, datetime.now(UTC), timedelta(minutes=1)) is None
         finally:
             sa_event.remove(get_engine(), "before_cursor_execute", note)
         db.execute(text("SET LOCAL enable_seqscan = off"))
@@ -352,9 +404,9 @@ def test_both_ends_of_the_queue_use_its_index(database: None) -> None:
             "\n".join(db.connection().exec_driver_sql("EXPLAIN " + sql, args).scalars())
             for sql, args in asked
         ]
-    assert len(plans) == 2
-    for plan in plans:
-        assert "ix_events_queue" in plan, plan
+    assert len(plans) == 3  # new, old with their clip, old still at Ring
+    for plan, index in zip(plans, ["queue", "fetched", "queue"], strict=True):
+        assert f"ix_events_{index}" in plan, plan
         assert "Sort" not in plan, plan
 
 

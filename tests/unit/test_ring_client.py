@@ -119,23 +119,58 @@ def test_a_clip_over_the_size_limit_is_not_kept(
     assert list(tmp_path.iterdir()) == []
 
 
-def test_the_history_says_whether_a_recording_is_ready(
+ROWS = {
+    7: {"id": 7, "recording": {"status": "ready"}, "snapshot_url": "https://cdn.test/7.jpg"},
+    6: {"id": 6, "recording": {"status": "processing"}, "snapshot_url": ""},
+    5: {"id": 5, "recording": None},
+}
+
+
+def _history_of(rows: dict[int, dict[str, Any]], asked: list[dict[str, Any]]) -> Any:
+    async def history(**params: Any) -> list[dict[str, Any]]:
+        asked.append(params)
+        older_than = params.get("older_than")
+        if older_than is not None and older_than not in rows:
+            # December 2026: Ring answered 404 Not Found to older_than = event id + 1.
+            raise RingError("HTTP error with status code 404")
+        newest = [r for i, r in sorted(rows.items(), reverse=True) if i < (older_than or 1e9)]
+        return [
+            {"kind": "motion", "created_at": f"{T0:%FT%TZ}"} | r for r in newest[: params["limit"]]
+        ]
+
+    return history
+
+
+def test_the_newest_history_page_says_whether_a_recording_is_ready(
     account: RingAccount, device: Device, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rows = {
-        7: {"id": 7, "recording": {"status": "ready"}, "snapshot_url": "https://cdn.test/7.jpg"},
-        6: {"id": 6, "recording": {"status": "processing"}, "snapshot_url": ""},
-        5: {"id": 5, "recording": None},
-    }
-
-    async def history(*, older_than: int, limit: int, **_: Any) -> list[dict[str, Any]]:
-        return [r for i, r in sorted(rows.items(), reverse=True) if i < older_than][:limit]
-
-    monkeypatch.setattr(device, "async_history", history)
+    asked: list[dict[str, Any]] = []
+    monkeypatch.setattr(device, "async_history", _history_of(ROWS, asked))
     assert asyncio.run(account.recording(1, 7)) == RingRecording("ready", "https://cdn.test/7.jpg")
     assert asyncio.run(account.recording(1, 6)) == RingRecording("processing", None)
     assert asyncio.run(account.recording(1, 5)) == RingRecording(None, None)
-    assert asyncio.run(account.recording(1, 4)) is None  # not in the history yet
+    assert asyncio.run(account.recording(1, 4)) is None  # not in the history (yet)
+    assert len(asked) == 4  # one page each
+
+
+def test_the_history_says_what_ring_has_of_each_event(
+    account: RingAccount, device: Device, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(device, "async_history", _history_of(ROWS, []))
+    moments = asyncio.run(account.history(1, T0 - timedelta(minutes=1)))
+    assert [(m.event_id, m.recording) for m in moments] == [
+        (7, RingRecording("ready", "https://cdn.test/7.jpg")),
+        (6, RingRecording("processing", None)),
+        (5, RingRecording(None, None)),
+    ]
+
+
+def test_the_share_link_is_asked_first(
+    account: RingAccount, device: Device, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _cdn(monkeypatch, lambda _: httpx.Response(200, content=b"mp4"))
+    device.error = AssertionError("the old address was asked")
+    assert asyncio.run(account.clip(1, 7, tmp_path / "7.mp4")) == 3
 
 
 def test_ring_s_picture_of_an_event_is_saved(

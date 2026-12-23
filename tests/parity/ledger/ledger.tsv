@@ -11,3 +11,4 @@ frontend/src/lib/patterns.test.ts::leave the habits out under three visits	tests
 frontend/src/lib/visit.test.ts::are the older one before and the newer one after	tests/db/test_api.py: VisitDetail and EventDetail send previous and next; the web fallback was removed
 frontend/src/lib/visit.test.ts::are the nearest older and newer ones of the same house day	tests/db/test_api.py: VisitDetail and EventDetail send previous and next; the web fallback was removed
 frontend/src/lib/visit.test.ts::stop at the end of the day	tests/db/test_api.py: VisitDetail and EventDetail send previous and next; the web fallback was removed
+tests/unit/test_ring_client.py::test_the_history_says_whether_a_recording_is_ready	tests/unit/test_ring_client.py::test_the_newest_history_page_says_whether_a_recording_is_ready

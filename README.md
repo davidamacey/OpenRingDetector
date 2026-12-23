@@ -200,6 +200,17 @@ docker compose run --rm -v "$PWD/clips:/in:ro" worker import /in/clip.mp4 --came
 command get the same `--at` time. An old date can open a visit that is closed again at once, with an
 alert, so name vehicles first only if you want that.
 
+### Analyse older clips from Ring
+
+```bash
+docker compose run --rm worker history --days 90   # read Ring's history back 90 days (at most 180)
+docker compose run --rm worker history --resume    # work on events that were put off, now
+```
+
+The worker reads the history within `HISTORY_MINUTES` and queues every event it did not have. It
+takes new motion first and the old clips one at a time, `BACKFILL_GAP_S` seconds apart, so that Ring
+is not flooded. The **System** page shows how many wait and about how long that takes.
+
 ## Alerts
 
 These are set up on first start. Switch them on or off on the **Alerts** page.
@@ -326,6 +337,9 @@ graphics memory. The other models stay on the processor, so a whole clip gains l
 | `SNAPSHOT_CHECK_MINUTES` | 15 | How often to look while someone is there. |
 | `HISTORY_MINUTES` | 5 | How often Ring history is read. |
 | `CLIP_WAIT_MINUTES` | 10 | How long to wait for Ring to make a clip before the event is marked "no recording". |
+| `BACKFILL_GAP_S` | 3 | Seconds between calls to Ring for old clips (`ringd history`). New motion never waits for it. |
+| `BACKFILL_AHEAD` | 2 | Old clips downloaded ahead while one is analysed. |
+| `BACKFILL_DESCRIBE_QUIET` | false | Also describe old clips in which nothing was found. New clips are always described. |
 | `PAYMENT_REMINDER_HOURS` | 24 | How often an unpaid visit is reminded about. |
 | `READ_PLATES` | true | Read licence plates of vehicles. |
 | `MAX_FRAMES` | 12 | Frames of each clip that are looked at. |

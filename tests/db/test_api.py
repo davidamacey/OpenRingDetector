@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from ring_detector.api.app import create_app
 from ring_detector.api.deps import get_archive, get_text_encoder, text_encoder
 from ring_detector.config import Settings, get_settings
+from ring_detector.db import alerts
 from ring_detector.db import events as ev
 from ring_detector.db.models import Detection, Event, Frame, Subject, Visit, Watch
 from ring_detector.db.session import get_engine, session_scope
@@ -461,6 +462,26 @@ def test_system_checklist(client: TestClient, config: Settings) -> None:
     assert checks()["access"]["state"] == "off"
     config.api_token = SecretStr("full")
     assert client.get("/api/system", headers={"Authorization": "Bearer full"}).status_code == 200
+
+
+def test_the_system_says_how_far_the_backlog_is(client: TestClient) -> None:
+    assert client.get("/api/system").json()["backlog"] is None
+    with session_scope() as db:
+        camera = ev.upsert_camera(db, 1, "Porch")
+        for n, state in enumerate(["pending", "pending", "pending", "done", "failed"]):
+            at = datetime.now(UTC) - timedelta(days=30 + n)
+            event_id = ev.add_event(db, camera.id, n, "motion", at)
+            assert event_id
+            db.get_one(Event, event_id).status = state
+        ev.add_event(db, camera.id, 99, "motion", datetime.now(UTC))  # new motion is not in it
+    system = client.get("/api/system").json()
+    assert system["backlog"] == {"waiting": 3, "done": 1, "failed": 1, "seconds_left": None}
+    with session_scope() as db:
+        alerts.set_state(db, "backfill", {"per_clip_s": 4.5})
+    system = client.get("/api/system").json()
+    assert system["backlog"]["seconds_left"] == 13
+    [line] = [c for c in system["checks"] if c["key"] == "backlog"]
+    assert line["detail"] == "3 waiting, 1 done, 1 failed. About 1 min left"
 
 
 def test_a_changed_scene_alert_starts_over(client: TestClient) -> None:

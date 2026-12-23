@@ -28,6 +28,7 @@ from ring_doorbell.event import RingEvent
 
 from ring_detector import __version__
 from ring_detector.config import Settings
+from ring_detector.ring_pace import NOT_FOUND, Pace, status_of
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ SIGN_IN_TIMEOUT_S = 30
 MAX_CLIP_BYTES = 500 * 2**20
 MAX_PICTURE_BYTES = 20 * 2**20
 READY = "ready"
+HISTORY_PAGE = 30  # Ring's own app asks for this many
 
 
 class NotSignedIn(Exception):
@@ -52,6 +54,27 @@ class RingCamera:
 
 
 @dataclass(frozen=True)
+class RingRecording:
+    """What Ring's history says of an event."""
+
+    status: str | None  # READY once the clip can be downloaded; None when there is none
+    picture_url: str | None
+
+    def row(self, kind: str, read_at: datetime) -> dict[str, Any]:
+        """As the event keeps it."""
+        return {
+            "recording": self.status,
+            "picture": self.picture_url,
+            "kind": kind,
+            "read_at": read_at.isoformat(),
+        }
+
+    @classmethod
+    def of(cls, row: dict[str, Any] | None) -> RingRecording | None:
+        return cls(row.get("recording"), row.get("picture")) if row else None
+
+
+@dataclass(frozen=True)
 class RingMoment:
     """A motion or doorbell event, from the push or from the history."""
 
@@ -60,14 +83,15 @@ class RingMoment:
     kind: str
     at: datetime
     description: str | None = None
+    recording: RingRecording | None = None  # from the history only; a push does not say
 
 
-@dataclass(frozen=True)
-class RingRecording:
-    """What Ring's history says of an event."""
+class Answered(Exception):
+    """A download's refusal, with its status where the library's errors keep theirs."""
 
-    status: str | None  # READY once the clip can be downloaded; None when there is none
-    picture_url: str | None
+    def __init__(self, status: int) -> None:
+        super().__init__(status)
+        self.status = status
 
 
 def save_private(path: Path, data: Any) -> None:
@@ -139,6 +163,7 @@ class RingAccount:
         self._listener: RingEventListener | None = None
         self._starting: asyncio.Task[bool] | None = None
         self._sign_in: str | None = None
+        self.pace = Pace(settings.backfill_gap_s)
 
     def replaced(self) -> bool:
         """Whether someone signed in since the last `connect`."""
@@ -157,7 +182,8 @@ class RingAccount:
         auth = _open_auth(path, token)
         ring = Ring(auth)
         try:
-            await ring.async_update_data()
+            async with self.pace.call():
+                await ring.async_update_data()
         except AuthenticationError as err:
             await auth.async_close()
             raise NotSignedIn("Ring no longer accepts the saved sign-in") from err
@@ -196,7 +222,8 @@ class RingAccount:
     async def refresh(self) -> list[RingCamera]:
         if self._ring is None:
             raise NotSignedIn("Not connected to Ring")
-        await self._ring.async_update_data()
+        async with self.pace.call():
+            await self._ring.async_update_data()
         return self.cameras()
 
     def cameras(self) -> list[RingCamera]:
@@ -221,15 +248,24 @@ class RingAccount:
         return not starting.cancelled() and starting.result()
 
     async def history(self, ring_id: int, since: datetime) -> list[RingMoment]:
-        """Every motion and ring since then, newest first. Ring answers a page at a time."""
+        """Every motion and ring since then, newest first. Ring answers a page at a time.
+
+        The pages after the first read old news, so they keep the backfill's pace."""
         found: list[RingMoment] = []
         last = None
         while True:
-            rows = await self._device(ring_id).async_history(
-                limit=30, convert_timezone=False, older_than=last
-            )
+            async with self.pace.call(backfill=last is not None):
+                rows = await self._device(ring_id).async_history(
+                    limit=HISTORY_PAGE, convert_timezone=False, older_than=last
+                )
             found += [
-                RingMoment(ring_id, int(r["id"]), r["kind"], _utc(r["created_at"]))
+                RingMoment(
+                    ring_id,
+                    int(r["id"]),
+                    r["kind"],
+                    _utc(r["created_at"]),
+                    recording=_recording(r),
+                )
                 for r in rows
                 if r.get("kind") in KINDS
             ]
@@ -240,54 +276,77 @@ class RingAccount:
     def has_recordings(self, ring_id: int) -> bool:
         return bool(self._device(ring_id).has_subscription)
 
-    async def clip(self, ring_id: int, event_id: int, target: Path) -> int | None:
-        """Saves the recording to `target` and says its size, or None when Ring has none (yet)."""
+    async def clip(
+        self, ring_id: int, event_id: int, target: Path, *, backfill: bool = False
+    ) -> int | None:
+        """Saves the recording to `target` and says its size, or None when Ring has none (yet).
+
+        In December 2026 Ring answered 404 at the old download address for clips it had, and
+        served them by the share link that its app uses; so that is asked first."""
         device = self._device(ring_id)
+        size = await self._shared_clip(device, event_id, target, backfill)
+        if size is not None:
+            return size
         try:
-            found = await device.async_recording_download(event_id, timeout=60)
+            async with self.pace.call(backfill=backfill):
+                found = await device.async_recording_download(event_id, timeout=60)
         except RingError as err:
-            if getattr(err.__cause__, "status", None) != 404:
+            if status_of(err) != NOT_FOUND:
                 raise
             found = None
-        if found:
-            _replace(target, found)
-            return len(found)
-        # In December 2026 Ring answered 404 at that address for clips it had, and served them
-        # by the share link that its app uses.
-        return await self._shared_clip(device, event_id, target)
+        if not found:
+            return None
+        _replace(target, found)
+        return len(found)
 
-    async def _shared_clip(self, device: Any, event_id: int, target: Path) -> int | None:
+    async def _shared_clip(
+        self, device: Any, event_id: int, target: Path, backfill: bool
+    ) -> int | None:
         try:
-            url = await device.async_recording_url(event_id)
+            async with self.pace.call(backfill=backfill):
+                url = await device.async_recording_url(event_id)
+                if url:
+                    return await _download(url, target, MAX_CLIP_BYTES, "clip")
         except RingError as err:
-            if getattr(err.__cause__, "status", None) == 404:
+            if status_of(err) == NOT_FOUND:
                 return None
             raise
-        if not url:
-            return None
-        return await _download(url, target, MAX_CLIP_BYTES, "clip")
-
-    async def recording(self, ring_id: int, event_id: int) -> RingRecording | None:
-        """What the history says of the event, or None while it does not list the event yet."""
-        rows = await self._device(ring_id).async_history(
-            limit=1, convert_timezone=False, older_than=event_id + 1
-        )
-        for row in rows:
-            if int(row["id"]) == event_id:
-                status = (row.get("recording") or {}).get("status")
-                url = row.get("snapshot_url")
-                picture = url if isinstance(url, str) and url.startswith("https://") else None
-                return RingRecording(status or None, picture)
         return None
 
-    async def picture(self, url: str, target: Path) -> bool:
+    async def recording(
+        self, ring_id: int, event_id: int, *, backfill: bool = False
+    ) -> RingRecording | None:
+        """What the newest page of the history says of a new event, or None while it is not
+        listed. Ring answers 404 to `older_than` with an id it does not know, so an event is
+        looked for among the newest, never asked for by its own id."""
+        async with self.pace.call(backfill=backfill):
+            rows = await self._device(ring_id).async_history(
+                limit=HISTORY_PAGE, convert_timezone=False
+            )
+        for row in rows:
+            if int(row["id"]) == event_id:
+                return _recording(row)
+        return None
+
+    async def picture(self, url: str, target: Path, *, backfill: bool = False) -> bool:
         """Saves Ring's picture of an event from the link in its history."""
-        return await _download(url, target, MAX_PICTURE_BYTES, "picture") is not None
+        async with self.pace.call(backfill=backfill):
+            return await _download(url, target, MAX_PICTURE_BYTES, "picture") is not None
 
     async def snapshot(self, ring_id: int) -> bytes | None:
         """A picture taken now. Battery cameras refuse while they record."""
-        picture: bytes | None = await self._device(ring_id).async_get_snapshot(retries=8, delay=2)
+        async with self.pace.call():
+            picture: bytes | None = await self._device(ring_id).async_get_snapshot(
+                retries=8, delay=2
+            )
         return picture
+
+
+def _recording(row: dict[str, Any]) -> RingRecording:
+    status = (row.get("recording") or {}).get("status")
+    url = row.get("snapshot_url")
+    picture = url if isinstance(url, str) and url.startswith("https://") else None
+    return RingRecording(status or None, picture)
 
 
 async def _download(url: str, target: Path, limit: int, what: str) -> int | None:
@@ -302,7 +361,8 @@ async def _download(url: str, target: Path, limit: int, what: str) -> int | None
             if response.status_code == 404:
                 return None
             if response.is_error:
-                raise RingError(f"{what} download answered {response.status_code}")
+                code = response.status_code
+                raise RingError(f"{what} download answered {code}") from Answered(code)
             size = 0
             with part.open("wb") as f:
                 async for chunk in response.aiter_bytes():

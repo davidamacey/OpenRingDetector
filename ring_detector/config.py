@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     history_minutes: int = 5
     clip_wait_minutes: int = 10
     snapshot_check_minutes: int = 15
+    # Old clips (`ringd history`): seconds between their calls to Ring, clips fetched ahead of the
+    # analysis, and whether the quiet ones are described too.
+    backfill_gap_s: float = 3.0
+    backfill_ahead: Annotated[int, Field(ge=1)] = 2
+    backfill_describe_quiet: bool = False
 
     # Files
     archive_dir: Path = Path("archive")

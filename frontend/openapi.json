@@ -2901,6 +2901,43 @@
   },
   "components": {
     "schemas": {
+      "BacklogOut": {
+        "properties": {
+          "waiting": {
+            "type": "integer",
+            "title": "Waiting"
+          },
+          "done": {
+            "type": "integer",
+            "title": "Done"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "seconds_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds Left",
+            "description": "At the recent pace of old clips; null until the worker measured one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "waiting",
+          "done",
+          "failed",
+          "seconds_left"
+        ],
+        "title": "BacklogOut",
+        "description": "Old events read from Ring's history (`ringd history`), from the first that still waits."
+      },
       "CameraOut": {
         "properties": {
           "uuid": {
@@ -4823,6 +4860,17 @@
             "type": "integer",
             "title": "Waiting"
           },
+          "backlog": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BacklogOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when no old event waits"
+          },
           "keep_routine_days": {
             "type": "integer",
             "title": "Keep Routine Days"
@@ -4853,6 +4901,7 @@
           "clip_limit_bytes",
           "disk_free_bytes",
           "waiting",
+          "backlog",
           "keep_routine_days",
           "keep_important_days",
           "describer",
