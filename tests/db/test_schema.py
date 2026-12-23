@@ -206,7 +206,15 @@ QUERIES: dict[str, tuple[Callable[..., object], str]] = {
         "ix_detections_subject_id_event_id",
     ),
     "visit of a time": (lambda db: people.visit_at(db, 1, NOW), "ix_visits_subject_id_arrived_at"),
-    "visit totals": (lambda db: people.visit_totals(db, 1, NOW), "visits_.*subject"),
+    "visit totals": (lambda db: people.visit_totals(db, 1, NOW, NOW), "visits_.*subject"),
+    "visits of a subject by day": (
+        lambda db: people.visits_per_day(db, 1, "America/New_York", NOW - timedelta(days=99)),
+        "ix_visits_subject_id_arrived_at",
+    ),
+    "habits of a subject": (
+        lambda db: people.visit_habits(db, 1, "America/New_York", NOW - timedelta(days=99)),
+        "ix_visits_subject_id_arrived_at",
+    ),
     "clips of a time": (
         lambda db: ev.worth_telling(db, NOW - timedelta(days=1), NOW, 120),
         "ix_events_occurred_at_id",

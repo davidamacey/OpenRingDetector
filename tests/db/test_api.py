@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -763,3 +764,64 @@ def test_activity_takes_the_same_queries_for_any_number(client: TestClient) -> N
             record(db, NOON + timedelta(minutes=n), other)
             stay(db, other, NOON + timedelta(minutes=n))
     assert [statements(client, p) for p in paths] == one
+
+
+HOUSE = ZoneInfo("America/New_York")
+
+
+def this_monday() -> date:
+    today = datetime.now(HOUSE).date()
+    return today - timedelta(days=today.weekday())
+
+
+def at_the_house(day: date, hour: int, minute: int = 0) -> datetime:
+    return datetime.combine(day, time(hour, minute), HOUSE)
+
+
+def test_a_subject_s_habits(client: TestClient) -> None:
+    monday = this_monday()
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        tuesdays = [monday - timedelta(weeks=n) + timedelta(days=1) for n in (1, 2, 3)]
+        stay(db, her, at_the_house(tuesdays[0], 10), 200, payment_due=True, amount=150)
+        stay(db, her, at_the_house(tuesdays[1], 10, 10), 210, paid_at=NOON, amount=150)
+        stay(db, her, at_the_house(tuesdays[2], 9, 50), 220)
+        stay(db, her, at_the_house(monday - timedelta(weeks=30), 15), 30)
+        stay(db, known(db, "Bravo"), at_the_house(tuesdays[0], 20), 5)
+        uuid = her.uuid
+    url = f"/api/subjects/{uuid}/stats"
+    found = client.get(url, params={"weeks": 4}).json()
+    assert found["per_week"] == [
+        {"week_start": str(monday - timedelta(weeks=n)), "visits": 0 if n == 0 else 1}
+        for n in (3, 2, 1, 0)
+    ]
+    assert (found["usual_weekdays"], found["usual_arrival"], found["median_minutes"]) == (
+        [1],
+        "10:00",
+        210,
+    )
+    months = {m["month"]: m for m in found["per_month"]}
+    assert sum(m["visits"] for m in months.values()) == 3
+    assert sum(float(m["paid_total"]) for m in months.values()) == 150
+    assert sum(float(m["unpaid_total"]) for m in months.values()) == 150
+    assert str(tuesdays[2].replace(day=1)) in months
+    assert len(client.get(url).json()["per_week"]) == 12
+    assert client.get(url, params={"weeks": 52}).status_code == 200
+    for weeks in (0, 53):
+        assert client.get(url, params={"weeks": weeks}).status_code == 422
+    assert client.get(f"/api/subjects/{uuid4()}/stats").status_code == 404
+
+
+def test_no_habits_are_told_from_two_visits(client: TestClient) -> None:
+    with session_scope() as db:
+        her = known(db, "Alfa")
+        stay(db, her, at_the_house(this_monday(), 0, 1), 1)
+        stay(db, her, at_the_house(this_monday() - timedelta(weeks=1), 10))
+        uuid = her.uuid
+    found = client.get(f"/api/subjects/{uuid}/stats").json()
+    assert (found["usual_weekdays"], found["usual_arrival"], found["median_minutes"]) == (
+        [],
+        None,
+        None,
+    )
+    assert client.get(f"/api/subjects/{uuid}").json()["visits_this_week"] == 1

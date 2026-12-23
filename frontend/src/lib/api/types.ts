@@ -150,7 +150,7 @@ export interface paths {
         };
         /**
          * Get Subject
-         * @description One subject, with its visits this month and what is still to pay.
+         * @description One subject, with its visits this week and month and what is still to pay.
          */
         get: operations["get_subject"];
         /** Edit Subject */
@@ -161,6 +161,26 @@ export interface paths {
          * @description Forgets the subject with its examples and visits. Events stay.
          */
         delete: operations["delete_subject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/subjects/{uuid}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Subject Stats
+         * @description When it usually comes and how long it stays, over the last weeks.
+         */
+        get: operations["subject_stats"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -987,6 +1007,24 @@ export interface components {
             /** Duration S */
             duration_s: number | null;
         };
+        /** MonthTotal */
+        MonthTotal: {
+            /**
+             * Month
+             * Format: date
+             * @description Its first day
+             */
+            month: string;
+            /** Visits */
+            visits: number;
+            /** Paid Total */
+            paid_total: string;
+            /**
+             * Unpaid Total
+             * @description Still to pay for the ended visits of the month
+             */
+            unpaid_total: string;
+        };
         /** NotificationOut */
         NotificationOut: {
             /**
@@ -1167,6 +1205,11 @@ export interface components {
              */
             visits_this_month: number;
             /**
+             * Visits This Week
+             * @description Visits that began since Monday at the house
+             */
+            visits_this_week: number;
+            /**
              * Unpaid Visits
              * @description Ended visits with a payment still due
              */
@@ -1256,6 +1299,34 @@ export interface components {
             here_since: string | null;
             /** Last Seen At */
             last_seen_at: string | null;
+        };
+        /** SubjectStats */
+        SubjectStats: {
+            /**
+             * Per Week
+             * @description Every week asked for, oldest first
+             */
+            per_week: components["schemas"]["WeekCount"][];
+            /**
+             * Usual Weekdays
+             * @description 0 is Monday. Empty under 3 visits, or when no day stands out
+             */
+            usual_weekdays: number[];
+            /**
+             * Usual Arrival
+             * @description HH:MM at the house; null under 3 visits
+             */
+            usual_arrival: string | null;
+            /**
+             * Median Minutes
+             * @description Of the visits seen to end; null under 3 visits
+             */
+            median_minutes: number | null;
+            /**
+             * Per Month
+             * @description The months with visits, whole, oldest first
+             */
+            per_month: components["schemas"]["MonthTotal"][];
         };
         /** SystemOut */
         SystemOut: {
@@ -1663,6 +1734,17 @@ export interface components {
             /** Score */
             score: number;
             event: components["schemas"]["EventOut"];
+        };
+        /** WeekCount */
+        WeekCount: {
+            /**
+             * Week Start
+             * Format: date
+             * @description A Monday at the house
+             */
+            week_start: string;
+            /** Visits */
+            visits: number;
         };
     };
     responses: never;
@@ -2169,6 +2251,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    subject_stats: {
+        parameters: {
+            query?: {
+                weeks?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                uuid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectStats"];
+                };
             };
             /** @description Validation Error */
             422: {

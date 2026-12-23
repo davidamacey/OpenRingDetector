@@ -746,7 +746,7 @@
           "subjects"
         ],
         "summary": "Get Subject",
-        "description": "One subject, with its visits this month and what is still to pay.",
+        "description": "One subject, with its visits this week and month and what is still to pay.",
         "operationId": "get_subject",
         "parameters": [
           {
@@ -904,6 +904,78 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/subjects/{uuid}/stats": {
+      "get": {
+        "tags": [
+          "subjects"
+        ],
+        "summary": "Subject Stats",
+        "description": "When it usually comes and how long it stays, over the last weeks.",
+        "operationId": "subject_stats",
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Uuid"
+            }
+          },
+          {
+            "name": "weeks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 52,
+              "minimum": 1,
+              "default": 12,
+              "title": "Weeks"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectStats"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -3720,6 +3792,37 @@
         "title": "Mark",
         "description": "A clip on a day's bar."
       },
+      "MonthTotal": {
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date",
+            "title": "Month",
+            "description": "Its first day"
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits"
+          },
+          "paid_total": {
+            "type": "string",
+            "title": "Paid Total"
+          },
+          "unpaid_total": {
+            "type": "string",
+            "title": "Unpaid Total",
+            "description": "Still to pay for the ended visits of the month"
+          }
+        },
+        "type": "object",
+        "required": [
+          "month",
+          "visits",
+          "paid_total",
+          "unpaid_total"
+        ],
+        "title": "MonthTotal"
+      },
       "NotificationOut": {
         "properties": {
           "uuid": {
@@ -4179,6 +4282,11 @@
             "title": "Visits This Month",
             "description": "Visits that began this month at the house"
           },
+          "visits_this_week": {
+            "type": "integer",
+            "title": "Visits This Week",
+            "description": "Visits that began since Monday at the house"
+          },
           "unpaid_visits": {
             "type": "integer",
             "title": "Unpaid Visits",
@@ -4207,6 +4315,7 @@
           "here_since",
           "last_seen_at",
           "visits_this_month",
+          "visits_this_week",
           "unpaid_visits",
           "unpaid_total"
         ],
@@ -4400,6 +4509,67 @@
           "last_seen_at"
         ],
         "title": "SubjectOut"
+      },
+      "SubjectStats": {
+        "properties": {
+          "per_week": {
+            "items": {
+              "$ref": "#/components/schemas/WeekCount"
+            },
+            "type": "array",
+            "title": "Per Week",
+            "description": "Every week asked for, oldest first"
+          },
+          "usual_weekdays": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Usual Weekdays",
+            "description": "0 is Monday. Empty under 3 visits, or when no day stands out"
+          },
+          "usual_arrival": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usual Arrival",
+            "description": "HH:MM at the house; null under 3 visits"
+          },
+          "median_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Minutes",
+            "description": "Of the visits seen to end; null under 3 visits"
+          },
+          "per_month": {
+            "items": {
+              "$ref": "#/components/schemas/MonthTotal"
+            },
+            "type": "array",
+            "title": "Per Month",
+            "description": "The months with visits, whole, oldest first"
+          }
+        },
+        "type": "object",
+        "required": [
+          "per_week",
+          "usual_weekdays",
+          "usual_arrival",
+          "median_minutes",
+          "per_month"
+        ],
+        "title": "SubjectStats"
       },
       "SystemOut": {
         "properties": {
@@ -5396,6 +5566,26 @@
           "event"
         ],
         "title": "WatchTryHit"
+      },
+      "WeekCount": {
+        "properties": {
+          "week_start": {
+            "type": "string",
+            "format": "date",
+            "title": "Week Start",
+            "description": "A Monday at the house"
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "week_start",
+          "visits"
+        ],
+        "title": "WeekCount"
       }
     }
   }

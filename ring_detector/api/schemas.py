@@ -126,8 +126,31 @@ class SubjectOut(Out):
 
 class SubjectDetail(SubjectOut):
     visits_this_month: int = Field(description="Visits that began this month at the house")
+    visits_this_week: int = Field(description="Visits that began since Monday at the house")
     unpaid_visits: int = Field(description="Ended visits with a payment still due")
     unpaid_total: Decimal = Field(description="What those visits come to")
+
+
+class WeekCount(BaseModel):
+    week_start: date = Field(description="A Monday at the house")
+    visits: int
+
+
+class MonthTotal(BaseModel):
+    month: date = Field(description="Its first day")
+    visits: int
+    paid_total: Decimal
+    unpaid_total: Decimal = Field(description="Still to pay for the ended visits of the month")
+
+
+class SubjectStats(BaseModel):
+    per_week: list[WeekCount] = Field(description="Every week asked for, oldest first")
+    usual_weekdays: list[int] = Field(
+        description="0 is Monday. Empty under 3 visits, or when no day stands out"
+    )
+    usual_arrival: str | None = Field(description="HH:MM at the house; null under 3 visits")
+    median_minutes: int | None = Field(description="Of the visits seen to end; null under 3 visits")
+    per_month: list[MonthTotal] = Field(description="The months with visits, whole, oldest first")
 
 
 class SubjectEdit(BaseModel):

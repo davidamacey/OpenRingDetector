@@ -17,6 +17,7 @@ from ring_detector.db import alerts, people
 from ring_detector.db import events as ev
 from ring_detector.db.models import Subject
 from ring_detector.services import teach
+from ring_detector.services.days import day_start, week_start
 from ring_detector.services.pipeline import Pipeline
 
 router = APIRouter()
@@ -155,16 +156,34 @@ def add_subject(new: schemas.SubjectEdit, db: Db, settings: Config) -> schemas.S
 
 @router.get("/subjects/{uuid}", tags=["subjects"])
 def get_subject(uuid: UUID, db: Db, settings: Config) -> schemas.SubjectDetail:
-    """One subject, with its visits this month and what is still to pay."""
+    """One subject, with its visits this week and month and what is still to pay."""
     subject = found(people.get_subject(db, uuid), "subject", uuid)
-    month = datetime.now(settings.tz).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    visits, unpaid, total = people.visit_totals(db, subject.id, month)
+    today = datetime.now(settings.tz).date()
+    month, week = (day_start(d, settings.tz) for d in (today.replace(day=1), week_start(today)))
+    visits, this_week, unpaid, total = people.visit_totals(db, subject.id, month, week)
     return schemas.SubjectDetail(
         **_subjects(db, [subject])[0].model_dump(),
         visits_this_month=visits,
+        visits_this_week=this_week,
         unpaid_visits=unpaid,
         unpaid_total=total,
     )
+
+
+@router.get("/subjects/{uuid}/stats", tags=["subjects"])
+def subject_stats(
+    uuid: UUID, db: Db, settings: Config, weeks: Annotated[int, Query(ge=1, le=52)] = 12
+) -> schemas.SubjectStats:
+    """When it usually comes and how long it stays, over the last weeks."""
+    subject = found(people.get_subject(db, uuid), "subject", uuid)
+    first_week = week_start(datetime.now(settings.tz).date()) - timedelta(weeks=weeks - 1)
+    # The month's totals are whole, so they reach back to the first of the month.
+    month = day_start(first_week.replace(day=1), settings.tz)
+    days = people.visits_per_day(db, subject.id, settings.timezone, month)
+    habits = people.visit_habits(
+        db, subject.id, settings.timezone, day_start(first_week, settings.tz)
+    )
+    return present.subject_stats(days, habits, first_week, weeks)
 
 
 @router.put("/subjects/{uuid}", tags=["subjects"])

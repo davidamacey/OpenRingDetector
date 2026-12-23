@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import and_, case, exists, func, or_, select, tuple_, update
+from sqlalchemy import (
+    ColumnElement,
+    Time,
+    and_,
+    case,
+    cast,
+    exists,
+    func,
+    or_,
+    select,
+    tuple_,
+    update,
+)
 from sqlalchemy.orm import Session, joinedload
 
 from ring_detector.db.models import Detection, Event, Subject, SubjectExample, Visit
@@ -258,17 +270,62 @@ def visits(
     return list(db.scalars(query.order_by(Visit.arrived_at.desc(), Visit.id.desc()).limit(limit)))
 
 
-def visit_totals(db: Session, subject_id: int, since: datetime) -> tuple[int, int, Decimal]:
-    """Visits begun since then, and the ended visits still to pay with what they come to."""
-    unpaid = and_(Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None))
+def _unpaid() -> ColumnElement[bool]:
+    """Ended, and a payment still due."""
+    return and_(Visit.payment_due, Visit.paid_at.is_(None), Visit.departed_at.is_not(None))
+
+
+def visit_totals(
+    db: Session, subject_id: int, month: datetime, week: datetime
+) -> tuple[int, int, int, Decimal]:
+    """Visits begun since the month began and since the week did, then the ended visits still to
+    pay with what they come to."""
     row = db.execute(
         select(
-            func.count().filter(Visit.arrived_at >= since),
-            func.count().filter(unpaid),
-            func.coalesce(func.sum(Visit.amount).filter(unpaid), 0),
+            func.count().filter(Visit.arrived_at >= month),
+            func.count().filter(Visit.arrived_at >= week),
+            func.count().filter(_unpaid()),
+            func.coalesce(func.sum(Visit.amount).filter(_unpaid()), 0),
         ).where(Visit.subject_id == subject_id)
     ).one()
-    return row[0], row[1], Decimal(row[2])
+    return row[0], row[1], row[2], Decimal(row[3])
+
+
+def visits_per_day(
+    db: Session, subject_id: int, tz: str, since: datetime
+) -> list[tuple[date, int, Decimal, Decimal]]:
+    """(day at the house, visits begun, paid, still to pay) for the days with any."""
+    day = func.date(func.timezone(tz, Visit.arrived_at)).label("day")
+    rows = db.execute(
+        select(
+            day,
+            func.count(),
+            func.coalesce(func.sum(Visit.amount).filter(Visit.paid_at.is_not(None)), 0),
+            func.coalesce(func.sum(Visit.amount).filter(_unpaid()), 0),
+        )
+        .where(Visit.subject_id == subject_id, Visit.arrived_at >= since)
+        .group_by(day)
+        .order_by(day)
+    )
+    return [(d, n, Decimal(paid), Decimal(owed)) for d, n, paid, owed in rows]
+
+
+def visit_habits(
+    db: Session, subject_id: int, tz: str, since: datetime
+) -> tuple[float | None, float | None]:
+    """The median length in minutes of the visits seen to end after some time, and the median
+    arrival in seconds after midnight at the house."""
+    minutes = func.extract("epoch", Visit.departed_at - Visit.arrived_at) / 60
+    clock = func.extract("epoch", cast(func.timezone(tz, Visit.arrived_at), Time))
+    row = db.execute(
+        select(
+            func.percentile_cont(0.5)
+            .within_group(minutes)
+            .filter(Visit.departed_at > Visit.arrived_at),
+            func.percentile_cont(0.5).within_group(clock),
+        ).where(Visit.subject_id == subject_id, Visit.arrived_at >= since)
+    ).one()
+    return row[0], row[1]
 
 
 def visit_at(db: Session, subject_id: int, at: datetime) -> Visit | None:

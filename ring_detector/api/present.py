@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from collections import Counter
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from typing import cast
 from uuid import UUID
 
@@ -237,6 +239,45 @@ def visit(v: Visit) -> s.VisitOut:
         arrival_event=v.arrival_event.uuid if v.arrival_event else None,
         departure_event=v.departure_event.uuid if v.departure_event else None,
         notes_preview=v.notes[:80],
+    )
+
+
+PATTERN_VISITS = 3  # fewer say nothing about habits
+
+
+def subject_stats(
+    days: list[tuple[date, int, Decimal, Decimal]],
+    habits: tuple[float | None, float | None],
+    first_week: date,
+    weeks: int,
+) -> s.SubjectStats:
+    """`days` begin no later than the first week; months may reach back further than it."""
+    per_week = dict.fromkeys((first_week + timedelta(weeks=n) for n in range(weeks)), 0)
+    months: dict[date, s.MonthTotal] = {}
+    weekdays: Counter[int] = Counter()
+    for day, visits, paid, owed in days:
+        first = day.replace(day=1)
+        month = months.setdefault(
+            first, s.MonthTotal(month=first, visits=0, paid_total=0, unpaid_total=0)
+        )
+        month.visits += visits
+        month.paid_total += paid
+        month.unpaid_total += owed
+        if day >= first_week:
+            per_week[day - timedelta(days=day.weekday())] += visits
+            weekdays[day.weekday()] += visits
+    enough = sum(weekdays.values()) >= PATTERN_VISITS
+    minutes, clock = habits if enough else (None, None)
+    most = max(weekdays.values(), default=0)
+    return s.SubjectStats(
+        per_week=[s.WeekCount(week_start=w, visits=n) for w, n in per_week.items()],
+        # A usual day has two visits or more, and half as many as the busiest.
+        usual_weekdays=sorted(d for d, n in weekdays.items() if enough and n >= max(2, most / 2)),
+        usual_arrival=None
+        if clock is None
+        else f"{int(clock) // 3600:02}:{int(clock) // 60 % 60:02}",
+        median_minutes=None if minutes is None else round(minutes),
+        per_month=list(months.values()),
     )
 
 
