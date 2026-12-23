@@ -1,6 +1,6 @@
 """
 title: Ring Detector
-description: Ask who came to the house, when the housekeeper left, what animals passed and what the camera sees.
+description: Ask who came to the house, when a regular visitor left, what animals passed and what the camera sees.
 version: 1.0.0
 """
 
@@ -46,7 +46,7 @@ class Tools:
 
     async def house_status(self, __event_emitter__=None) -> str:
         """
-        What is going on at the vacation house right now: who is there, unpaid visits, snow, today's events and
+        What is going on at the house right now: who is there, unpaid visits, snow, today's events and
         the latest notable events.
         """
 
@@ -80,7 +80,7 @@ class Tools:
         __event_emitter__=None,
     ) -> str:
         """
-        Find camera events at the vacation house, for example bears, a delivery van, or everything today.
+        Find camera events at the house, for example bears, a delivery van, or everything today.
         :param query: What to look for, in a few English words ("bear", "red car", "ladder"). Empty lists the newest.
         :param category: Optional, one of: incident, wildlife, known, person, vehicle, animal, quiet.
         :param days: How many days to look back, 1 to 365.
@@ -143,9 +143,9 @@ class Tools:
         self, who: str = "", days: int = 30, unpaid_only: bool = False, __event_emitter__=None
     ) -> str:
         """
-        When known people and vehicles, such as the housekeeper, arrived and left, how long they stayed, and whether
+        When known people and vehicles, such as a regular helper, arrived and left, how long they stayed, and whether
         they were paid.
-        :param who: Part of the name, for example "housekeeper". Empty means everybody.
+        :param who: Part of the name, for example "Sam". Empty means everybody.
         :param days: How many days to look back, 1 to 365. Unpaid and current visits are listed however old.
         :param unpaid_only: Only visits that still have to be paid.
         """
