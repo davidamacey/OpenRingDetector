@@ -11,6 +11,25 @@ export default defineConfig({
     sveltekit({
       preprocess: vitePreprocess(),
       adapter: adapter({ fallback: 'index.html' }),
+      // The static page carries its policy in a meta tag with the hashes of its inline boot
+      // script; frame-ancestors can only be a header, so nginx sends that one.
+      // https://svelte.dev/docs/kit/configuration#csp
+      csp: {
+        mode: 'hash',
+        directives: {
+          'default-src': ['self'],
+          'script-src': ['self'],
+          // Svelte sets style attributes (box positions, aspect ratios).
+          'style-src': ['self', 'unsafe-inline'],
+          'img-src': ['self', 'data:', 'blob:'],
+          'media-src': ['self', 'blob:'],
+          'font-src': ['self', 'data:'],
+          'connect-src': ['self'],
+          'object-src': ['none'],
+          'base-uri': ['self'],
+          'form-action': ['self'],
+        },
+      },
     }),
   ],
   // Rune tests (*.svelte.test.ts) need Svelte's client build, where effects run.
